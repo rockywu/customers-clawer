@@ -1,0 +1,44 @@
+import { existsSync, copyFileSync, cpSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const output = fileURLToPath(new URL('./dist/', import.meta.url));
+const resolve = createRequire(import.meta.url).resolve;
+writeFileSync(join(output, 'package.json'), '{"type":"module","private":true}\n');
+const playwright = resolve('playwright/package.json');
+for (const name of [
+  'playwright',
+  'playwright-core',
+  'playwright-tools',
+  'douyin-crawler',
+  'kuaishou-crawler',
+]) {
+  const manifest =
+    name === 'playwright-core'
+      ? createRequire(playwright).resolve('playwright-core/package.json')
+      : resolve(name + '/package.json');
+  const dest = join(output, 'node_modules', name);
+  mkdirSync(dest, { recursive: true });
+  copyFileSync(manifest, join(dest, 'package.json'));
+  const paths = ['playwright', 'playwright-core'].includes(name)
+    ? [
+        'lib',
+        'index.js',
+        'index.mjs',
+        'LICENSE',
+        'NOTICE',
+        'ThirdPartyNotices.txt',
+        'browsers.json',
+        'bin',
+      ]
+    : ['dist'];
+  for (const part of paths) {
+    const src = join(dirname(manifest), part);
+    if (!existsSync(src)) continue;
+    cpSync(src, join(dest, part), { recursive: true });
+  }
+}
+const binary = join(output, process.platform === 'win32' ? 'node.exe' : 'node');
+copyFileSync(process.execPath, binary);
+chmodSync(binary, 0o755);

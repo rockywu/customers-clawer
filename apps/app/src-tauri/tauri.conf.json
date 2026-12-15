@@ -19,6 +19,7 @@
   },
   "bundle": {
     "active": true,
+    "resources": { "../runner/dist/": "runner/" },
     "targets": ["app", "dmg", "nsis"],
     "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"]
   }

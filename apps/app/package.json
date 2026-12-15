@@ -8,13 +8,13 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "plugins": "pnpm --recursive --filter './plugins/**' run build",
+    "plugins": "pnpm --recursive --filter './plugins/**' run build && tsc -p runner/tsconfig.json && node runner/stage.mjs",
     "dev": "tauri dev",
     "dev:web": "pnpm plugins && vite",
     "build:web": "pnpm plugins && vue-tsc --noEmit && vite build",
     "build": "tauri build",
     "check:routes": "pnpm plugins && node runner/check-routes.mjs",
-    "test:plugins": "pnpm check:routes && node --test plugins/kuaishou-crawler/dist/keyword-player.test.js plugins/ai-commenting/dist/lead-intent.test.js && vitest run plugins/ai-commenting/tests/index.test.ts plugins/playwright-tools/tests/hosted-comment-pages.test.ts plugins/playwright-tools/tests/send-intent-gate.test.ts plugins/playwright-tools/tests/comment-verification-continuation.test.ts"
+    "test:plugins": "pnpm check:routes && node --test runner/identity.test.mjs plugins/kuaishou-crawler/dist/keyword-player.test.js plugins/ai-commenting/dist/lead-intent.test.js && vitest run plugins/ai-commenting/tests/index.test.ts plugins/playwright-tools/tests/hosted-comment-pages.test.ts plugins/playwright-tools/tests/send-intent-gate.test.ts plugins/playwright-tools/tests/comment-verification-continuation.test.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",

@@ -1,12 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod jobs;
+
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::Manager;
 use url::Url;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Copy, Clone, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 enum Platform {
     Douyin,
@@ -183,10 +185,17 @@ fn save_draft(store: tauri::State<'_, DraftStore>, draft: Draft) -> Result<Draft
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
+            app.manage(jobs::Workers::default());
             app.manage(DraftStore(app.path().app_local_data_dir()?));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_drafts, save_draft])
+        .invoke_handler(tauri::generate_handler![
+            list_drafts,
+            save_draft,
+            jobs::launch,
+            jobs::stop,
+            jobs::overview
+        ])
         .run(tauri::generate_context!())
         .expect("无法启动 Customers Clawer");
 }
