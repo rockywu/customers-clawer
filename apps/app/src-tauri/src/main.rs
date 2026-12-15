@@ -1,0 +1,252 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use tauri::Manager;
+use url::Url;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Platform {
+    Douyin,
+    Kuaishou,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Mode {
+    Keyword,
+    Peer,
+    Live,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Channel {
+    Manual,
+    CommentReply,
+    PrivateMessage,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Draft {
+    platform: Platform,
+    mode: Mode,
+    source: String,
+    keywords: Vec<String>,
+    target: u16,
+    channel: Channel,
+    per_video: u8,
+}
+
+impl Draft {
+    fn valid_source(&self) -> bool {
+        if self.source.is_empty() || self.source.chars().count() > 2048 {
+            return false;
+        }
+        if matches!(self.mode, Mode::Keyword) {
+            return true;
+        }
+        let Ok(url) = Url::parse(&self.source) else {
+            return false;
+        };
+        if url.scheme() != "https"
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.port().is_some()
+            || url.fragment().is_some()
+            || self.source.contains('\\')
+            || self.source.chars().any(char::is_whitespace)
+        {
+            return false;
+        }
+        let path = url.path().trim_end_matches('/');
+        let identifier = |prefix: &str| {
+            path.strip_prefix(prefix).is_some_and(|id| {
+                !id.is_empty()
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            })
+        };
+        match (&self.platform, &self.mode, url.host_str()) {
+            (Platform::Douyin, Mode::Peer, Some("www.douyin.com")) => identifier("/user/"),
+            (Platform::Douyin, Mode::Peer, Some("v.douyin.com")) => identifier("/"),
+            (Platform::Douyin, Mode::Peer, Some("www.iesdouyin.com")) => identifier("/share/user/"),
+            (Platform::Kuaishou, Mode::Peer, Some("www.kuaishou.com")) => identifier("/profile/"),
+            (Platform::Douyin, Mode::Live, Some("live.douyin.com")) => identifier("/"),
+            (Platform::Kuaishou, Mode::Live, Some("live.kuaishou.com")) => {
+                identifier("/u/")
+                    || url
+                        .query_pairs()
+                        .any(|(key, value)| key == "liveStreamId" && !value.is_empty())
+            }
+            _ => false,
+        }
+    }
+
+    fn normalize(&mut self) -> Result<(), String> {
+        self.source = self.source.trim().to_owned();
+        if !self.valid_source() {
+            return Err("请检查找客关键词或对应平台的链接。".into());
+        }
+        if !(1..=10_000).contains(&self.target) {
+            return Err("目标线索数应在 1 到 10000 之间。".into());
+        }
+        if matches!(self.mode, Mode::Live) && !matches!(self.channel, Channel::Manual) {
+            return Err("直播找客仅支持手动触达。".into());
+        }
+        if matches!(self.channel, Channel::Manual) {
+            self.per_video = 1;
+        } else if !(1..=50).contains(&self.per_video) {
+            return Err("每个视频最多触达 1 到 50 人。".into());
+        }
+        let mut unique = std::collections::HashSet::new();
+        self.keywords = self
+            .keywords
+            .iter()
+            .map(|word| word.trim())
+            .filter(|word| !word.is_empty() && unique.insert(word.to_lowercase()))
+            .map(String::from)
+            .collect();
+        if self.keywords.len() > 10 || self.keywords.iter().any(|word| word.chars().count() > 100) {
+            return Err("评论关键词最多 10 个，每个最多 100 字。".into());
+        }
+        Ok(())
+    }
+}
+
+struct DraftStore(PathBuf);
+
+impl DraftStore {
+    fn open(&self) -> Result<Connection, String> {
+        let directory = &self.0;
+        std::fs::create_dir_all(directory).map_err(|_| "无法创建本地草稿目录。")?;
+        let db = Connection::open(directory.join("drafts.sqlite"))
+            .map_err(|_| "无法打开本地草稿库。")?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS drafts (
+            platform TEXT NOT NULL, mode TEXT NOT NULL, content TEXT NOT NULL,
+            PRIMARY KEY (platform, mode)
+        )",
+        )
+        .map_err(|_| "无法初始化本地草稿库。")?;
+        Ok(db)
+    }
+
+    fn list(&self) -> Result<Vec<Draft>, String> {
+        let db = self.open()?;
+        let mut statement = db
+            .prepare("SELECT content FROM drafts")
+            .map_err(|_| "无法读取草稿。")?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|_| "无法读取草稿。")?;
+        let mut drafts = Vec::new();
+        for row in rows {
+            let content = row.map_err(|_| "无法读取草稿。")?;
+            let mut draft: Draft =
+                serde_json::from_str(&content).map_err(|_| "草稿格式无法识别。")?;
+            draft.normalize()?;
+            drafts.push(draft);
+        }
+        Ok(drafts)
+    }
+
+    fn save(&self, mut draft: Draft) -> Result<Draft, String> {
+        draft.normalize()?;
+        let content = serde_json::to_string(&draft).map_err(|_| "无法编码草稿。")?;
+        self.open()?
+            .execute(
+                "INSERT INTO drafts (platform, mode, content)
+         VALUES (json_extract(?1, '$.platform'), json_extract(?1, '$.mode'), ?1)
+         ON CONFLICT(platform, mode) DO UPDATE SET content = excluded.content",
+                params![content],
+            )
+            .map_err(|_| "保存失败，请检查磁盘空间和目录权限。")?;
+        Ok(draft)
+    }
+}
+
+#[tauri::command]
+fn list_drafts(store: tauri::State<'_, DraftStore>) -> Result<Vec<Draft>, String> {
+    store.list()
+}
+
+#[tauri::command]
+fn save_draft(store: tauri::State<'_, DraftStore>, draft: Draft) -> Result<Draft, String> {
+    store.save(draft)
+}
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            app.manage(DraftStore(app.path().app_local_data_dir()?));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![list_drafts, save_draft])
+        .run(tauri::generate_context!())
+        .expect("无法启动 Customers Clawer");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keyword(platform: Platform, source: &str) -> Draft {
+        Draft {
+            platform,
+            mode: Mode::Keyword,
+            source: source.into(),
+            keywords: vec![" 报价 ".into(), "报价".into(), "联系".into()],
+            target: 20,
+            channel: Channel::Manual,
+            per_video: 1,
+        }
+    }
+
+    #[test]
+    fn drafts_survive_reopen_and_only_replace_the_same_platform_and_mode() {
+        let directory = std::env::temp_dir().join(format!(
+            "customers-clawer-drafts-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let store = DraftStore(directory.clone());
+        store.save(keyword(Platform::Douyin, "家装")).unwrap();
+        store.save(keyword(Platform::Kuaishou, "家具")).unwrap();
+        let mut live = keyword(Platform::Douyin, "https://live.douyin.com/123");
+        live.mode = Mode::Live;
+        store.save(live).unwrap();
+        store
+            .save(keyword(Platform::Douyin, " 小户型装修 "))
+            .unwrap();
+        let records = DraftStore(directory.clone()).list().unwrap();
+        std::fs::remove_file(directory.join("drafts.sqlite")).unwrap();
+        std::fs::remove_dir(directory).unwrap();
+        assert_eq!(records.len(), 3);
+        assert!(records
+            .iter()
+            .all(|draft| draft.keywords == ["报价", "联系"]));
+        assert!(records.iter().any(|draft| draft.source == "小户型装修"));
+        assert!(records.iter().any(|draft| draft.source == "家具"));
+        assert!(records.iter().any(|draft| matches!(draft.mode, Mode::Live)));
+    }
+
+    #[test]
+    fn live_rejects_cross_platform_links_and_automatic_outreach() {
+        let mut draft = keyword(Platform::Kuaishou, "https://live.douyin.com/123");
+        draft.mode = Mode::Live;
+        assert!(draft.normalize().is_err());
+        draft.source = "https://live.kuaishou.com/u/123".into();
+        assert!(draft.normalize().is_ok());
+        draft.channel = Channel::PrivateMessage;
+        assert!(draft.normalize().is_err());
+    }
+}

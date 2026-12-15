@@ -1,0 +1,37 @@
+{
+  "name": "customers-clawer",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@9.0.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "plugins": "pnpm --recursive --filter './plugins/**' run build",
+    "dev": "tauri dev",
+    "dev:web": "pnpm plugins && vite",
+    "build:web": "pnpm plugins && vue-tsc --noEmit && vite build",
+    "build": "tauri build",
+    "check:routes": "pnpm plugins && node runner/check-routes.mjs",
+    "test:plugins": "pnpm check:routes && node --test plugins/kuaishou-crawler/dist/keyword-player.test.js plugins/ai-commenting/dist/lead-intent.test.js && vitest run plugins/ai-commenting/tests/index.test.ts plugins/playwright-tools/tests/hosted-comment-pages.test.ts plugins/playwright-tools/tests/send-intent-gate.test.ts plugins/playwright-tools/tests/comment-verification-continuation.test.ts"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.0.0",
+    "ai-commenting": "workspace:*",
+    "douyin-crawler": "workspace:*",
+    "kuaishou-crawler": "workspace:*",
+    "playwright": "^1.61.1",
+    "playwright-tools": "workspace:*",
+    "vue": "^3.5.21"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0",
+    "@types/node": "^24.0.0",
+    "@vitejs/plugin-vue": "^6.0.1",
+    "typescript": "~5.9.3",
+    "vite": "^7.1.7",
+    "vue-tsc": "^3.0.7",
+    "vitest": "^3.2.4"
+  }
+}
