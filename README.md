@@ -8,7 +8,7 @@
 | `apps/app/src-tauri` | Rust / Tauri 2 桌面端，校验输入，在应用数据目录的 `drafts.sqlite` 保存草稿 |
 | `apps/app/plugins` | 从 AAAS Apps `4db159d6` 提取的两平台插件、Playwright 公共库、AI 筛选和意向校验 |
 | `apps/app/runner` | Node 端注册平台插件，构建时向界面提供可用找客方式 |
-| `apps/service` | Go 版 MiniMax 服务接口和伪代码，调用返回 `ErrNotImplemented` |
+| `apps/service` | Go 本地服务，通过 MiniMax 分析获客意向、生成回复草稿。见[接口及调用示例](apps/service/README.md) |
 
 ## 启动桌面端
 
@@ -38,4 +38,4 @@ cargo check --locked --manifest-path src-tauri/Cargo.toml
 
 Node 平台插件已保留采集、评论回复和私信代码。实际运行还需要桌面端提供已核验的账号、独占浏览器会话、任务队列、取消与停止确认、发送去重和结果回执。线索入库与定时执行也待接入。当前草稿只保存找客参数，执行前仍须核对账号和实际来源。
 
-Go 伪代码按 MiniMax 的 OpenAI 兼容接口 `https://api.minimax.cn/v1/chat/completions` 设计，模型可选 `MiniMax-M4` 和 `MiniMax-M3.1-Flash`。后续服务端从 `MINIMAX_API_KEY` 读取密钥。运行本版桌面端无需密钥。
+Go 服务独立启动，桌面端目前仍只管理本地草稿。MiniMax 密钥仅由 Go 服务读取。

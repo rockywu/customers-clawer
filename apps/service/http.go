@@ -1,0 +1,173 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"regexp"
+	"sync"
+	"time"
+)
+
+type receipt struct {
+	digest   [32]byte
+	status   int
+	response []byte
+	expires  time.Time
+}
+
+type server struct {
+	model    *MiniMax
+	token    string
+	mu       sync.Mutex
+	receipts map[string]*receipt
+	active   int
+}
+
+func NewHandler(model *MiniMax, token string) http.Handler {
+	s := &server{model: model, token: token, receipts: map[string]*receipt{}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"status":"ok"}`)
+	})
+	mux.HandleFunc("POST /api/analyze", s.handle)
+	mux.HandleFunc("POST /api/reply", s.handle)
+	return mux
+}
+
+var requestID = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+
+func failure(w http.ResponseWriter, code int, reason string) {
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]string{"error": reason})
+}
+
+func (s *server) handle(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if s.token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.token)) != 1 {
+		failure(w, 401, "unauthorized")
+		return
+	}
+	if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "application/json" {
+		failure(w, 415, "expected_json")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 128<<10))
+	if err != nil {
+		failure(w, 413, "invalid_body")
+		return
+	}
+	var id, model string
+	var work func(context.Context) (any, error)
+	var payload any
+	if r.URL.Path == "/api/analyze" {
+		var req struct {
+			LeadInput
+			Model string `json:"model"`
+		}
+		req.Model = MiniMaxFlash
+		req.Version = 3
+		req.Channel = "manual"
+		req.ReplyLimit = 20
+		req.Complete = true
+		if decodeStrict(body, &req) != nil {
+			failure(w, 400, "invalid_json")
+			return
+		}
+		id, model, payload = req.RequestID, req.Model, req
+		work = func(ctx context.Context) (any, error) { return s.model.Analyze(ctx, model, req.LeadInput) }
+	} else {
+		var req struct {
+			ReplyInput
+			Model string `json:"model"`
+		}
+		req.Model = MiniMaxM4
+		if decodeStrict(body, &req) != nil {
+			failure(w, 400, "invalid_json")
+			return
+		}
+		id, model, payload = req.RequestID, req.Model, req
+		work = func(ctx context.Context) (any, error) { return s.model.DraftReply(ctx, model, req.ReplyInput) }
+	}
+	if !requestID.MatchString(id) {
+		failure(w, 400, "invalid_request_id")
+		return
+	}
+	normalized, err := json.Marshal(payload)
+	if err != nil {
+		failure(w, 400, "invalid_input")
+		return
+	}
+	key := r.URL.Path + "/" + id
+	digest := sha256.Sum256(normalized)
+
+	// Reserve before invoking the paid API. A lost HTTP response can be read back with the same input.
+	s.mu.Lock()
+	now := time.Now()
+	for k, v := range s.receipts {
+		if v.status != 0 && now.After(v.expires) {
+			delete(s.receipts, k)
+		}
+	}
+	if previous := s.receipts[key]; previous != nil {
+		cached := *previous
+		s.mu.Unlock()
+		switch {
+		case cached.digest != digest:
+			failure(w, 409, "request_id_conflict")
+		case cached.status == 0:
+			failure(w, 409, "in_progress")
+		default:
+			w.Header().Set("X-Idempotent-Replay", "true")
+			w.WriteHeader(cached.status)
+			w.Write(cached.response)
+		}
+		return
+	}
+	if s.active >= 4 || len(s.receipts) >= 1024 {
+		s.mu.Unlock()
+		failure(w, 429, "service_busy")
+		return
+	}
+	record := &receipt{digest: digest}
+	s.receipts[key] = record
+	s.active++
+	s.mu.Unlock()
+
+	value, err := work(r.Context())
+	status := http.StatusOK
+	if err != nil {
+		switch {
+		case errors.Is(err, errInvalid):
+			status = 400
+		case errors.Is(err, errRate):
+			status = 429
+		case errors.Is(err, errUnknown):
+			status = 504
+		default:
+			status = 502
+		}
+		value = map[string]string{"error": err.Error()}
+	}
+	data, marshalErr := json.Marshal(value)
+	if marshalErr != nil {
+		data = []byte(`{"error":"invalid_model_output"}`)
+		status = 502
+	}
+	s.mu.Lock()
+	s.active--
+	record.status, record.response, record.expires = status, data, time.Now().Add(15*time.Minute)
+	if status == 400 || err == errRate || err == errAuth {
+		delete(s.receipts, key)
+	}
+	s.mu.Unlock()
+	w.WriteHeader(status)
+	w.Write(data)
+}
