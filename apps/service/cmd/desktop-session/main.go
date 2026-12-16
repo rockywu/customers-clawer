@@ -242,8 +242,8 @@ func (c *client) check() error {
 	c.auth = ss
 	return nil
 }
-func (c *client) claim(in command) error {
-	if c.runs[in.Platform] != nil {
+func (c *client) claim(in command, reply fields) error {
+	if c.runs[in.runKey()] != nil {
 		return invalid
 	}
 	input := control.Input{RequestID: id(), Platform: in.Platform, Mode: in.Mode, Target: in.Target, Filter: in.Filter}
@@ -274,7 +274,7 @@ func (c *client) claim(in command) error {
 	if json.Unmarshal(data, &m) != nil || m.Binding == nil || *m.Binding != c.auth.Binding || m.Device != c.auth.DeviceID ||
 		m.Schema != 2 || m.ID != created.ID || m.ID != job.ID || m.Attempt != job.Attempt || m.Version != created.Version || m.Nonce != nonce ||
 		m.Input != input || m.Saved != 0 || m.Expires != job.Until || m.Expires > c.auth.GrantUntil || m.GrantUntil != c.auth.GrantUntil ||
-		m.Expires-m.Issued > 90 || m.Scripts.Flow.Mode != in.Mode || len(m.Scripts.Selectors) == 0 || job.StopToken == "" {
+		m.Expires-m.Issued > 90 || !m.Scripts.ValidFor(in.Mode) || job.StopToken == "" {
 		return invalid
 	}
 	deadline := start.Add(time.Duration(m.Expires-m.Issued-1) * time.Second)
@@ -282,17 +282,22 @@ func (c *client) claim(in command) error {
 		return invalid
 	}
 	job.Envelope = ""
-	c.runs[in.Platform] = &run{job, deadline}
+	c.runs[in.runKey()] = &run{job, deadline}
+	reply["scripts"] = m.Scripts
+	reply["scriptVersion"] = m.Version
+	reply["leaseMs"] = time.Until(deadline).Milliseconds()
+	reply["acquisitionId"] = job.ID
+	reply["attemptId"] = job.Attempt
 	return nil
 }
-func (c *client) event(in command) error {
-	job := c.runs[in.Platform]
+func (c *client) event(in command, reply fields) error {
+	job := c.runs[in.runKey()]
 	if job == nil {
 		return invalid
 	}
 	path := "/acquisitions/" + job.ID
 	if in.Op == "finish" {
-		defer delete(c.runs, in.Platform)
+		defer delete(c.runs, in.runKey())
 		if !in.Clean {
 			return errors.New("进程停止状态待核对。")
 		}
@@ -328,16 +333,25 @@ func (c *client) event(in command) error {
 	job.Status = status
 	// The preceding online check provided an upper bound on server-side time remaining.
 	job.deadline = start.Add(time.Duration(min(90, status.Until-c.auth.ServerTime)-1) * time.Second)
+	reply["leaseMs"] = time.Until(job.deadline).Milliseconds()
 	return nil
 }
 
 type command struct {
 	Op, Username, Password, NewPassword, Platform, Mode, Filter, State string
+	Job                                                                string
 	Target, Saved                                                      int
 	Verified, Clean, Cancel                                            bool
 }
 
-func (c *client) handle(in command) error {
+func (in command) runKey() string {
+	if in.Job != "" {
+		return in.Job
+	}
+	return in.Platform
+}
+
+func (c *client) handle(in command, reply fields) error {
 	if in.Op == "login" {
 		return c.login(in)
 	}
@@ -347,10 +361,17 @@ func (c *client) handle(in command) error {
 	switch in.Op {
 	case "check":
 		return c.check()
+	case "release":
+		var release struct{ Version int }
+		if err := c.request("/acquisitions/release", nil, &release); err != nil {
+			return err
+		}
+		reply["scriptVersion"] = release.Version
+		return nil
 	case "claim":
-		return c.claim(in)
+		return c.claim(in, reply)
 	case "progress", "finish":
-		return c.event(in)
+		return c.event(in, reply)
 	case "logout":
 		err := c.request("/auth/logout", fields{}, &fields{})
 		c.temp = nil
@@ -374,8 +395,8 @@ func main() {
 		if json.Unmarshal(scan.Bytes(), &in) != nil {
 			return
 		}
-		err = c.handle(in)
 		reply := fields{}
+		err = c.handle(in, reply)
 		if err != nil {
 			reply["error"] = err.Error()
 		} else {
@@ -388,6 +409,6 @@ func main() {
 		}
 	}
 	if c.auth.SessionToken != "" {
-		_ = c.handle(command{Op: "logout"})
+		_ = c.handle(command{Op: "logout"}, fields{})
 	}
 }

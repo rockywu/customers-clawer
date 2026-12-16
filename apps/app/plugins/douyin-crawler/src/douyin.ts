@@ -177,7 +177,10 @@ const base: Omit<ChainDefinition, 'id' | 'mode' | 'cards'> = {
       // The panel can be a sibling of the active player. Its presence only
       // prevents toggling; it never authorizes comments without a matching response.
       const lists = page.locator('[data-e2e="comment-list"]').filter({ visible: true });
-      const buttons = root.locator(base.commentButton).filter({ visible: true });
+      const candidates = root.locator(runtime.release?.selectors.commentButton ?? base.commentButton).filter({ visible: true });
+      const buttons = runtime.release
+        ? candidates.and(root.locator('[data-e2e="feed-comment-icon"], [data-e2e="comment-icon"], [aria-label="评论"]'))
+        : candidates;
       // Image works may expose a sibling recommendations/comments tab strip
       // instead of either legacy icon. Match the complete count-bearing label.
       const tabs = douyinCommentTabs(page);
@@ -396,7 +399,7 @@ export const douyinKeyword: ChainDefinition = {
   async openItem(runtime, _url, item, card) {
     const { page } = runtime;
     const previous = page.url();
-    const input = page.locator(base.search);
+    const input = page.locator(runtime.release?.selectors.search ?? base.search);
     const query = await input.inputValue({ timeout: 2000 });
     await runtime.check();
     runtime.signal.throwIfAborted();

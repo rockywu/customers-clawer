@@ -100,8 +100,8 @@ function toggleAccount(id: string) {
 				:key="a.id"
 				type="button"
 				class="chip"
-				:disabled="a.state === 'relogin'"
-				:title="a.state === 'relogin' ? '登录已失效，请先重新登录' : undefined"
+				:disabled="a.state === 'relogin' || !a.verified"
+				:title="a.state === 'relogin' || !a.verified ? '请先核验平台账号' : undefined"
 				:aria-pressed="fields.accounts.includes(a.id)"
 				@click="toggleAccount(a.id)"
 			>

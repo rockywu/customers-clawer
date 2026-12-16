@@ -2,6 +2,7 @@
 
 mod jobs;
 mod session;
+mod workspace;
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,7 @@ enum Platform {
     Kuaishou,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Copy, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Mode {
     Keyword,
@@ -24,7 +25,7 @@ enum Mode {
     Live,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Copy, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Channel {
     Manual,
@@ -32,7 +33,7 @@ enum Channel {
     PrivateMessage,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Draft {
     platform: Platform,
@@ -204,9 +205,9 @@ fn main() {
             session::software_session,
             list_drafts,
             save_draft,
-            jobs::launch,
             jobs::stop,
-            jobs::overview
+            workspace::snapshot,
+            workspace::workspace_action
         ])
         .run(tauri::generate_context!())
         .expect("无法启动 Customers Clawer");

@@ -1,8 +1,8 @@
 import type { Page } from 'playwright';
 
 /** Read decoded chat messages attached to their own visible row, never ancestor state. */
-export async function readDouyinLiveMessages(page: Page) {
-  return page.locator('.webcast-chatroom___item').evaluateAll((elements) => {
+export async function readDouyinLiveMessages(page: Page, rows?: string, textSelector?: string) {
+  return page.locator(rows ?? '.webcast-chatroom___item').evaluateAll((elements, textSelector) => {
     const messages: unknown[] = [];
     let visibleRows = 0;
     for (const element of elements.slice(-200)) {
@@ -10,7 +10,7 @@ export async function readDouyinLiveMessages(page: Page) {
         continue;
       visibleRows++;
       const text = element
-        .querySelector('.webcast-chatroom___content-with-emoji-text')
+        .querySelector(textSelector)
         ?.textContent?.trim();
       if (!text || text.length > 2000) continue;
       const matches = new Map<string, unknown>();
@@ -79,5 +79,5 @@ export async function readDouyinLiveMessages(page: Page) {
       if (matches.size === 1) messages.push([...matches.values()][0]);
     }
     return { rows: visibleRows, messages };
-  });
+  }, textSelector ?? '.webcast-chatroom___content-with-emoji-text');
 }

@@ -404,3 +404,48 @@ func TestV2StopRecovery(t *testing.T) {
 	fresh.post(path+"/stop-ack", fields{"attemptId": job.Attempt, "type": "stopped"}, 200)
 	fresh.claim(job.ID, 0, 200)
 }
+
+// A task uses the release selected at creation, including after the server publishes a new one.
+func TestV2SignedScriptReleaseSwitch(t *testing.T) {
+	c := fixture(t, true)
+	admin, client, _ := c.actors()
+	initial := secret()
+	admin.create("test", initial)
+	a, _, key := client.login("test", initial, secret())
+	first := a.post("/acquisitions", input(), 200)
+	must(t, os.CopyFS(c.dir+"/releases/2", os.DirFS(c.dir+"/releases/1")))
+	rulesPath := c.dir + "/releases/2/platforms/douyin.json"
+	var rules Rules
+	must(t, readJSON(rulesPath, &rules))
+	const changed = "input[data-test-search]"
+	rules.Keyword["search"] = changed
+	raw, err := json.Marshal(rules)
+	must(t, err)
+	must(t, os.WriteFile(rulesPath, raw, 0600))
+	must(t, os.WriteFile(c.dir+"/current.json", []byte(`{"version":2,"revoked":[]}`), 0600))
+	second := a.post("/acquisitions", input(), 200)
+	for _, test := range []struct {
+		job      response
+		version  int
+		selector string
+	}{
+		{first, 1, `input[data-e2e="searchbar-input"]`},
+		{second, 2, changed},
+	} {
+		claimed := a.claim(test.job.ID, 0, 200)
+		signed, err := jose.ParseSignedCompact(claimed.Envelope, []jose.SignatureAlgorithm{jose.EdDSA})
+		must(t, err)
+		jwe, err := signed.Verify(c.public)
+		must(t, err)
+		packet, err := jose.ParseEncryptedCompact(string(jwe), []jose.KeyAlgorithm{jose.ECDH_ES}, []jose.ContentEncryption{jose.A256GCM})
+		must(t, err)
+		plaintext, err := packet.Decrypt(key)
+		must(t, err)
+		var manifest Manifest
+		must(t, decode(plaintext, &manifest))
+		if manifest.Version != test.version || !manifest.Scripts.ValidFor("keyword") ||
+			manifest.Scripts.Selectors["search"] != test.selector {
+			t.Fatal("wrong pinned release")
+		}
+	}
+}

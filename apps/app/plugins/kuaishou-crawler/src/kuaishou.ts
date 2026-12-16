@@ -305,10 +305,10 @@ const base: Omit<ChainDefinition, 'id' | 'mode' | 'cards'> = {
   liveEndpoints: ['/live_api/'],
   // Read a decoded feed only when attached to its own rendered chat row.
   // The binary socket protocol and the reference's remote script are not needed.
-  renderedLive: async (page) =>
+  renderedLive: async (page, rows) =>
     page
       .locator(
-        '[data-comment-id], [data-feed-id], .chat-info, .chat-item, .comment-item, .chat-message',
+        rows ?? '[data-comment-id], [data-feed-id], .chat-info, .chat-item, .comment-item, .chat-message',
       )
       .evaluateAll((elements) => {
         const messages: unknown[] = [];

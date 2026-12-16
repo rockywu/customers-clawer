@@ -148,6 +148,16 @@ func validSteps(steps []Step, ops []string) bool {
 	return i == len(steps)
 }
 
+// ValidFor checks the same restricted instructions on the receiving device.
+func (s Scripts) ValidFor(mode string) bool {
+	keys := map[string][]string{
+		"keyword": {"search", "cards", "commentButton"},
+		"peer":    {"cards", "commentButton"},
+		"live":    {"liveRows", "liveUser", "liveText"},
+	}[mode]
+	return len(keys) > 0 && s.Flow.Mode == mode && validSteps(s.Flow.Steps, operations[mode]) && validSelectors(s.Selectors, keys...)
+}
+
 func loadRelease(dir string, version int) (Release, error) {
 	r := Release{version, map[string]Flow{}, map[string]Rules{}}
 	root := filepath.Join(dir, "releases", fmt.Sprint(version))

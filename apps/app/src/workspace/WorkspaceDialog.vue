@@ -28,6 +28,7 @@ import {
 	type ScheduleRule,
 	type TaskFields,
 	type WorkspaceData,
+	type Lead,
 } from './model';
 
 const props = defineProps<{
@@ -39,6 +40,9 @@ const props = defineProps<{
 	schedules: Record<string, Schedule>;
 	draft?: Draft;
 	prefill?: Draft;
+	live: boolean;
+	busy: boolean;
+	status: string;
 }>();
 const emit = defineEmits<{
 	close: [];
@@ -48,6 +52,14 @@ const emit = defineEmits<{
 	consumePrefill: [];
 	saveSchedule: [Schedule];
 	removeSchedule: [string];
+	addAccount: [Platform];
+	verify: [string];
+	removeAccount: [string];
+	updateAccount: [string, string, number];
+	start: [Draft];
+	stop: [number];
+	runSchedule: [string];
+	copyLead: [Lead];
 }>();
 const account = computed(() => props.accounts[props.query.open ?? '']);
 const task = computed(() => props.data.tasks.find((item) => String(item.id) === props.query.open));
@@ -62,10 +74,11 @@ const accountSchedules = computed(() =>
 const accountSettings = ref({ remark: account.value?.remark ?? '', cap: account.value?.cap ?? 200 });
 const platform = ref<Platform>(props.query.pf === 'kuaishou' ? 'kuaishou' : 'douyin');
 const accountCounts = computed(() => ({
-	douyin: props.data.accounts.filter((a) => a.platform === 'douyin').length,
-	kuaishou: props.data.accounts.filter((a) => a.platform === 'kuaishou').length,
+	douyin: props.data.accounts.filter((a) => !a.removed && a.platform === 'douyin').length,
+	kuaishou: props.data.accounts.filter((a) => !a.removed && a.platform === 'kuaishou').length,
 }));
 const preselected = props.accounts[props.query.acc ?? ''];
+const availableAccounts = computed(() => props.data.accounts.filter((item) => !item.removed));
 const defaultFields: TaskFields = {
 	platform: 'douyin',
 	mode: 'keyword',
@@ -129,6 +142,7 @@ const ruleTypes: [ScheduleRule['type'], string][] = [
 const newTime = ref('12:00');
 const error = ref('');
 const confirmRemoval = ref(false);
+const confirmAccountRemoval = ref(false);
 const nextRuns = computed(() =>
 	schedule.value.accounts.length
 		? occurrences(schedule.value.rule, +props.now, midnight(props.now, 30)).slice(0, 5)
@@ -140,7 +154,9 @@ function editAsSchedule() {
 }
 function saveDraft() {
 	emit('draft', structuredClone(toRaw(taskDraft.value)));
-	emit('close');
+}
+function startTask() {
+	emit('start', structuredClone(toRaw(taskDraft.value)));
 }
 function addTime() {
 	const times = schedule.value.rule.times;
@@ -178,7 +194,8 @@ onMounted(() => dialog.value?.focus({ preventScroll: true }));
 function keyboard(event: KeyboardEvent) {
 	if (event.key === 'Escape') {
 		event.preventDefault();
-		if (confirmRemoval.value) confirmRemoval.value = false;
+		if (confirmAccountRemoval.value) confirmAccountRemoval.value = false;
+		else if (confirmRemoval.value) confirmRemoval.value = false;
 		else emit('close');
 	}
 	if (event.key !== 'Tab') return;
@@ -234,9 +251,12 @@ onUnmounted(() => {
 				><small>已添加 {{ accountCounts[key] }} 个</small>
 			</button>
 		</div>
+		<p v-if="status" role="status" class="bad-text">{{ status }}</p>
 		<div style="display: flex; justify-content: flex-end; gap: 10px">
 			<button class="btn" @click="$emit('close')">取消</button
-			><button class="btn primary" disabled>打开{{ PLATFORMS[platform] }}登录页</button>
+			><button class="btn primary" :disabled="!live || busy" @click="$emit('addAccount', platform)">
+				打开{{ PLATFORMS[platform] }}登录页
+			</button>
 		</div>
 	</div>
 
@@ -254,7 +274,8 @@ onUnmounted(() => {
 			<header>
 				<Avatar v-bind="account" :size="40" />
 				<h2 id="dialog-title">
-					{{ account.name }} <span class="muted small" style="font-weight: 400">@{{ account.handle }}</span>
+					{{ account.name }}
+					<span v-if="account.handle" class="muted small" style="font-weight: 400">@{{ account.handle }}</span>
 				</h2>
 				<span class="tag" :class="ACCOUNT_STATES[account.state][1]">{{
 					ACCOUNT_STATES[account.state][0]
@@ -262,9 +283,10 @@ onUnmounted(() => {
 				<button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
 			</header>
 			<div class="scroll">
+				<p v-if="status" role="status" class="bad-text">{{ status }}</p>
 				<div v-if="account.state === 'captcha'" class="banner" style="margin: 0" role="status">
 					<p>平台要求验证。请在这个账号专用的浏览器窗口完成验证。今天的定时运行已暂停，完成后恢复。</p>
-					<button class="btn" disabled>去验证</button>
+					<button class="btn" :disabled="!live || busy" @click="$emit('verify', account.id)">去验证</button>
 				</div>
 				<div
 					v-else-if="account.state === 'relogin'"
@@ -273,17 +295,26 @@ onUnmounted(() => {
 					role="status"
 				>
 					<p>平台登录已失效，绑定它的 {{ accountSchedules.length }} 个定时任务到点会被跳过。</p>
-					<button class="btn" disabled>重新登录</button>
+					<button class="btn" :disabled="!live || busy" @click="$emit('verify', account.id)">重新登录</button>
 				</div>
 				<fieldset>
 					<legend>账号设置</legend>
 					<div class="fr">
 						<label class="f"
-							>备注名<input v-model="accountSettings.remark" class="input" placeholder="例如：主号"
+							>备注名<input
+								v-model="accountSettings.remark"
+								@change="
+									live && $emit('updateAccount', account.id, accountSettings.remark, accountSettings.cap)
+								"
+								class="input"
+								placeholder="例如：主号"
 						/></label>
 						<label class="f"
 							>每日线索上限<input
 								v-model.number="accountSettings.cap"
+								@change="
+									live && $emit('updateAccount', account.id, accountSettings.remark, accountSettings.cap)
+								"
 								class="input"
 								type="number"
 								min="1"
@@ -338,7 +369,22 @@ onUnmounted(() => {
 				</div>
 			</div>
 			<footer>
-				<button class="btn danger" disabled>移除账号</button>
+				<button
+					v-if="confirmAccountRemoval"
+					class="btn danger"
+					:disabled="busy"
+					@click="$emit('removeAccount', account.id)"
+				>
+					确认移除
+				</button>
+				<button
+					v-else
+					class="btn danger"
+					:disabled="!live || busy || account.removed || account.state === 'running'"
+					@click="confirmAccountRemoval = true"
+				>
+					移除账号
+				</button>
 				<div class="right">
 					<button class="btn" disabled>重新核验</button
 					><button class="btn primary" @click="$emit('navigate', 'tasks', { new: '1', acc: account.id })">
@@ -354,9 +400,10 @@ onUnmounted(() => {
 				<button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
 			</header>
 			<div class="scroll">
+				<p v-if="status" role="status" class="bad-text">{{ status }}</p>
 				<TaskFieldsEditor
 					v-model="taskDraft"
-					:accounts="data.accounts"
+					:accounts="availableAccounts"
 					hint="选中多个账号时，每个账号各跑一条任务，进度分开显示。"
 					@add="addAccount"
 				/>
@@ -372,8 +419,18 @@ onUnmounted(() => {
 			<footer>
 				<button class="btn" @click="editAsSchedule">改为定时执行</button>
 				<div class="right">
-					<button class="btn" @click="saveDraft">保存草稿</button>
-					<button class="btn primary" disabled>
+					<button class="btn" :disabled="busy" @click="saveDraft">保存草稿</button>
+					<button
+						class="btn primary"
+						:disabled="
+							!live ||
+							busy ||
+							!taskDraft.accounts.length ||
+							!taskDraft.source.trim() ||
+							taskDraft.channel !== 'manual'
+						"
+						@click="startTask"
+					>
 						开始获客{{ taskDraft.accounts.length > 1 ? `（${taskDraft.accounts.length} 个账号）` : '' }}
 					</button>
 				</div>
@@ -388,6 +445,7 @@ onUnmounted(() => {
 				><button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
 			</header>
 			<div class="scroll">
+				<p v-if="status" role="status" class="bad-text">{{ status }}</p>
 				<div class="kpis" style="grid-template-columns: repeat(3, 1fr)">
 					<div class="card kpi">
 						<small>已保存</small><b>{{ task.saved }}</b
@@ -412,6 +470,13 @@ onUnmounted(() => {
 							<td class="muted">{{ SOURCE_LABELS[task.mode] }}</td>
 							<td>{{ task.source }}</td>
 						</tr>
+						<tr v-if="task.scriptVersion">
+							<td class="muted">服务端脚本</td>
+							<td>
+								v{{ task.scriptVersion
+								}}<span v-if="task.acquisitionId" class="muted small"> · {{ task.acquisitionId }}</span>
+							</td>
+						</tr>
 						<tr v-if="task.schedule && schedules[task.schedule]">
 							<td class="muted">定时规则</td>
 							<td>
@@ -432,7 +497,9 @@ onUnmounted(() => {
 									<b>{{ lead.name }}</b>
 									<p>{{ lead.comment }}</p>
 								</div>
-								<button class="btn sm" disabled>复制主页</button>
+								<button class="btn sm" :disabled="!lead.profile" @click="$emit('copyLead', lead)">
+									复制主页
+								</button>
 							</div>
 							<p v-if="!taskLeads.length" class="empty">还没有线索</p>
 						</div>
@@ -440,7 +507,14 @@ onUnmounted(() => {
 				</div>
 			</div>
 			<footer>
-				<button v-if="task.state === 'running'" class="btn danger" disabled>停止任务</button>
+				<button
+					v-if="task.state === 'running'"
+					class="btn danger"
+					:disabled="!live || busy"
+					@click="$emit('stop', task.id)"
+				>
+					停止任务
+				</button>
 				<button v-else-if="task.state === 'failed'" class="btn" disabled>
 					继续剩余 {{ Math.max(0, task.target - task.saved) }} 人
 				</button>
@@ -461,12 +535,13 @@ onUnmounted(() => {
 				<button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
 			</header>
 			<div class="scroll">
+				<p v-if="status" role="status" class="bad-text">{{ status }}</p>
 				<label class="f"
 					>名称<input v-model="schedule.name" class="input" placeholder="例如：早间关键词找客" maxlength="80"
 				/></label>
 				<TaskFieldsEditor
 					v-model="scheduleFields"
-					:accounts="data.accounts"
+					:accounts="availableAccounts"
 					hint="到点后每个账号各启动一条任务。账号忙、登录失效或达到每日上限时，按下方规则处理。"
 					@add="addAccount"
 				/>
@@ -630,11 +705,13 @@ onUnmounted(() => {
 						确认删除
 					</button>
 					<button v-else class="btn danger" @click="confirmRemoval = true">删除</button>
-					<button class="btn" disabled>立即运行一次</button>
+					<button class="btn" :disabled="!live || busy" @click="$emit('runSchedule', schedule.id)">
+						立即运行一次
+					</button>
 				</template>
 				<div class="right">
 					<button class="btn" @click="confirmRemoval ? (confirmRemoval = false) : $emit('close')">取消</button
-					><button class="btn primary" @click="saveSchedule">保存</button>
+					><button class="btn primary" :disabled="busy" @click="saveSchedule">保存</button>
 				</div>
 			</footer>
 		</template>

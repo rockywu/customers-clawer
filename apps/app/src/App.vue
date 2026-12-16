@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { invoke } from '@tauri-apps/api/core';
 import Avatar from './workspace/Avatar.vue';
 import Icon from './workspace/Icon.vue';
 import TaskRow from './workspace/TaskRow.vue';
@@ -30,12 +31,20 @@ import {
 	type Query,
 	type Schedule,
 	type WorkspaceData,
+	type Settings,
+	type Lead,
 } from './workspace/model';
 
-const props = defineProps<{ username: string; preview: boolean; canLogout?: boolean }>();
+const props = defineProps<{
+	username: string;
+	preview: boolean;
+	canLogout?: boolean;
+	sessionId?: string;
+	scriptVersion?: number | null;
+}>();
 defineEmits<{ logout: [] }>();
 
-const now = props.preview ? PREVIEW_DATE : new Date();
+const clock = ref(props.preview ? PREVIEW_DATE : new Date());
 const data = reactive<WorkspaceData>(
 	props.preview
 		? previewData()
@@ -55,6 +64,138 @@ const data = reactive<WorkspaceData>(
 				},
 			},
 );
+const live = computed(() => !props.preview && !!props.sessionId);
+const visibleAccounts = computed(() => data.accounts.filter((account) => !account.removed));
+const status = ref('');
+const busy = ref(false);
+let alive = true;
+let timer: ReturnType<typeof setTimeout>;
+let generation = 0;
+async function readWorkspace() {
+	if (!live.value) return;
+	const request = ++generation;
+	const next = await invoke<WorkspaceData>('snapshot', { sessionId: props.sessionId });
+	if (!alive || request !== generation) return;
+	Object.assign(data, next);
+	savedDraft.value = next.draft ?? undefined;
+	clock.value = new Date();
+}
+async function refresh() {
+	if (!alive || !live.value) return;
+	try {
+		if (!busy.value) await readWorkspace();
+	} catch (error) {
+		status.value = String(error);
+	} finally {
+		if (alive) timer = setTimeout(refresh, 3000);
+	}
+}
+async function action<T>(op: string, args: Record<string, unknown> = {}, after?: (result: T) => void) {
+	if (!live.value || busy.value) return;
+	busy.value = true;
+	status.value = '';
+	++generation;
+	try {
+		const result = await invoke<T>('workspace_action', { sessionId: props.sessionId, action: { op, ...args } });
+		if (!alive) return;
+		after?.(result);
+		await readWorkspace();
+	} catch (error) {
+		if (alive) status.value = String(error);
+	} finally {
+		busy.value = false;
+	}
+}
+function verify(id: string) {
+	void action('verify', { id });
+}
+function addAccount(platform: Platform) {
+	void action<{ id: string }>('add', { platform }, ({ id }) => navigate('accounts', { open: id }));
+}
+function changeSettings(patch: Partial<Settings>) {
+	if (!live.value) {
+		Object.assign(data.settings, patch);
+		return;
+	}
+	void action('settings', { settings: { ...data.settings, ...patch } });
+}
+function toggleSchedule(item: Schedule) {
+	if (!live.value) {
+		item.enabled = !item.enabled;
+		return;
+	}
+	void action('toggle', { id: item.id, enabled: !item.enabled });
+}
+type JobResult = { tasks: number[]; failures: string[] };
+function launched(result: JobResult) {
+	navigate('tasks', { open: String(result.tasks[0]) });
+	if (result.failures.length) status.value = result.failures.join('；');
+}
+function startTask(form: Draft) {
+	void action<JobResult>('start', { form }, launched);
+}
+function runSchedule(id: string) {
+	void action<JobResult>('run_schedule', { id }, launched);
+}
+function saveDraft(form: Draft) {
+	if (!live.value) {
+		savedDraft.value = form;
+		closeDialog();
+		return;
+	}
+	void action('draft', { form }, closeDialog);
+}
+async function stopTask(id: number) {
+	if (!live.value || busy.value) return;
+	busy.value = true;
+	status.value = '';
+	++generation;
+	try {
+		await invoke('stop', { sessionId: props.sessionId, id });
+		await readWorkspace();
+	} catch (error) {
+		status.value = String(error);
+	} finally {
+		busy.value = false;
+	}
+}
+async function copyLead(lead: Lead) {
+	if (!lead.profile) return;
+	try {
+		await navigator.clipboard.writeText(lead.profile);
+	} catch {
+		status.value = '无法复制主页链接。';
+	}
+}
+function exportLeads() {
+	const cells = (value: string | number) => {
+		const raw = String(value);
+		const neutral = /^\s*[=+@-]|^[\t\r]/.test(raw) ? "'" + raw : raw;
+		return '"' + neutral.replaceAll('"', '""') + '"';
+	};
+	const rows = filteredLeads.value.map((lead) =>
+		[
+			lead.name,
+			lead.comment,
+			lead.profile ?? '',
+			accounts.value[lead.account]?.name ?? '',
+			lead.task,
+			when(lead.at, clock.value),
+		]
+			.map(cells)
+			.join(','),
+	);
+	const url = URL.createObjectURL(
+		new Blob(['\ufeff昵称,线索内容,主页,平台账号,任务,时间\n', rows.join('\n')], {
+			type: 'text/csv;charset=utf-8',
+		}),
+	);
+	const download = document.createElement('a');
+	download.href = url;
+	download.download = '获客线索.csv';
+	download.click();
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 const accounts = computed(() => Object.fromEntries(data.accounts.map((item) => [item.id, item])));
 const schedules = computed(() => Object.fromEntries(data.schedules.map((item) => [item.id, item])));
 
@@ -79,24 +220,31 @@ function updateRoute() {
 	if (next.page !== page.value) window.scrollTo(0, 0);
 	route.value = next;
 }
-onMounted(() => window.addEventListener('hashchange', updateRoute));
-onUnmounted(() => window.removeEventListener('hashchange', updateRoute));
+onMounted(() => {
+	window.addEventListener('hashchange', updateRoute);
+	void refresh();
+});
+onUnmounted(() => {
+	alive = false;
+	clearTimeout(timer);
+	window.removeEventListener('hashchange', updateRoute);
+});
 
 const platforms = Object.keys(PLATFORMS) as Platform[];
 const platformFilters = ['all', ...platforms] as const;
 const selectedPlatform = computed(() => platforms.find((key) => key === query.value.platform));
 const groups = computed(() => (selectedPlatform.value ? [selectedPlatform.value] : platforms));
 const accountGroups = computed(() => ({
-	douyin: data.accounts.filter((item) => item.platform === 'douyin'),
-	kuaishou: data.accounts.filter((item) => item.platform === 'kuaishou'),
+	douyin: visibleAccounts.value.filter((item) => item.platform === 'douyin'),
+	kuaishou: visibleAccounts.value.filter((item) => item.platform === 'kuaishou'),
 }));
 const running = computed(() => data.tasks.filter((item) => item.state === 'running'));
 const issues = computed(() =>
-	data.accounts
+	visibleAccounts.value
 		.filter(accountIssue)
 		.sort((a, b) => Number(a.state === 'relogin') - Number(b.state === 'relogin')),
 );
-const leadsToday = computed(() => data.accounts.reduce((count, item) => count + item.today, 0));
+const leadsToday = computed(() => visibleAccounts.value.reduce((count, item) => count + item.today, 0));
 
 function scheduled(from: number, until: number) {
 	return data.schedules
@@ -104,22 +252,22 @@ function scheduled(from: number, until: number) {
 		.flatMap((item) => occurrences(item.rule, from, until).map((time) => ({ item, time })))
 		.sort((a, b) => a.time - b.time);
 }
-const today = computed(() => scheduled(midnight(now), midnight(now, 1)));
-const elapsedToday = computed(() => today.value.filter(({ time }) => time <= +now).length);
-const upcoming = computed(() => scheduled(+now, midnight(now, 3)).slice(0, 6));
+const today = computed(() => scheduled(midnight(clock.value), midnight(clock.value, 1)));
+const elapsedToday = computed(() => today.value.filter(({ time }) => time <= +clock.value).length);
+const upcoming = computed(() => scheduled(+clock.value, midnight(clock.value, 3)).slice(0, 6));
 const calendar = computed(() =>
 	Array.from({ length: 7 }, (_, index) => {
-		const date = new Date(midnight(now, index));
+		const date = new Date(midnight(clock.value, index));
 		return {
 			date,
 			label: `${index === 0 ? '今天' : WEEK[date.getDay()]} · ${date.getMonth() + 1}月${date.getDate()}日`,
-			slots: scheduled(+date, midnight(now, index + 1)),
+			slots: scheduled(+date, midnight(clock.value, index + 1)),
 		};
 	}),
 );
 const nextRuns = computed(() =>
 	Object.fromEntries(
-		data.schedules.map((item) => [item.id, occurrences(item.rule, +now, midnight(now, 30))[0]]),
+		data.schedules.map((item) => [item.id, occurrences(item.rule, +clock.value, midnight(clock.value, 30))[0]]),
 	),
 );
 const taskFilters = [
@@ -186,6 +334,7 @@ function moveAccount(sourceId: string, destinationId?: string) {
 	const to = data.accounts.indexOf(destination);
 	data.accounts.splice(from, 1);
 	data.accounts.splice(to, 0, source);
+	if (live.value) void action('sort', { ids: visibleAccounts.value.map(({ id }) => id) });
 }
 function moveByKey(account: Account, event: KeyboardEvent) {
 	if (!event.altKey || !['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) return;
@@ -216,12 +365,20 @@ function openSchedule(draft: Draft) {
 	navigate('schedules', { edit: 'new' });
 }
 function storeSchedule(item: Schedule) {
+	if (live.value) {
+		void action('schedule', { schedule: item }, closeDialog);
+		return;
+	}
 	const index = data.schedules.findIndex(({ id }) => id === item.id);
 	if (index >= 0) data.schedules[index] = item;
 	else data.schedules.push({ ...item, id: crypto.randomUUID() });
 	closeDialog();
 }
 function removeSchedule(id: string) {
+	if (live.value) {
+		void action('delete_schedule', { id }, closeDialog);
+		return;
+	}
 	data.schedules = data.schedules.filter((item) => item.id !== id);
 	closeDialog();
 }
@@ -317,12 +474,13 @@ const settings = [
 						>{{ preview ? '软件登录 · 自动续期中，7 天上限还剩 5 天' : '软件账号已登录' }}</span
 					>
 					<span><i class="dot"></i>获客权限正常</span>
-					<span class="hide-sm">脚本 {{ preview ? 'v12' : '—' }}</span>
+					<span class="hide-sm">脚本 {{ preview ? 'v12' : scriptVersion ? 'v' + scriptVersion : '—' }}</span>
 					<span class="hide-sm"><i class="dot"></i>服务已连接</span>
 				</div>
 			</header>
 
 			<div class="content">
+				<p v-if="status && !dialogOpen" class="bad-text" role="status">{{ status }}</p>
 				<template v-if="page === 'home'">
 					<div class="kpis">
 						<div class="card kpi">
@@ -338,9 +496,9 @@ const settings = [
 							><span>已到点 / 今日计划次数</span>
 						</div>
 						<div class="card kpi">
-							<small>平台账号</small><b>{{ data.accounts.length }}</b
+							<small>平台账号</small><b>{{ visibleAccounts.length }}</b
 							><span v-if="issues.length" style="color: var(--bad)">{{ issues.length }} 个需要处理</span
-							><span v-else>{{ data.accounts.length ? '全部正常' : '尚未添加账号' }}</span>
+							><span v-else>{{ visibleAccounts.length ? '全部正常' : '尚未添加账号' }}</span>
 						</div>
 					</div>
 					<div class="two">
@@ -392,7 +550,9 @@ const settings = [
 												}}
 											</p>
 										</div>
-										<button class="btn sm" disabled>{{ a.state === 'captcha' ? '去验证' : '重新登录' }}</button>
+										<button class="btn sm" :disabled="!live || busy" @click.stop="verify(a.id)">
+											{{ a.state === 'captcha' ? '去验证' : '重新登录' }}
+										</button>
 									</div>
 									<p v-if="!issues.length" class="empty">没有需要处理的事项</p>
 								</div>
@@ -417,7 +577,7 @@ const settings = [
 										@keydown.enter.self="navigate('schedules', { edit: item.id })"
 									>
 										<div style="width: 86px" class="small">
-											<b>{{ when(time, now) }}</b>
+											<b>{{ when(time, clock) }}</b>
 										</div>
 										<div class="main-col">
 											<b class="ellipsis" style="display: block">{{ item.name }}</b
@@ -458,7 +618,9 @@ const settings = [
 											</tr>
 											<tr>
 												<td class="muted">脚本版本</td>
-												<td>{{ preview ? 'v12 · 12月14日发布' : '—' }}</td>
+												<td>
+													{{ preview ? 'v12 · 12月14日发布' : scriptVersion ? 'v' + scriptVersion : '—' }}
+												</td>
 											</tr>
 										</tbody>
 									</table>
@@ -479,7 +641,7 @@ const settings = [
 							>
 								{{ key === 'all' ? '全部' : PLATFORMS[key] }}
 								<span class="faint">{{
-									key === 'all' ? data.accounts.length : accountGroups[key].length
+									key === 'all' ? visibleAccounts.length : accountGroups[key].length
 								}}</span>
 							</button>
 						</div>
@@ -524,7 +686,8 @@ const settings = [
 									<div>
 										<b class="ellipsis">{{ a.name }}</b
 										><span class="muted small ellipsis" style="display: block"
-											>@{{ a.handle }}{{ a.remark ? ' · ' + a.remark : '' }}</span
+											>{{ a.handle ? '@' + a.handle : ''
+											}}{{ a.remark ? (a.handle ? ' · ' : '') + a.remark : '' }}</span
 										>
 									</div>
 									<span class="tag" :class="ACCOUNT_STATES[a.state][1]">{{ ACCOUNT_STATES[a.state][0] }}</span>
@@ -554,10 +717,17 @@ const settings = [
 									<span v-else-if="a.state === 'captcha'" style="color: var(--warn)"
 										>需在浏览器里完成平台验证</span
 									>
-									<span v-else>最近核验 {{ a.verified ? ago(a.verified, now) : '—' }}</span>
+									<span v-else>最近核验 {{ a.verified ? ago(a.verified, clock) : '—' }}</span>
 									<span class="right">
-										<button v-if="accountIssue(a)" class="btn sm" disabled @click.stop>
-											{{ a.state === 'relogin' ? '重新登录' : '去验证' }}
+										<button
+											v-if="accountIssue(a) || a.state === 'unverified'"
+											class="btn sm"
+											:disabled="!live || busy"
+											@click.stop="verify(a.id)"
+										>
+											{{
+												a.state === 'relogin' ? '重新登录' : a.state === 'unverified' ? '核验账号' : '去验证'
+											}}
 										</button>
 										<button
 											v-else-if="a.state !== 'running'"
@@ -651,7 +821,7 @@ const settings = [
 											TASK_STATES[task.state][0]
 										}}</span>
 									</td>
-									<td class="hide-sm muted">{{ when(task.created, now) }}</td>
+									<td class="hide-sm muted">{{ when(task.created, clock) }}</td>
 								</tr>
 								<tr v-if="!filteredTasks.length">
 									<td colspan="5" class="empty">没有符合条件的任务</td>
@@ -696,7 +866,8 @@ const settings = [
 									role="switch"
 									:aria-checked="item.enabled"
 									:aria-label="'启用 ' + item.name"
-									@click.stop="item.enabled = !item.enabled"
+									:disabled="busy"
+									@click.stop="toggleSchedule(item)"
 								></button>
 								<div class="main-col">
 									<div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
@@ -704,8 +875,9 @@ const settings = [
 										><span class="tag">{{ PLATFORMS[item.platform] }} · {{ MODES[item.mode] }}</span>
 									</div>
 									<p class="muted small ellipsis">
-										{{ ruleText(item.rule, now) }}{{ item.jitter ? ` · 随机延后 0–${item.jitter} 分钟` : '' }} ·
-										{{ item.source }} · 目标 {{ item.target }} 人
+										{{ ruleText(item.rule, clock)
+										}}{{ item.jitter ? ` · 随机延后 0–${item.jitter} 分钟` : '' }} · {{ item.source }} · 目标
+										{{ item.target }} 人
 									</p>
 								</div>
 								<div class="hide-sm" style="display: flex">
@@ -719,13 +891,13 @@ const settings = [
 								</div>
 								<div style="min-width: 170px; text-align: right" class="small">
 									<div v-if="item.enabled && nextRuns[item.id]">
-										下次 <b>{{ when(nextRuns[item.id], now) }}</b>
+										下次 <b>{{ when(nextRuns[item.id], clock) }}</b>
 									</div>
 									<div v-else class="muted">{{ item.enabled ? '没有后续运行' : '已暂停' }}</div>
 									<div :class="item.last?.result === 'failed' ? 'bad-text' : 'faint'">
 										{{
 											item.last
-												? `上次 ${when(item.last.at, now)} · ${item.last.result === 'done' ? '保存 ' + item.last.saved + ' 人' : '部分失败'}`
+												? `上次 ${when(item.last.at, clock)} · ${item.last.result === 'done' ? '保存 ' + item.last.saved + ' 人' : '部分失败'}`
 												: '还没运行过'
 										}}
 									</div>
@@ -751,7 +923,7 @@ const settings = [
 									v-for="{ item, time } in day.slots"
 									:key="`${item.id}/${time}`"
 									class="slot"
-									:class="[item.platform, { past: time < +now }]"
+									:class="[item.platform, { past: time < +clock }]"
 									@click="patch({ edit: item.id })"
 								>
 									<b>{{ hm(time) }}</b> {{ item.name }}<br /><span style="opacity: 0.8"
@@ -768,7 +940,7 @@ const settings = [
 							<span class="sub">每个时间点、每个账号只会执行一次</span>
 						</header>
 						<div class="body">
-							<RunTimeline :runs="data.runs" :now="now" :accounts="accounts" :schedules="schedules" />
+							<RunTimeline :runs="data.runs" :now="clock" :accounts="accounts" :schedules="schedules" />
 						</div>
 					</section>
 				</template>
@@ -779,31 +951,59 @@ const settings = [
 							class="input select-inline"
 							:value="query.account ?? ''"
 							aria-label="按账号筛选"
-							@change="patch({ account: ($event.target as HTMLSelectElement).value })"
+							@change="patch({ account: ($event.target as HTMLSelectElement).value, task: '' })"
 						>
 							<option value="">全部账号</option>
 							<option v-for="a in data.accounts" :key="a.id" :value="a.id">
 								{{ PLATFORMS[a.platform] }} · {{ a.name }}
 							</option>
 						</select>
+						<select
+							v-if="live"
+							class="input select-inline"
+							:value="query.task ?? ''"
+							aria-label="按任务筛选"
+							@change="patch({ task: ($event.target as HTMLSelectElement).value })"
+						>
+							<option value="">全部任务</option>
+							<option
+								v-for="task in data.tasks.filter((item) => !query.account || query.account === item.account)"
+								:key="task.id"
+								:value="task.id"
+							>
+								#{{ task.id }} · {{ MODES[task.mode] }}
+							</option>
+						</select>
+						<input
+							v-if="live"
+							class="input select-inline"
+							type="date"
+							:value="query.date ?? ''"
+							aria-label="按日期筛选"
+							@change="patch({ date: ($event.target as HTMLInputElement).value })"
+						/>
 						<span class="muted small"
 							>共 {{ filteredLeads.length }} 人 · 线索只保存在本机，不会自动发送消息</span
 						>
-						<div class="right"><button class="btn" disabled>导出表格</button></div>
+						<div class="right">
+							<button class="btn" :disabled="!live || !filteredLeads.length" @click="exportLeads">
+								导出表格
+							</button>
+						</div>
 					</div>
 					<section class="card">
 						<div class="list">
 							<div v-for="lead in filteredLeads.slice(0, leadLimit)" :key="lead.id" class="lead">
 								<Avatar :name="lead.name" :color="(lead.id + 3) % COLORS.length" />
 								<div style="min-width: 0">
-									<b>{{ lead.name }}</b> <span class="faint small">· {{ when(lead.at, now) }}</span>
+									<b>{{ lead.name }}</b> <span class="faint small">· {{ when(lead.at, clock) }}</span>
 									<p>{{ lead.comment }}</p>
 									<p class="muted small">
 										来自 {{ accounts[lead.account]?.name }} 的任务 #{{ lead.task }} ·
 										{{ PLATFORMS[accounts[lead.account].platform] }}
 									</p>
 								</div>
-								<button class="btn sm" disabled>复制主页</button>
+								<button class="btn sm" :disabled="!lead.profile" @click="copyLead(lead)">复制主页</button>
 							</div>
 						</div>
 						<p v-if="!filteredLeads.length" class="empty">没有符合条件的线索</p>
@@ -828,7 +1028,8 @@ const settings = [
 									role="switch"
 									:aria-label="label"
 									:aria-checked="data.settings[key]"
-									@click="data.settings[key] = !data.settings[key]"
+									:disabled="live && (busy || key !== 'autorun')"
+									@click="changeSettings({ [key]: !data.settings[key] })"
 								></button>
 							</div>
 						</div>
@@ -844,14 +1045,14 @@ const settings = [
 									<button
 										aria-label="减少"
 										:disabled="data.settings.windows <= 1"
-										@click="data.settings.windows--"
+										@click="changeSettings({ windows: data.settings.windows - 1 })"
 									>
 										−</button
 									><span>{{ data.settings.windows }}</span
 									><button
 										aria-label="增加"
 										:disabled="data.settings.windows >= 4"
-										@click="data.settings.windows++"
+										@click="changeSettings({ windows: data.settings.windows + 1 })"
 									>
 										＋
 									</button>
@@ -866,7 +1067,8 @@ const settings = [
 									role="switch"
 									aria-label="系统通知"
 									:aria-checked="data.settings.notify"
-									@click="data.settings.notify = !data.settings.notify"
+									:disabled="live"
+									@click="changeSettings({ notify: !data.settings.notify })"
 								></button>
 							</div>
 						</div>
@@ -882,14 +1084,25 @@ const settings = [
 		:page="page"
 		:query="query"
 		:data="data"
-		:now="now"
+		:now="clock"
 		:accounts="accounts"
 		:schedules="schedules"
 		:draft="savedDraft"
+		:live="live"
+		:busy="busy"
+		:status="status"
 		:prefill="schedulePrefill"
 		@close="closeDialog"
 		@navigate="navigate"
-		@draft="savedDraft = $event"
+		@draft="saveDraft"
+		@add-account="addAccount"
+		@verify="verify"
+		@start="startTask"
+		@run-schedule="runSchedule"
+		@stop="stopTask"
+		@copy-lead="copyLead"
+		@update-account="(id, remark, cap) => action('update_account', { id, remark, cap })"
+		@remove-account="(id) => action('remove', { id }, closeDialog)"
 		@schedule="openSchedule"
 		@consume-prefill="schedulePrefill = undefined"
 		@save-schedule="storeSchedule"

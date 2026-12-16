@@ -3,26 +3,27 @@ use super::{
     Channel, Draft, DraftStore, Platform,
 };
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     io::Write,
     path::PathBuf,
     process::{ChildStdin, Command, Stdio},
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 use tauri::{Manager, State};
 
 struct Active {
-    id: i64,
+    platform: Platform,
+    profile: String,
     input: ChildStdin,
     collecting: bool,
     cancelled: bool,
 }
 #[derive(Default)]
-pub struct Workers(Arc<Mutex<HashMap<Platform, Active>>>);
+pub struct Workers(Arc<Mutex<HashMap<i64, Active>>>);
 fn counts(db: &Connection, id: i64) -> Result<(i64, bool), String> {
     let saved = db
         .query_row("SELECT count(*) FROM leads WHERE job=?", [id], |row| {
@@ -49,12 +50,16 @@ impl Workers {
     }
     pub fn heartbeat(&self, current: &Connected) {
         if let Ok(mut active) = self.0.lock() {
-            for (platform, run) in active.iter_mut() {
+            let db = open(&current.store);
+            for (id, run) in active.iter_mut() {
                 if !run.collecting || run.cancelled {
                     continue;
                 }
-                let result=open(&current.store).and_then(|db|counts(&db,run.id))
-                    .and_then(|(saved,verified)|session::send(&current.pipe,json!({"op":"progress","platform":platform,"saved":saved,"verified":verified})).map(|_|()));
+                let sent = Instant::now();
+                let result = db.as_ref().map_err(|_| STORAGE.to_owned())
+                    .and_then(|db| counts(db,*id))
+                    .and_then(|(saved,verified)|session::send(&current.pipe,json!({"op":"progress","job":id.to_string(),"platform":run.platform,"saved":saved,"verified":verified})))
+                    .and_then(|reply| write_lease(&mut run.input, &reply, sent));
                 if result.is_err() {
                     let _ = run.input.write_all(b"stop\n");
                 }
@@ -63,19 +68,35 @@ impl Workers {
     }
 }
 
+fn lease_left(reply: &Value, sent: Instant) -> Result<u64, String> {
+    let reported = reply["leaseMs"]
+        .as_u64()
+        .filter(|ms| *ms <= 90_000)
+        .ok_or("脚本租约无效。")?;
+    let remaining = reported.saturating_sub(sent.elapsed().as_millis() as u64);
+    if remaining < 300 {
+        return Err("脚本租约已到期，请重新开始。".into());
+    }
+    Ok(remaining)
+}
+fn write_lease(input: &mut ChildStdin, reply: &Value, sent: Instant) -> Result<(), String> {
+    let ms = lease_left(reply, sent)?;
+    writeln!(input, "{{\"op\":\"lease\",\"leaseMs\":{ms}}}").map_err(|_| "任务进程已退出。".into())
+}
+
 const STORAGE: &str = "无法读写本地获客记录，请检查磁盘空间和目录权限。";
 const BUSY: &str = "该平台已有任务或授权正在运行。";
 const LOCK: &str = "执行状态异常，请重启软件。";
 
 impl Platform {
-    fn key(self) -> &'static str {
+    pub(super) fn key(self) -> &'static str {
         match self {
             Self::Douyin => "douyin",
             Self::Kuaishou => "kuaishou",
         }
     }
 }
-fn open(store: &DraftStore) -> Result<Connection, String> {
+pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
     fs::create_dir_all(&store.0).map_err(|_| STORAGE)?;
     let path = store.0.join("collection.sqlite");
     #[cfg(unix)]
@@ -95,6 +116,8 @@ fn open(store: &DraftStore) -> Result<Connection, String> {
         }
     }
     let db = Connection::open(path).map_err(|_| STORAGE)?;
+    db.busy_timeout(Duration::from_secs(3))
+        .map_err(|_| STORAGE)?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS jobs(
       id INTEGER PRIMARY KEY, platform TEXT NOT NULL, config TEXT, owner TEXT, nickname TEXT,
@@ -105,29 +128,118 @@ fn open(store: &DraftStore) -> Result<Connection, String> {
       job INTEGER NOT NULL, subject TEXT NOT NULL, name TEXT NOT NULL, comment TEXT NOT NULL,
       profile TEXT NOT NULL, source TEXT NOT NULL, comment_id TEXT NOT NULL, published TEXT,
       PRIMARY KEY(job,subject));
-      CREATE INDEX IF NOT EXISTS by_platform ON jobs(platform,id);",
+      CREATE INDEX IF NOT EXISTS by_platform ON jobs(platform,id);
+      CREATE TABLE IF NOT EXISTS workspace_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS platform_accounts(id TEXT PRIMARY KEY, platform TEXT NOT NULL,
+        owner TEXT, nickname TEXT, remark TEXT NOT NULL DEFAULT '', cap INTEGER NOT NULL DEFAULT 200,
+        position INTEGER NOT NULL DEFAULT 0, verified_at INTEGER NOT NULL DEFAULT 0,
+        removed INTEGER NOT NULL DEFAULT 0);
+      CREATE UNIQUE INDEX IF NOT EXISTS verified_platform_owner ON platform_accounts(platform,owner)
+        WHERE owner IS NOT NULL AND removed=0;
+      CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY, content TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS schedule_runs(
+        schedule_id TEXT NOT NULL, account_id TEXT NOT NULL, planned_at INTEGER NOT NULL,
+        state TEXT NOT NULL, reason TEXT NOT NULL, job INTEGER,
+        PRIMARY KEY(schedule_id,account_id,planned_at)
+      );",
     )
     .map_err(|_| STORAGE)?;
+    let mut stmt = db.prepare("PRAGMA table_info(jobs)").map_err(|_| STORAGE)?;
+    let columns = stmt
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|_| STORAGE)?
+        .collect::<Result<HashSet<_>, _>>()
+        .map_err(|_| STORAGE)?;
+    drop(stmt);
+    for (name, ddl) in [
+        ("account_id", "ALTER TABLE jobs ADD COLUMN account_id TEXT"),
+        (
+            "acquisition_id",
+            "ALTER TABLE jobs ADD COLUMN acquisition_id TEXT",
+        ),
+        ("attempt_id", "ALTER TABLE jobs ADD COLUMN attempt_id TEXT"),
+        (
+            "script_version",
+            "ALTER TABLE jobs ADD COLUMN script_version INTEGER",
+        ),
+        (
+            "schedule_id",
+            "ALTER TABLE jobs ADD COLUMN schedule_id TEXT",
+        ),
+    ] {
+        if !columns.contains(name) {
+            db.execute_batch(ddl).map_err(|_| STORAGE)?;
+        }
+    }
+    db.execute_batch("CREATE INDEX IF NOT EXISTS by_account ON jobs(account_id,id);")
+        .map_err(|_| STORAGE)?;
+    for platform in [Platform::Douyin, Platform::Kuaishou] {
+        let key = platform.key();
+        let legacy = format!("legacy-{key}");
+        db.execute("INSERT OR IGNORE INTO platform_accounts(id,platform,owner,nickname,verified_at)
+            SELECT ?1,platform,owner,nickname,created FROM jobs
+            WHERE platform=?2 AND account_id IS NULL AND owner IS NOT NULL AND verified=1 ORDER BY id DESC LIMIT 1",
+            params![legacy,key]).map_err(|_| STORAGE)?;
+        let exists: bool = db
+            .query_row(
+                "SELECT count(*)>0 FROM platform_accounts WHERE id=?1",
+                [&legacy],
+                |r| r.get(0),
+            )
+            .map_err(|_| STORAGE)?;
+        if exists {
+            db.execute(
+                "UPDATE jobs SET account_id=?1 WHERE platform=?2 AND account_id IS NULL",
+                params![legacy, key],
+            )
+            .map_err(|_| STORAGE)?;
+        }
+    }
     Ok(db)
 }
-fn exclusive(store: &DraftStore, platform: Platform) -> Result<fs::File, String> {
+fn exclusive(store: &DraftStore, profile: &str) -> Result<fs::File, String> {
     let file = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
-        .open(store.0.join(format!("{}.lock", platform.key())))
+        .open(store.0.join(format!("{profile}.lock")))
         .map_err(|_| STORAGE)?;
     file.try_lock().map_err(|_| BUSY)?;
     Ok(file)
 }
-fn reconcile(db: &Connection, platform: Platform) -> Result<(), String> {
+fn reconcile(db: &Connection, account: &str) -> Result<(), String> {
     db.execute(
         "UPDATE jobs SET state='failed', stage='上次运行中断，已保留本地结果'
-      WHERE platform=? AND state IN ('running','stopping')",
-        [platform.key()],
+        WHERE account_id=? AND state IN ('running','stopping')",
+        [account],
     )
     .map_err(|_| STORAGE)?;
+    Ok(())
+}
+pub(super) fn reconcile_closed(
+    db: &Connection,
+    store: &DraftStore,
+    workers: &Workers,
+) -> Result<(), String> {
+    let active = workers.0.lock().map_err(|_| LOCK)?;
+    let mut stmt=db.prepare("SELECT DISTINCT account_id,platform FROM jobs WHERE state IN ('running','stopping') AND account_id IS NOT NULL").map_err(|_| STORAGE)?;
+    let ids = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map_err(|_| STORAGE)?;
+    for row in ids {
+        let (id, platform) = row.map_err(|_| STORAGE)?;
+        if !active.values().any(|run| run.profile == id) {
+            if let Ok(_file) = exclusive(
+                store,
+                id.strip_prefix("legacy-")
+                    .filter(|key| *key == platform)
+                    .unwrap_or(&id),
+            ) {
+                reconcile(db, &id)?;
+            }
+        }
+    }
     Ok(())
 }
 pub fn runner(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -153,50 +265,58 @@ fn config(platform: Platform, draft: Option<Draft>) -> Result<Option<String>, St
         serde_json::to_string(&draft).map_err(|_| "任务参数无效")?,
     ))
 }
-#[tauri::command]
-pub async fn launch(
-    app: tauri::AppHandle,
-    account: State<'_, Account>,
-    session_id: String,
-    workers: State<'_, Workers>,
-    platform: Platform,
-    draft: Option<Draft>,
-) -> Result<i64, String> {
-    account.access(&session_id, |current| {
-        launch_authorized(&app, current, &workers, platform, draft)
-    })
-}
-fn launch_authorized(
+pub(super) fn launch_authorized(
     app: &tauri::AppHandle,
     current: &Connected,
     workers: &Workers,
-    platform: Platform,
+    account_id: &str,
     draft: Option<Draft>,
+    schedule_id: Option<&str>,
 ) -> Result<i64, String> {
     let store = &current.store;
-    let config = config(platform, draft)?;
-    let dir = runner(app)?;
-    let mut active = workers.0.lock().map_err(|_| LOCK)?;
-    if active.contains_key(&platform) {
-        return Err(BUSY.into());
-    }
     let db = open(store)?;
-    let guard = exclusive(store, platform)?;
-    reconcile(&db, platform)?;
-    let owner: Option<String> = if config.is_some() {
-        db.query_row(
-            "SELECT owner FROM jobs WHERE platform=? AND verified=1 ORDER BY id DESC LIMIT 1",
-            [platform.key()],
-            |r| r.get(0),
+    let (platform, owner): (String, Option<String>) = db
+        .query_row(
+            "SELECT platform,owner FROM platform_accounts WHERE id=? AND removed=0",
+            [account_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
         .map_err(|_| STORAGE)?
-    } else {
-        None
+        .ok_or("找不到该平台账号。")?;
+    if account_id != format!("legacy-{platform}")
+        && !(account_id.len() == 32 && account_id.bytes().all(|c| c.is_ascii_hexdigit()))
+    {
+        return Err(STORAGE.into());
+    }
+    let platform = match platform.as_str() {
+        "douyin" => Platform::Douyin,
+        "kuaishou" => Platform::Kuaishou,
+        _ => return Err(STORAGE.into()),
     };
+    let config = config(platform, draft)?;
+    if config.is_some() && owner.is_none() {
+        return Err("请先核验平台账号。".into());
+    }
+    let dir = runner(app)?;
+    let mut active = workers.0.lock().map_err(|_| LOCK)?;
+    if active.values().any(|run| run.profile == account_id) {
+        return Err(BUSY.into());
+    }
+    let windows = super::workspace::read_settings(&db)?.windows as usize;
+    if active.len() >= windows {
+        return Err("浏览器窗口已达到上限。".into());
+    }
+    let lock_name = if account_id == format!("legacy-{}", platform.key()) {
+        platform.key()
+    } else {
+        account_id
+    };
+    let guard = exclusive(store, lock_name)?;
+    reconcile(&db, account_id)?;
     db.execute(
-        "INSERT INTO jobs(platform,config,owner) VALUES(?,?,?)",
-        params![platform.key(), config, owner],
+        "INSERT INTO jobs(platform,config,owner,account_id,schedule_id) VALUES(?,?,?,?,?)",
+        params![platform.key(), config, owner, account_id, schedule_id],
     )
     .map_err(|_| STORAGE)?;
     let id = db.last_insert_rowid();
@@ -204,18 +324,55 @@ fn launch_authorized(
     let collecting = config.is_some();
     let operation = if let Some(raw) = &config {
         let draft: Draft = serde_json::from_str(raw).map_err(|_| STORAGE)?;
-        json!({"op":"claim","platform":platform,"mode":draft.mode,"target":draft.target,"filter":if draft.keywords.is_empty(){"none"}else{"local_any"}})
+        json!({"op":"claim","job":id.to_string(),"platform":platform,"mode":draft.mode,"target":draft.target,"filter":if draft.keywords.is_empty(){"none"}else{"local_any"}})
     } else {
         json!({"op":"check"})
     };
-    if let Err(err) = session::send(&transport, operation) {
+    let sent = Instant::now();
+    let grant = session::send(&transport, operation).and_then(|reply| {
+        if !collecting {
+            return Ok(None);
+        }
+        let deadline = lease_left(&reply, sent)?;
+        let version = reply["scriptVersion"]
+            .as_i64()
+            .filter(|v| *v > 0)
+            .ok_or("脚本版本无效。")?;
+        if !reply["scripts"].is_object() {
+            return Err("服务端未下发本次任务脚本。".into());
+        }
         db.execute(
-            "UPDATE jobs SET state='failed',stage='软件授权检查未通过' WHERE id=?",
-            [id],
+            "UPDATE jobs SET acquisition_id=?,attempt_id=?,script_version=? WHERE id=?",
+            params![
+                reply["acquisitionId"].as_str(),
+                reply["attemptId"].as_str(),
+                version,
+                id
+            ],
         )
         .map_err(|_| STORAGE)?;
-        return Err(err);
-    }
+        Ok(Some((
+            reply,
+            Instant::now() + Duration::from_millis(deadline),
+        )))
+    });
+    let grant = match grant {
+        Ok(grant) => grant,
+        Err(error) => {
+            if collecting {
+                let _ = session::send(
+                    &transport,
+                    json!({"op":"finish","job":id.to_string(),"platform":platform,"state":"failed","clean":true}),
+                );
+            }
+            db.execute(
+                "UPDATE jobs SET state='failed',stage='领取服务端脚本失败' WHERE id=?",
+                [id],
+            )
+            .map_err(|_| STORAGE)?;
+            return Err(error);
+        }
+    };
 
     let mut command = Command::new(dir.join(if cfg!(windows) { "node.exe" } else { "node" }));
     #[cfg(windows)]
@@ -238,7 +395,7 @@ fn launch_authorized(
         if collecting {
             let _ = session::send(
                 &transport,
-                json!({"op":"finish","platform":platform,"state":"failed","clean":true}),
+                json!({"op":"finish","job":id.to_string(),"platform":platform,"state":"failed","clean":true}),
             );
         }
         db.execute(
@@ -248,11 +405,32 @@ fn launch_authorized(
         .map_err(|_| STORAGE)?;
         return Err("无法启动采集组件，请检查安装包。".into());
     };
+    let mut input = child.stdin.take().ok_or(LOCK)?;
+    if let Some((mut grant, deadline)) = grant {
+        let scripts = grant["scripts"].take();
+        let frame = json!({"op":"start","scriptVersion":grant["scriptVersion"],
+            "scripts":scripts,"leaseMs":deadline.saturating_duration_since(Instant::now()).as_millis() as u64});
+        if serde_json::to_writer(&mut input, &frame).is_err() || input.write_all(b"\n").is_err() {
+            drop(input);
+            let _ = child.wait();
+            let _ = session::send(
+                &transport,
+                json!({"op":"finish","job":id.to_string(),"platform":platform,"state":"failed","clean":true}),
+            );
+            db.execute(
+                "UPDATE jobs SET state='failed',stage='无法传递本次任务脚本' WHERE id=?",
+                [id],
+            )
+            .map_err(|_| STORAGE)?;
+            return Err("无法传递本次任务脚本。".into());
+        }
+    }
     active.insert(
-        platform,
+        id,
         Active {
-            id,
-            input: child.stdin.take().unwrap(),
+            platform,
+            profile: account_id.to_owned(),
+            input,
             collecting,
             cancelled: false,
         },
@@ -269,16 +447,16 @@ fn launch_authorized(
                 eprintln!("job {id}: could not finalize status");
             }
             if collecting {
-                let cancelled = active.get(&platform).is_some_and(|a| a.cancelled);
+                let cancelled = active.get(&id).is_some_and(|a| a.cancelled);
                 let state: Result<String, _> =
                     db.query_row("SELECT state FROM jobs WHERE id=?", [id], |r| r.get(0));
-                let sent=counts(&db,id).and_then(|(saved,verified)|session::send(&transport,json!({"op":"finish","platform":platform,"clean":clean,"saved":saved,"verified":verified,"state":state.unwrap_or_default(),"cancel":cancelled})).map(|_|()));
+                let sent=counts(&db,id).and_then(|(saved,verified)|session::send(&transport,json!({"op":"finish","job":id.to_string(),"platform":platform,"clean":clean,"saved":saved,"verified":verified,"state":state.unwrap_or_default(),"cancel":cancelled})).map(|_|()));
                 if sent.is_err() {
                     eprintln!("job {id}: remote completion not confirmed");
                 }
             }
             drop(guard);
-            active.remove(&platform);
+            active.remove(&id);
         }
     });
     Ok(id)
@@ -289,139 +467,29 @@ pub async fn stop(
     account: State<'_, Account>,
     session_id: String,
     workers: State<'_, Workers>,
-    platform: Platform,
     id: i64,
 ) -> Result<(), String> {
     account.access(&session_id, |current| {
-        let store = &current.store;
         let mut active = workers.0.lock().map_err(|_| LOCK)?;
-        let run = active
-            .get_mut(&platform)
-            .filter(|r| r.id == id)
-            .ok_or("任务已结束")?;
-        let db = open(store)?;
-        if db
-            .execute(
-                "UPDATE jobs SET state='stopping',stage='正在停止' WHERE id=? AND state='running'",
-                [id],
-            )
-            .map_err(|_| STORAGE)?
-            == 1
-        {
-            run.cancelled = true;
-            run.input
-                .write_all(b"stop\n")
-                .map_err(|_| "正在核对停止结果")?;
-        }
-        Ok(())
-    })
-}
-
-#[derive(Serialize)]
-pub struct Snapshot {
-    active: Option<i64>,
-    nickname: Option<String>,
-    jobs: Vec<Job>,
-    selected: Option<i64>,
-    leads: Vec<Lead>,
-    total: i64,
-}
-#[derive(Serialize)]
-struct Job {
-    id: i64,
-    source: Option<String>,
-    target: Option<i64>,
-    state: String,
-    stage: String,
-    reads: i64,
-    created: i64,
-    nickname: Option<String>,
-}
-#[derive(Serialize)]
-struct Lead {
-    name: String,
-    comment: String,
-    profile: String,
-    source: String,
-}
-
-#[tauri::command]
-pub async fn overview(
-    account: State<'_, Account>,
-    session_id: String,
-    workers: State<'_, Workers>,
-    platform: Platform,
-    selected: Option<i64>,
-    offset: i64,
-) -> Result<Snapshot, String> {
-    account.access(&session_id, |current| {
-        let store = &current.store;
-        let active = workers.0.lock().map_err(|_| LOCK)?;
-        let current = active.get(&platform).map(|r| r.id);
-        let db = open(store)?;
-        if current.is_none() {
-            if let Ok(_guard) = exclusive(store, platform) {
-                reconcile(&db, platform)?;
-            }
-        }
-        drop(active);
-        read(&db, platform, current, selected, offset).map_err(|_| STORAGE.into())
-    })
-}
-fn read(
-    db: &Connection,
-    platform: Platform,
-    active: Option<i64>,
-    selected: Option<i64>,
-    offset: i64,
-) -> rusqlite::Result<Snapshot> {
-    let nickname = db
-        .query_row(
-            "SELECT nickname FROM jobs WHERE platform=? AND verified=1 ORDER BY id DESC LIMIT 1",
-            [platform.key()],
-            |r| r.get(0),
+        let run = active.get_mut(&id).ok_or("任务已结束")?;
+        let db = open(&current.store)?;
+        db.execute(
+            "UPDATE jobs SET state='stopping',stage='正在停止' WHERE id=? AND state='running'",
+            [id],
         )
-        .optional()?;
-    let mut stmt=db.prepare("SELECT id,json_extract(config,'$.source'),json_extract(config,'$.target'),state,stage,reads,created,nickname FROM jobs WHERE platform=? ORDER BY id DESC LIMIT 100")?;
-    let jobs = stmt
-        .query_map([platform.key()], |r| {
-            Ok(Job {
-                id: r.get(0)?,
-                source: r.get(1)?,
-                target: r.get(2)?,
-                state: r.get(3)?,
-                stage: r.get(4)?,
-                reads: r.get(5)?,
-                created: r.get(6)?,
-                nickname: r.get(7)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    let selected = selected
-        .filter(|id| jobs.iter().any(|j| j.id == *id))
-        .or_else(|| jobs.first().map(|j| j.id));
-    let total = db.query_row("SELECT count(*) FROM leads WHERE job=?", [selected], |r| {
-        r.get(0)
-    })?;
-    let mut stmt=db.prepare("SELECT name,comment,profile,source FROM leads WHERE job=? ORDER BY rowid LIMIT 25 OFFSET ?")?;
-    let leads = stmt
-        .query_map(params![selected, offset.max(0)], |r| {
-            Ok(Lead {
-                name: r.get(0)?,
-                comment: r.get(1)?,
-                profile: r.get(2)?,
-                source: r.get(3)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Snapshot {
-        active,
-        nickname,
-        jobs,
-        selected,
-        leads,
-        total,
+        .map_err(|_| STORAGE)?;
+        run.cancelled = true;
+        run.input
+            .write_all(b"stop\n")
+            .map_err(|_| "正在核对停止结果".into())
     })
+}
+
+pub(super) fn is_active(workers: &Workers, account_id: &str) -> bool {
+    workers
+        .0
+        .lock()
+        .is_ok_and(|active| active.values().any(|run| run.profile == account_id))
 }
 
 #[cfg(test)]

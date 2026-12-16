@@ -1,0 +1,820 @@
+use super::{
+    jobs::{self, Workers},
+    session::{Account, Connected},
+    Channel, Draft, Mode, Platform,
+};
+use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use tauri::{AppHandle, State};
+
+const STORE: &str = "无法读写本机工作区。";
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Settings {
+    autostart: bool,
+    tray: bool,
+    autorun: bool,
+    pub windows: u8,
+    notify: bool,
+    sleep_guard: bool,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            autostart: false,
+            tray: false,
+            autorun: false,
+            windows: 2,
+            notify: false,
+            sleep_guard: false,
+        }
+    }
+}
+fn metadata<T: for<'a> Deserialize<'a>>(db: &Connection, key: &str) -> Result<Option<T>, String> {
+    let raw: Option<String> = db
+        .query_row("SELECT value FROM workspace_meta WHERE key=?", [key], |r| {
+            r.get(0)
+        })
+        .optional()
+        .map_err(|_| STORE)?;
+    raw.map(|s| serde_json::from_str(&s).map_err(|_| STORE.into()))
+        .transpose()
+}
+fn store_meta<T: Serialize>(db: &Connection, key: &str, value: &T) -> Result<(), String> {
+    db.execute("INSERT INTO workspace_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![key,serde_json::to_string(value).map_err(|_|STORE)?]).map_err(|_| STORE)?;
+    Ok(())
+}
+pub(super) fn read_settings(db: &Connection) -> Result<Settings, String> {
+    Ok(metadata(db, "settings")?.unwrap_or_default())
+}
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Form {
+    platform: Platform,
+    mode: Mode,
+    source: String,
+    words: String,
+    target: u16,
+    accounts: Vec<String>,
+    #[serde(default = "manual")]
+    channel: Channel,
+}
+fn manual() -> Channel {
+    Channel::Manual
+}
+impl Form {
+    fn draft(&self) -> Result<Draft, String> {
+        let mut draft = Draft {
+            platform: self.platform,
+            mode: self.mode,
+            source: self.source.clone(),
+            keywords: self
+                .words
+                .split([',', '，', '\n'])
+                .map(String::from)
+                .collect(),
+            target: self.target,
+            channel: self.channel,
+            per_video: 1,
+        };
+        draft.normalize()?;
+        Ok(draft)
+    }
+    fn validate_accounts(&self, db: &Connection) -> Result<(), String> {
+        let unique: HashSet<_> = self.accounts.iter().collect();
+        if unique.is_empty() || unique.len() != self.accounts.len() || self.accounts.len() > 40 {
+            return Err("请选择同一平台的执行账号。".into());
+        }
+        for id in unique {
+            if !db.query_row("SELECT count(*)>0 FROM platform_accounts WHERE id=? AND platform=? AND removed=0 AND owner IS NOT NULL",
+                params![id,self.platform.key()],|r| r.get::<_,bool>(0)).map_err(|_|STORE)? {
+                return Err("执行账号已移除、平台不同或尚未核验。".into());
+            }
+        }
+        Ok(())
+    }
+}
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Schedule {
+    id: String,
+    name: String,
+    enabled: bool,
+    #[serde(flatten)]
+    form: ScheduleForm,
+    rule: Rule,
+    jitter: u16,
+    missed: String,
+    grace: u16,
+    conflict: String,
+    #[serde(default)]
+    saved_at: i64,
+}
+#[derive(Serialize, Deserialize)]
+struct ScheduleForm {
+    platform: Platform,
+    mode: Mode,
+    source: String,
+    words: String,
+    target: u16,
+    accounts: Vec<String>,
+}
+impl Schedule {
+    fn form(&self) -> Form {
+        let f = &self.form;
+        Form {
+            platform: f.platform,
+            mode: f.mode,
+            source: f.source.clone(),
+            words: f.words.clone(),
+            target: f.target,
+            accounts: f.accounts.clone(),
+            channel: Channel::Manual,
+        }
+    }
+}
+#[derive(Serialize, Deserialize)]
+struct Rule {
+    #[serde(rename = "type")]
+    kind: String,
+    at: String,
+    times: Vec<String>,
+    weekdays: Vec<u8>,
+    every: u16,
+    from: String,
+    to: String,
+}
+fn time(value: &str) -> Option<NaiveTime> {
+    NaiveTime::parse_from_str(value, "%H:%M").ok()
+}
+impl Rule {
+    fn valid(&self) -> bool {
+        match self.kind.as_str() {
+            "once" => NaiveDateTime::parse_from_str(&self.at, "%Y-%m-%dT%H:%M").is_ok(),
+            "daily" | "weekly" => {
+                !self.times.is_empty()
+                    && self.times.len() <= 24
+                    && self.times.iter().all(|v| time(v).is_some())
+                    && (self.kind == "daily"
+                        || (!self.weekdays.is_empty() && self.weekdays.iter().all(|n| *n < 7)))
+            }
+            "interval" => {
+                [30, 60, 120, 180, 240].contains(&self.every)
+                    && time(&self.from)
+                        .zip(time(&self.to))
+                        .is_some_and(|(from, to)| from <= to)
+            }
+            _ => false,
+        }
+    }
+    fn times_on(&self, day: NaiveDate) -> Vec<i64> {
+        let mut times = Vec::new();
+        match self.kind.as_str() {
+            "once" => {
+                if let Ok(value) = NaiveDateTime::parse_from_str(&self.at, "%Y-%m-%dT%H:%M") {
+                    if value.date() == day {
+                        times.push(value.time());
+                    }
+                }
+            }
+            "weekly"
+                if !self
+                    .weekdays
+                    .contains(&(day.weekday().num_days_from_sunday() as u8)) => {}
+            "daily" | "weekly" => times.extend(self.times.iter().filter_map(|v| time(v))),
+            "interval" => {
+                if let Some((mut from, to)) = time(&self.from).zip(time(&self.to)) {
+                    while from <= to && self.every >= 30 {
+                        times.push(from);
+                        let (next, overflow) =
+                            from.overflowing_add_signed(Duration::minutes(self.every.into()));
+                        if overflow != 0 {
+                            break;
+                        }
+                        from = next;
+                    }
+                }
+            }
+            _ => {}
+        }
+        times
+            .into_iter()
+            .filter_map(|t| {
+                Local
+                    .from_local_datetime(&day.and_time(t))
+                    .earliest()
+                    .map(|t| t.timestamp())
+            })
+            .collect()
+    }
+}
+fn read_schedules(db: &Connection) -> Result<Vec<Schedule>, String> {
+    let mut stmt = db
+        .prepare("SELECT content FROM schedules ORDER BY rowid")
+        .map_err(|_| STORE)?;
+    let rows = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|_| STORE)?;
+    rows.map(|raw| serde_json::from_str(&raw.map_err(|_| STORE)?).map_err(|_| STORE.into()))
+        .collect()
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum Action {
+    Add {
+        platform: Platform,
+    },
+    Verify {
+        id: String,
+    },
+    UpdateAccount {
+        id: String,
+        remark: String,
+        cap: u16,
+    },
+    Remove {
+        id: String,
+    },
+    Sort {
+        ids: Vec<String>,
+    },
+    Start {
+        form: Form,
+    },
+    Draft {
+        form: Form,
+    },
+    Schedule {
+        schedule: Schedule,
+    },
+    Toggle {
+        id: String,
+        enabled: bool,
+    },
+    DeleteSchedule {
+        id: String,
+    },
+    RunSchedule {
+        id: String,
+    },
+    Settings {
+        settings: Settings,
+    },
+}
+#[tauri::command]
+pub(super) async fn workspace_action(
+    app: AppHandle,
+    account: State<'_, Account>,
+    workers: State<'_, Workers>,
+    session_id: String,
+    action: Action,
+) -> Result<Value, String> {
+    account.access(&session_id, |current| {
+        perform(&app, current, &workers, action)
+    })
+}
+fn perform(
+    app: &AppHandle,
+    current: &Connected,
+    workers: &Workers,
+    action: Action,
+) -> Result<Value, String> {
+    let mut db = jobs::open(&current.store)?;
+    match action {
+        Action::Add { platform } => {
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            let position: i64 = db
+                .query_row(
+                    "SELECT coalesce(max(position),0)+1 FROM platform_accounts",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(|_| STORE)?;
+            db.execute(
+                "INSERT INTO platform_accounts(id,platform,position) VALUES(?,?,?)",
+                params![id, platform.key(), position],
+            )
+            .map_err(|_| STORE)?;
+            match jobs::launch_authorized(app, current, workers, &id, None, None) {
+                Ok(_) => return Ok(json!({"id":id})),
+                Err(error) => {
+                    db.execute(
+                        "DELETE FROM platform_accounts WHERE id=? AND owner IS NULL",
+                        [id],
+                    )
+                    .map_err(|_| STORE)?;
+                    return Err(error);
+                }
+            }
+        }
+        Action::Verify { id } => {
+            jobs::launch_authorized(app, current, workers, &id, None, None)?;
+        }
+        Action::UpdateAccount { id, remark, cap } => {
+            if remark.chars().count() > 80 || !(1..=10000).contains(&cap) {
+                return Err("请检查账号备注和每日上限。".into());
+            }
+            db.execute(
+                "UPDATE platform_accounts SET remark=?,cap=? WHERE id=? AND removed=0",
+                params![remark.trim(), cap, id],
+            )
+            .map_err(|_| STORE)?;
+        }
+        Action::Remove { id } => {
+            if jobs::is_active(workers, &id) {
+                return Err("请先停止该账号的任务。".into());
+            }
+            db.execute("UPDATE platform_accounts SET removed=1 WHERE id=?", [id])
+                .map_err(|_| STORE)?;
+        }
+        Action::Sort { ids } => {
+            let unique: HashSet<_> = ids.iter().collect();
+            let tx = db.transaction().map_err(|_| STORE)?;
+            let count: usize = tx
+                .query_row(
+                    "SELECT count(*) FROM platform_accounts WHERE removed=0",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(|_| STORE)?;
+            if ids.len() != count || count != unique.len() {
+                return Err("账号列表已变化，请刷新后重试。".into());
+            }
+            for (i, id) in ids.iter().enumerate() {
+                if tx
+                    .execute(
+                        "UPDATE platform_accounts SET position=? WHERE id=? AND removed=0",
+                        params![i, id],
+                    )
+                    .map_err(|_| STORE)?
+                    != 1
+                {
+                    return Err("账号列表已变化，请刷新后重试。".into());
+                }
+            }
+            tx.commit().map_err(|_| STORE)?;
+        }
+        Action::Start { form } => {
+            form.validate_accounts(&db)?;
+            return start_tasks(app, current, workers, &db, &form, None);
+        }
+        Action::Draft { form } => {
+            form.draft()?;
+            store_meta(&db, "draft", &form)?;
+        }
+        Action::Settings { settings } => {
+            if !(1..=4).contains(&settings.windows) {
+                return Err("窗口上限必须为 1 到 4。".into());
+            }
+            let mut saved = read_settings(&db)?;
+            saved.windows = settings.windows;
+            if saved.autorun != settings.autorun && settings.autorun {
+                store_meta(&db, "autorun_from", &Local::now().timestamp())?;
+            }
+            saved.autorun = settings.autorun;
+            store_meta(&db, "settings", &saved)?;
+        }
+        Action::Schedule { mut schedule } => {
+            schedule.form().draft()?;
+            schedule.form().validate_accounts(&db)?;
+            schedule.name = schedule.name.trim().to_owned();
+            if schedule.name.is_empty()
+                || schedule.name.chars().count() > 80
+                || !schedule.rule.valid()
+                || ![0, 5, 10, 20].contains(&schedule.jitter)
+                || ![15, 30, 60, 120].contains(&schedule.grace)
+                || !["skip", "catch_up"].contains(&schedule.missed.as_str())
+                || !["wait", "skip"].contains(&schedule.conflict.as_str())
+            {
+                return Err("请检查定时规则。".into());
+            }
+            if schedule.id == "new" {
+                schedule.id = uuid::Uuid::new_v4().simple().to_string();
+            } else if !db
+                .query_row(
+                    "SELECT count(*)>0 FROM schedules WHERE id=?",
+                    [&schedule.id],
+                    |r| r.get::<_, bool>(0),
+                )
+                .map_err(|_| STORE)?
+            {
+                return Err("规则已删除。".into());
+            }
+            schedule.saved_at = Local::now().timestamp();
+            db.execute("INSERT INTO schedules(id,content) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET content=excluded.content",
+                params![schedule.id,serde_json::to_string(&schedule).map_err(|_|STORE)?]).map_err(|_|STORE)?;
+        }
+        Action::Toggle { id, enabled } => {
+            let mut schedule = read_schedules(&db)?
+                .into_iter()
+                .find(|s| s.id == id)
+                .ok_or("规则已删除。")?;
+            schedule.enabled = enabled;
+            schedule.saved_at = Local::now().timestamp();
+            db.execute(
+                "UPDATE schedules SET content=? WHERE id=?",
+                params![serde_json::to_string(&schedule).map_err(|_| STORE)?, id],
+            )
+            .map_err(|_| STORE)?;
+        }
+        Action::DeleteSchedule { id } => {
+            db.execute("DELETE FROM schedules WHERE id=?", [id])
+                .map_err(|_| STORE)?;
+        }
+        Action::RunSchedule { id } => {
+            let schedule = read_schedules(&db)?
+                .into_iter()
+                .find(|s| s.id == id)
+                .ok_or("规则已删除。")?;
+            return start_tasks(app, current, workers, &db, &schedule.form(), Some(&id));
+        }
+    }
+    Ok(Value::Null)
+}
+
+fn today_start(now: DateTime<Local>) -> i64 {
+    Local
+        .from_local_datetime(&now.date_naive().and_time(NaiveTime::MIN))
+        .earliest()
+        .map(|t| t.timestamp())
+        .unwrap_or(now.timestamp() - 86_400)
+}
+fn today_saved(db: &Connection, id: &str, now: DateTime<Local>) -> Result<i64, String> {
+    let mut stmt = db
+        .prepare("SELECT id FROM jobs WHERE account_id=? AND created>=?")
+        .map_err(|_| STORE)?;
+    let rows = stmt
+        .query_map(params![id, today_start(now)], |r| r.get::<_, i64>(0))
+        .map_err(|_| STORE)?;
+    let mut saved = 0;
+    for job in rows {
+        saved += db
+            .query_row(
+                "SELECT count(*) FROM leads WHERE job=?",
+                [job.map_err(|_| STORE)?],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_err(|_| STORE)?;
+    }
+    Ok(saved)
+}
+fn capacity(db: &Connection, id: &str) -> Result<u16, String> {
+    let cap = db
+        .query_row(
+            "SELECT cap FROM platform_accounts WHERE id=? AND removed=0 AND owner IS NOT NULL",
+            [id],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()
+        .map_err(|_| STORE)?
+        .ok_or("账号已移除或尚未核验。")?;
+    let left = cap - today_saved(db, id, Local::now())?;
+    u16::try_from(left.max(0))
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or("已达到该账号的每日线索上限。".into())
+}
+fn start_tasks(
+    app: &AppHandle,
+    current: &Connected,
+    workers: &Workers,
+    db: &Connection,
+    form: &Form,
+    schedule: Option<&str>,
+) -> Result<Value, String> {
+    let draft = form.draft()?;
+    if draft.channel != Channel::Manual {
+        return Err("自动触达方式当前仅支持保存草稿。".into());
+    }
+    let mut tasks = Vec::new();
+    let mut failures = Vec::new();
+    let manual_at = -Local::now().timestamp();
+    for id in &form.accounts {
+        let result = capacity(db, id).and_then(|left| {
+            let mut task = draft.clone();
+            task.target = task.target.min(left);
+            jobs::launch_authorized(app, current, workers, id, Some(task), schedule)
+        });
+        match result {
+            Ok(job) => {
+                tasks.push(job);
+                if let Some(schedule) = schedule {
+                    if db.execute("INSERT OR REPLACE INTO schedule_runs(schedule_id,account_id,planned_at,state,reason,job) VALUES(?,?,?,'started','手动启动',?)",
+                        params![schedule,id,manual_at,job]).is_err(){
+                        failures.push("任务已启动，运行记录保存失败。".into());
+                    }
+                }
+            }
+            Err(error) => {
+                let name: Option<String> = db
+                    .query_row(
+                        "SELECT nickname FROM platform_accounts WHERE id=?",
+                        [id],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(|_| STORE)?
+                    .flatten();
+                failures.push(format!(
+                    "{}：{error}",
+                    name.as_deref().unwrap_or("平台账号")
+                ));
+            }
+        }
+    }
+    if tasks.is_empty() {
+        return Err(failures.join("；"));
+    }
+    Ok(json!({"tasks":tasks,"failures":failures}))
+}
+
+// Only the authenticated desktop process evaluates and dispatches persisted schedule rules.
+pub(super) fn dispatch(
+    app: &AppHandle,
+    current: &Connected,
+    workers: &Workers,
+) -> Result<(), String> {
+    let db = jobs::open(&current.store)?;
+    if !read_settings(&db)?.autorun {
+        return Ok(());
+    }
+    let now = Local::now();
+    let clock = now.timestamp();
+    let after = metadata::<i64>(&db, "autorun_from")?.unwrap_or(clock);
+    for schedule in read_schedules(&db)?.into_iter().filter(|s| s.enabled) {
+        let form = schedule.form();
+        let mut occurrences = schedule.rule.times_on(now.date_naive());
+        if let Some(prev) = now.date_naive().pred_opt() {
+            occurrences.extend(schedule.rule.times_on(prev));
+        }
+        for id in &form.accounts {
+            // Stable for this rule, device and wall-clock slot across restarts.
+            let mut eligible: Vec<_> = occurrences
+                .iter()
+                .copied()
+                .filter(|at| *at >= schedule.saved_at.max(after))
+                .filter_map(|at| {
+                    use std::hash::{Hash, Hasher};
+                    let mut hash = std::collections::hash_map::DefaultHasher::new();
+                    (&schedule.id, id, at).hash(&mut hash);
+                    let delay = (hash.finish() % (u64::from(schedule.jitter) * 60 + 1)) as i64;
+                    let due = at + delay;
+                    (due <= clock && due >= clock - 7200).then_some((at, due))
+                })
+                .collect();
+            eligible.sort_unstable_by_key(|(_, due)| *due);
+            let latest = eligible.last().map(|(at, _)| *at);
+            for (at, due) in eligible {
+                let late = clock - due;
+                let within = late < 60
+                    || (schedule.missed == "catch_up"
+                        && Some(at) == latest
+                        && late <= i64::from(schedule.grace) * 60);
+                let state = if within { "pending" } else { "missed" };
+                db.execute("INSERT OR IGNORE INTO schedule_runs(schedule_id,account_id,planned_at,state,reason) VALUES(?,?,?,?,?)",
+                    params![schedule.id,id,at,state,if within{"等待执行"}else{"已错过计划时间"}]).map_err(|_|STORE)?;
+                let pending=db.query_row("SELECT state='pending' FROM schedule_runs WHERE schedule_id=? AND account_id=? AND planned_at=?",
+                    params![schedule.id,id,at],|r|r.get::<_,bool>(0)).map_err(|_|STORE)?;
+                if !pending {
+                    continue;
+                }
+                if !within {
+                    db.execute("UPDATE schedule_runs SET state='missed',reason='已超过计划时间' WHERE schedule_id=? AND account_id=? AND planned_at=?",
+                        params![schedule.id,id,at]).map_err(|_|STORE)?;
+                    continue;
+                }
+                if jobs::is_active(workers, id) && schedule.conflict == "wait" && late < 900 {
+                    continue;
+                }
+                let issue: Option<String> = db
+                    .query_row(
+                        "SELECT stage FROM jobs WHERE account_id=? ORDER BY id DESC LIMIT 1",
+                        [id],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(|_| STORE)?;
+                let blocked = issue.as_ref().is_some_and(|stage| {
+                    stage.starts_with("平台要求验证")
+                        || stage.starts_with("登录已失效")
+                        || stage.starts_with("登录账号或会话")
+                });
+                if blocked || jobs::is_active(workers, id) {
+                    db.execute("UPDATE schedule_runs SET state='skipped',reason=? WHERE schedule_id=? AND account_id=? AND planned_at=?",
+                        params![if blocked{"平台账号需要处理"}else{"账号正忙"},schedule.id,id,at]).map_err(|_|STORE)?;
+                    continue;
+                }
+                db.execute("UPDATE schedule_runs SET state='started',reason='等待任务结果' WHERE schedule_id=? AND account_id=? AND planned_at=?",
+                    params![schedule.id,id,at]).map_err(|_|STORE)?;
+                let result = capacity(&db, id).and_then(|left| {
+                    let mut task = form.draft()?;
+                    task.target = task.target.min(left);
+                    jobs::launch_authorized(
+                        app,
+                        current,
+                        workers,
+                        id,
+                        Some(task),
+                        Some(&schedule.id),
+                    )
+                });
+                match result {
+                    Ok(job) => {
+                        db.execute("UPDATE schedule_runs SET job=? WHERE schedule_id=? AND account_id=? AND planned_at=?",params![job,schedule.id,id,at]).map_err(|_|STORE)?;
+                    }
+                    Err(error) => {
+                        let retry = error == "浏览器窗口已达到上限。"
+                            && schedule.conflict == "wait"
+                            && late < 900;
+                        db.execute("UPDATE schedule_runs SET state=?,reason=? WHERE schedule_id=? AND account_id=? AND planned_at=?",
+                            params![if retry{"pending"}else{"skipped"},error,schedule.id,id,at]).map_err(|_|STORE)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub(super) async fn snapshot(
+    account: State<'_, Account>,
+    session_id: String,
+    workers: State<'_, Workers>,
+) -> Result<Value, String> {
+    account.access(&session_id, |current| read_snapshot(current, &workers))
+}
+fn read_snapshot(current: &Connected, workers: &Workers) -> Result<Value, String> {
+    let db = jobs::open(&current.store)?;
+    jobs::reconcile_closed(&db, &current.store, workers)?;
+    let now = Local::now();
+    let mut status_by_job = HashMap::new();
+    let mut counts_by_job = HashMap::<i64, i64>::new();
+    let mut today_by_account = HashMap::<String, i64>::new();
+    let mut tasks = Vec::new();
+    let mut leads = Vec::new();
+    let mut jobs_by_id = HashMap::new();
+    let mut latest = HashMap::new();
+    let mut last_run = HashMap::new();
+    let mut stmt=db.prepare("SELECT id,account_id,config,state,stage,reads,created,script_version,schedule_id,acquisition_id
+        FROM jobs WHERE account_id IS NOT NULL ORDER BY id DESC").map_err(|_|STORE)?;
+    let mut rows = stmt.query([]).map_err(|_| STORE)?;
+    while let Some(r) = rows.next().map_err(|_| STORE)? {
+        let id: i64 = r.get(0).map_err(|_| STORE)?;
+        let account: String = r.get(1).map_err(|_| STORE)?;
+        let config: Option<String> = r.get(2).map_err(|_| STORE)?;
+        let raw_state: String = r.get(3).map_err(|_| STORE)?;
+        let stage: String = r.get(4).map_err(|_| STORE)?;
+        let reads: i64 = r.get(5).map_err(|_| STORE)?;
+        let created: i64 = r.get(6).map_err(|_| STORE)?;
+        let version: Option<i64> = r.get(7).map_err(|_| STORE)?;
+        let schedule: Option<String> = r.get(8).map_err(|_| STORE)?;
+        let acquisition: Option<String> = r.get(9).map_err(|_| STORE)?;
+        let state = if raw_state == "stopping" {
+            "running"
+        } else {
+            raw_state.as_str()
+        };
+        latest
+            .entry(account.clone())
+            .or_insert((state.to_owned(), stage.clone()));
+        status_by_job.insert(id, (state.to_owned(), stage.clone()));
+        if let Some(raw) = config {
+            let draft: Draft = serde_json::from_str(&raw).map_err(|_| STORE)?;
+            let index = tasks.len();
+            jobs_by_id.insert(id, (account.clone(), created, index, schedule.clone()));
+            tasks.push(json!({"id":id,"account":account,"mode":draft.mode,"source":draft.source,
+                "target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
+                "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition}));
+        }
+    }
+    let mut stmt = db
+        .prepare("SELECT rowid,job,name,comment,profile FROM leads ORDER BY rowid DESC")
+        .map_err(|_| STORE)?;
+    let mut rows = stmt.query([]).map_err(|_| STORE)?;
+    let today = today_start(now);
+    while let Some(r) = rows.next().map_err(|_| STORE)? {
+        let job: i64 = r.get(1).map_err(|_| STORE)?;
+        let Some((account, created, index, _)) = jobs_by_id.get(&job) else {
+            continue;
+        };
+        let saved = counts_by_job.entry(job).or_default();
+        *saved += 1;
+        tasks[*index]["saved"] = json!(saved);
+        if *created >= today {
+            *today_by_account.entry(account.clone()).or_default() += 1;
+        }
+        leads.push(json!({"id":r.get::<_,i64>(0).map_err(|_|STORE)?,"name":r.get::<_,String>(2).map_err(|_|STORE)?,
+          "comment":r.get::<_,String>(3).map_err(|_|STORE)?,"profile":r.get::<_,String>(4).map_err(|_|STORE)?,
+          "account":account,"task":job,"at":created*1000}));
+    }
+    let mut stmt=db.prepare("SELECT id,platform,nickname,remark,cap,verified_at,removed FROM platform_accounts ORDER BY position,rowid").map_err(|_|STORE)?;
+    let mut rows = stmt.query([]).map_err(|_| STORE)?;
+    let mut accounts = Vec::new();
+    while let Some(r) = rows.next().map_err(|_| STORE)? {
+        let id: String = r.get(0).map_err(|_| STORE)?;
+        let platform: String = r.get(1).map_err(|_| STORE)?;
+        let name: Option<String> = r.get(2).map_err(|_| STORE)?;
+        let remark: String = r.get(3).map_err(|_| STORE)?;
+        let cap: u16 = r.get(4).map_err(|_| STORE)?;
+        let verified: i64 = r.get(5).map_err(|_| STORE)?;
+        let removed: bool = r.get(6).map_err(|_| STORE)?;
+        let today = today_by_account.get(&id).copied().unwrap_or(0);
+        let state = match latest.get(&id) {
+            Some((state, _)) if state == "running" => "running",
+            Some((_, stage)) if stage.starts_with("平台要求验证") => "captcha",
+            Some((_, stage))
+                if stage.starts_with("登录已失效")
+                    || stage.starts_with("登录账号或会话")
+                    || stage.starts_with("未能核验") =>
+            {
+                "relogin"
+            }
+            _ if verified == 0 => "unverified",
+            _ => "ok",
+        };
+        let idx = accounts.len();
+        accounts.push(json!({"id":id,"platform":platform,"name":name.unwrap_or_else(|| if platform=="douyin"{"待核验抖音账号".into()}else{"待核验快手账号".into()}),
+            "remark":remark,"handle":"","state":state,"verified":verified*1000,"today":today,"cap":cap,"color":idx%7,"removed":removed}));
+    }
+    let mut stmt=db.prepare("SELECT schedule_id,account_id,planned_at,state,reason,job FROM schedule_runs ORDER BY abs(planned_at) DESC LIMIT 300").map_err(|_|STORE)?;
+    let mut rows = stmt.query([]).map_err(|_| STORE)?;
+    let mut runs = Vec::new();
+    while let Some(r) = rows.next().map_err(|_| STORE)? {
+        let schedule: String = r.get(0).map_err(|_| STORE)?;
+        let account: String = r.get(1).map_err(|_| STORE)?;
+        let at = r.get::<_, i64>(2).map_err(|_| STORE)?.abs();
+        let mut state: String = r.get(3).map_err(|_| STORE)?;
+        let mut reason: String = r.get(4).map_err(|_| STORE)?;
+        let job: Option<i64> = r.get(5).map_err(|_| STORE)?;
+        let mut saved = 0;
+        if let Some(job) = job {
+            saved = counts_by_job.get(&job).copied().unwrap_or_default();
+            if let Some((actual, stage)) = status_by_job.get(&job) {
+                state = match actual.as_str() {
+                    "running" => "started",
+                    "done" => "done",
+                    _ => "failed",
+                }
+                .into();
+                reason = stage.clone();
+            }
+        } else if state == "started" && at < now.timestamp() - 60 {
+            state = "failed".into();
+            reason = "启动中断，请检查任务列表".into();
+        }
+        if matches!(state.as_str(), "done" | "failed") {
+            last_run
+                .entry(schedule.clone())
+                .or_insert(json!({"at":at*1000,"result":state,"saved":saved,"reason":reason}));
+        }
+        runs.push(json!({"schedule":schedule,"account":account,"at":at*1000,"state":state,"reason":reason}));
+    }
+    let schedules = read_schedules(&db)?
+        .into_iter()
+        .map(|item| {
+            let mut view = json!(&item);
+            view["last"] = last_run.remove(&item.id).unwrap_or(Value::Null);
+            view
+        })
+        .collect::<Vec<_>>();
+    let settings = read_settings(&db)?;
+    let draft = metadata::<Form>(&db, "draft")?;
+    Ok(
+        json!({"accounts":accounts,"tasks":tasks,"leads":leads,"schedules":schedules,"runs":runs,"settings":settings,"draft":draft}),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weekly_and_interval_rules_use_local_calendar_and_do_not_cross_midnight() {
+        let monday = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        let mut rule = Rule {
+            kind: "weekly".into(),
+            at: String::new(),
+            times: vec!["09:00".into(), "14:30".into()],
+            weekdays: vec![1],
+            every: 120,
+            from: "19:00".into(),
+            to: "23:00".into(),
+        };
+        assert!(rule.valid());
+        assert_eq!(rule.times_on(monday).len(), 2);
+        assert!(rule.times_on(monday.succ_opt().unwrap()).is_empty());
+        rule.kind = "interval".into();
+        assert!(rule.valid());
+        assert_eq!(rule.times_on(monday).len(), 3);
+        rule.to = "03:00".into();
+        assert!(!rule.valid());
+        assert!(rule.times_on(monday).is_empty());
+    }
+}

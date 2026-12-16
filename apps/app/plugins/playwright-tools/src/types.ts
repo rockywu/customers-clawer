@@ -206,7 +206,7 @@ export interface ChainDefinition {
   liveUser: string;
   liveIdAttributes: string[];
   liveEndpoints: string[];
-  renderedLive?(page: Page): Promise<{ rows: number; messages: unknown[] }>;
+  renderedLive?(page: Page, rows?: string, text?: string): Promise<{ rows: number; messages: unknown[] }>;
   parseLive(body: unknown, room: string): Candidate[];
   room(url: string): string | null;
   replyRow: string;
@@ -240,6 +240,11 @@ export interface SearchEditor {
   dispose(): Promise<unknown>;
 }
 export interface ChainRuntime {
+  release?: {
+    timeout(op: string): number;
+    waits: Readonly<Record<string, number>>;
+    selectors: Pick<ChainDefinition, 'search' | 'commentButton' | 'liveRows'>;
+  };
   page: Page;
   signal: AbortSignal;
   /** In-memory facts from the current collector; never supplied by task input. */

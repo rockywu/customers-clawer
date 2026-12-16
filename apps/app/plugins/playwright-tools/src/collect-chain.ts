@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Request, Response, WebSocket } from 'playwright';
+import type { Locator, Request, Response, WebSocket } from 'playwright';
 import { permittedPlatformUrl } from './platform-url.js';
 import { collectedSourceUrl, liveEntryUrl } from './source.js';
 import { pauseCollectionInteraction, pauseInteraction } from './interaction.js';
@@ -224,6 +224,17 @@ async function collectChainAttempt(
       observation,
     });
   };
+  const scriptLimit = (op: string, hardLimit: number) =>
+    runtime.release ? Math.max(1, Math.min(hardLimit, runtime.release.timeout(op), runtime.remaining())) : hardLimit;
+  async function waitForRule(name: string, locator: Locator) {
+    const ms = runtime.release?.waits[name];
+    if (!ms) return;
+    await check();
+    if (!permittedPlatformUrl(chain.platform, page.url())) throw new Error('PLATFORM_SOURCE_INVALID');
+    await locator.first().waitFor({state: 'visible', timeout: Math.max(1, Math.min(ms, runtime.remaining()))});
+    await check();
+    if (!permittedPlatformUrl(chain.platform, page.url())) throw new Error('PLATFORM_SOURCE_INVALID');
+  }
   const started = performance.now();
   const stageMs = { search: 0, list: 0, comments: 0, submit: 0 };
   let stage: keyof typeof stageMs = chain.mode === 'keyword' ? 'search' : 'list';
@@ -646,12 +657,13 @@ async function collectChainAttempt(
       const canonical = liveEntryUrl(chain, navigation);
       selected = { item: room, source: canonical.href, title: '', counts: commentCounts() };
       liveStage = 'navigation';
-      await page.goto(canonical.href, { waitUntil: 'domcontentloaded', timeout: 10000 });
+      await page.goto(canonical.href, { waitUntil: 'domcontentloaded', timeout: scriptLimit('room.open', 10000) });
       await pauseInteraction(runtime, 1000, 2000);
       if (!permittedPlatformUrl(chain.platform, page.url()) || chain.room(page.url()) !== room)
         throw new Error('PLATFORM_LIVE_ROOM_UNCONFIRMED');
       liveStage = 'observation';
       observeLive();
+      await waitForRule('liveRows', page.locator(chain.liveRows));
       while (
         runtime.remaining() > 1500 &&
         (continuous || progress.scanned < limits.scans) &&
@@ -662,7 +674,7 @@ async function collectChainAttempt(
           throw new Error('PLATFORM_LIVE_ROOM_UNCONFIRMED');
         const readMessages = chain.renderedLive;
         if (readMessages) {
-          const rendered = await operation(readMessages(page), 10000, 'live-messages');
+          const rendered = await operation(readMessages(page, runtime.release ? chain.liveRows : undefined), scriptLimit('messages.read', 10000), 'live-messages');
           await check();
           if (!permittedPlatformUrl(chain.platform, page.url()) || chain.room(page.url()) !== room)
             throw new Error('PLATFORM_LIVE_ROOM_UNCONFIRMED');
@@ -755,7 +767,7 @@ async function collectChainAttempt(
       if (!permittedPlatformUrl(chain.platform, navigation) || !chain.profileId(navigation))
         throw new Error('PLATFORM_SOURCE_INVALID');
       peerWorks = chain.observePeerWorks?.(runtime, navigation);
-      await page.goto(navigation, { waitUntil: 'domcontentloaded', timeout: 10000 });
+      await page.goto(navigation, { waitUntil: 'domcontentloaded', timeout: scriptLimit('profile.open', 10000) });
       await pauseCollection('listReady');
       if (
         !permittedPlatformUrl(chain.platform, page.url()) ||
@@ -770,6 +782,15 @@ async function collectChainAttempt(
         if (extendedPacing) await pauseCollection('beforeSearch');
         if (chain.prepareSearch) input = await operation(chain.prepareSearch(runtime), 15000);
         inputStage = 'visible-editable-input';
+        await waitForRule('search', input);
+        if (runtime.release) {
+          if (!permittedPlatformUrl(chain.platform, page.url()) ||
+              (await input.count()) !== 1 || !(await input.isEditable()) ||
+              !(await input.evaluate((element) =>
+                element instanceof HTMLInputElement && ['text', 'search'].includes(element.type) &&
+                element.autocomplete !== 'one-time-code' && !element.form?.querySelector('input[type=password]'))))
+            throw new Error('PLATFORM_SELECTOR_AMBIGUOUS');
+        }
         if (!chain.submitSearch)
           await input.first().waitFor({
             state: 'visible',
@@ -786,7 +807,7 @@ async function collectChainAttempt(
           await operation(xhsEditor.fill(entry));
           inputStage = 'readback';
           await operation(xhsEditor.readback(entry));
-        } else await input.fill(entry, { timeout: 3000 });
+        } else await input.fill(entry, { timeout: scriptLimit('search.submit', 3000) });
       } catch (error) {
         if (!chain.submitSearch)
           console.warn(
@@ -895,11 +916,12 @@ async function collectChainAttempt(
       if (index === 0) await observeList('initial');
       const cards = page.locator(chain.cards),
         card = cards.nth(index);
+      if (index === 0) await waitForRule('cards', cards);
       if (index === 0 && (await operation(cards.count())) === 0) {
         try {
           await card.waitFor({
             state: 'attached',
-            timeout: Math.max(1, Math.min(30000, runtime.remaining() - 5000)),
+            timeout: Math.max(1, Math.min(scriptLimit('works.list', 30000), runtime.remaining() - 5000)),
           });
         } catch (error) {
           await check();
@@ -1026,16 +1048,17 @@ async function collectChainAttempt(
         : chain.openItem
           ? await operation(
               chain.openItem(runtime, link, item, card),
-              itemStageBudget(),
+              scriptLimit('work.open', itemStageBudget()),
               'item-open',
             )
-          : (await card.click({ timeout: 2000 }), null);
+          : (await card.click({ timeout: scriptLimit('work.open', 2000) }), null);
       // The hook owns bounded installation and cleanup of any late listeners.
       // An outer race would lose the hook's returned disposer.
       if (chain.retainItem) retainedItem = await chain.retainItem(runtime, item);
       if (!openedUnlinked) actions++;
       await pauseCollection('workOpened');
       await openedUnlinked?.check();
+      if (chain.commentButton && !openedUnlinked?.initialComments) await waitForRule('commentButton', page.locator(chain.commentButton).filter({visible: true}));
       const openComments =
         openedUnlinked?.openComments ?? (() => chain.openComments!(runtime, item));
       if (
@@ -1044,13 +1067,16 @@ async function collectChainAttempt(
         (chain.commentPagination || !observedCommentItems.has(item)) &&
         (continuous || actions < limits.actions)
       ) {
-        if (await operation(openComments())) actions++;
+        if (await operation(openComments(), scriptLimit('comments.read', 10000))) actions++;
       } else if (!openedUnlinked && !chain.openComments && chain.commentButton) {
         const button = page.locator(chain.commentButton).filter({ visible: true });
-        if ((await operation(button.count())) === 1 && (continuous || actions < limits.actions)) {
+        const entry = runtime.release && chain.platform === 'kuaishou'
+          ? button.and(page.locator('.photo-btns .commentPanel, [aria-label="评论"]'))
+          : button;
+        if ((await operation(entry.count())) === 1 && (continuous || actions < limits.actions)) {
           await check();
           await pauseInteraction(runtime);
-          await button.click({ timeout: 1500 });
+          await entry.click({ timeout: 1500 });
           actions++;
         }
       }

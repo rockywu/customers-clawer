@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { applyRelease, type ReleaseFrame } from './release.js';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, type BrowserContext, type Page } from 'playwright';
-import type { AcquisitionPlatform, AcquisitionMode } from 'playwright-tools/runtime';
+import { collectChain, type AcquisitionPlatform, type AcquisitionMode } from 'playwright-tools/runtime';
 import { authorizationUrls } from './identity.js';
 import { LocalPlatformLoginProbe } from './local-login.js';
 import { observeLiveOwner } from './kuaishou-live-owner.js';
@@ -16,11 +18,14 @@ const [directory, job] = process.argv.slice(2);
 const db = new DatabaseSync(join(directory, 'collection.sqlite'));
 db.exec('PRAGMA busy_timeout = 3000');
 const row = db
-  .prepare("SELECT platform, config, owner FROM jobs WHERE id=? AND state='running'")
+  .prepare("SELECT platform, config, owner, account_id FROM jobs WHERE id=? AND state='running'")
   .get(job);
 if (!row || !(row.platform === 'douyin' || row.platform === 'kuaishou')) throw Error('INVALID_JOB');
 const platform: AcquisitionPlatform = row.platform;
 const expectedOwner = row.owner;
+const account = String(row.account_id);
+const legacy = account === 'legacy-' + platform;
+if (!legacy && !/^[0-9a-f]{32}$/.test(account)) throw Error('INVALID_JOB');
 type Config = {
   platform: AcquisitionPlatform;
   mode: AcquisitionMode;
@@ -46,9 +51,48 @@ function abort(reason: Error) {
     process.exitCode = 1;
   });
 }
-process.stdin.once('data', () => abort(Error('STOP')));
-process.stdin.once('end', () => abort(Error('STOP')));
-process.stdin.resume();
+const messages = createInterface({ input: process.stdin, crlfDelay: Infinity });
+let lease: ReturnType<typeof setTimeout> | undefined;
+let leaseWall = 0;
+let leaseMono = 0;
+let resolveRelease: (frame: ReleaseFrame) => void;
+let rejectRelease: (reason: Error) => void;
+const releaseReady = new Promise<ReleaseFrame>((resolve, reject) => {
+  resolveRelease = resolve;
+  rejectRelease = reject;
+});
+let received = false;
+function setLease(ms: unknown) {
+  if (typeof ms !== 'number' || !Number.isSafeInteger(ms) || ms <= 0 || ms > 90_000 ||
+      (received && (Date.now() >= leaseWall || performance.now() >= leaseMono))) {
+    abort(Error('SCRIPT_EXPIRED'));
+    return false;
+  }
+  clearTimeout(lease);
+  leaseWall = Date.now() + ms;
+  leaseMono = performance.now() + ms;
+  lease = setTimeout(() => abort(Error('SCRIPT_EXPIRED')), ms);
+  return true;
+}
+signal.addEventListener('abort', () => rejectRelease(signal.reason), { once: true });
+messages.on('line', (line) => {
+  if (line === 'stop') return abort(Error('STOP'));
+  try {
+    if (!task || line.length > 16_384 || signal.aborted) throw Error('SCRIPT_INVALID');
+    const frame = JSON.parse(line);
+    if (frame.op === 'start' && !received && setLease(frame.leaseMs)) {
+      received = true;
+      resolveRelease(frame);
+    } else if (frame.op === 'lease' && received) setLease(frame.leaseMs);
+    else throw Error('SCRIPT_INVALID');
+  } catch {
+    abort(Error('SCRIPT_INVALID'));
+  }
+});
+messages.on('close', () => {
+  if (!finishing) abort(Error('STOP'));
+});
+if (!task) void releaseReady.catch(() => {});
 process.on('SIGTERM', () => abort(Error('STOP')));
 const status = db.prepare(
   "UPDATE jobs SET stage=?, reads=max(reads,?) WHERE id=? AND state='running'",
@@ -57,14 +101,14 @@ function report(stage: string, count = 0) {
   signal.throwIfAborted();
   if (!status.run(stage, count, job).changes) throw Error('STOP');
 }
-async function login(page: Page) {
+async function login(page: Page, timeoutMs = 300_000) {
   const probe = new LocalPlatformLoginProbe(platform, page, () => signal.throwIfAborted());
+  const deadline = Date.now() + timeoutMs;
   const navigate = () =>
-    page.goto(authorizationUrls[platform], { waitUntil: 'domcontentloaded', timeout: 30000 });
+    page.goto(authorizationUrls[platform], { waitUntil: 'domcontentloaded', timeout: Math.max(1, Math.min(30_000, deadline - Date.now())) });
   try {
     report('正在打开官方页面');
     await navigate();
-    const deadline = Date.now() + 300000;
     let attempts = 0,
       missing = 0;
     report('请在 Chrome 官方页面登录并确认设备');
@@ -111,7 +155,9 @@ async function login(page: Page) {
 }
 async function run() {
   if (task && (task.platform !== platform || task.channel !== 'manual')) throw Error('INVALID_JOB');
-  const profile = join(directory, 'profiles', platform);
+  const release = task ? applyRelease(crawlers[platform].chain(task.mode), await releaseReady) : null;
+  signal.throwIfAborted();
+  const profile = legacy ? join(directory, 'profiles', platform) : join(directory, 'profiles', platform, account);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
   report('正在启动 Chrome');
   browser = await chromium
@@ -132,9 +178,9 @@ async function run() {
   });
   signal.throwIfAborted();
   const page = browser.pages()[0] ?? (await browser.newPage());
-  const { identity, webUserId } = await login(page);
+  const { identity, webUserId } = await login(page, release?.timeout('account.verify'));
   signal.throwIfAborted();
-  if (task && expectedOwner && expectedOwner !== identity.web_id) throw Error('CHANGED');
+  if (expectedOwner && expectedOwner !== identity.web_id) throw Error('CHANGED');
   const session = async () => {
     const cookies = await page.context().cookies(authorizationUrls[platform]);
     if (platform === 'kuaishou') return cookies.find((c) => c.name === 'userId')?.value;
@@ -147,25 +193,32 @@ async function run() {
   if (!initial || (platform === 'kuaishou' && initial !== webUserId))
     throw Error('PLATFORM_LOGIN_REQUIRED');
   report('已核验账号');
-  if (
-    !db
-      .prepare("UPDATE jobs SET owner=?, nickname=?, verified=1 WHERE id=? AND state='running'")
-      .run(identity.web_id, identity.display_name, job).changes
-  )
-    throw Error('STOP');
-  if (!task) return;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const duplicate = db.prepare('SELECT id FROM platform_accounts WHERE platform=? AND owner=? AND removed=0').get(platform, identity.web_id);
+    if (duplicate && duplicate.id !== account) throw Error('ACCOUNT_EXISTS');
+    if (!db.prepare("UPDATE jobs SET owner=?, nickname=?, verified=1 WHERE id=? AND state='running'")
+      .run(identity.web_id, identity.display_name, job).changes) throw Error('STOP');
+    if (!db.prepare('UPDATE platform_accounts SET owner=?,nickname=?,verified_at=unixepoch() WHERE id=? AND removed=0')
+      .run(identity.web_id,identity.display_name,account).changes) throw Error('STOP');
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  if (!task || !release) return;
 
   if (platform === 'douyin' && task.mode === 'keyword') {
     const previous = db
       .prepare(
-        `SELECT stage FROM jobs WHERE platform=? AND owner=? AND id<?
+        `SELECT stage FROM jobs WHERE account_id=? AND owner=? AND id<?
       AND json_extract(config,'$.mode')='keyword' AND state IN ('done','failed')
       AND (state='done' OR stage LIKE '平台要求验证%') ORDER BY id DESC LIMIT 1`,
       )
-      .get(platform, identity.web_id, job);
+      .get(account, identity.web_id, job);
     if (String(previous?.stage).startsWith('平台要求验证')) {
-      await recheckSearch(page, task.source, signal, report);
-      const fresh = await login(page);
+      await recheckSearch(page, task.source, signal, report, release.chain.search);
+      const fresh = await login(page, release?.timeout('account.verify'));
       if (fresh.identity.web_id !== identity.web_id || (await session()) !== initial)
         throw Error('CHANGED');
     }
@@ -180,6 +233,10 @@ async function run() {
   const deadline = Date.now() + 3600000;
   async function check() {
     signal.throwIfAborted();
+    if (Date.now() >= leaseWall || performance.now() >= leaseMono) {
+      abort(Error('SCRIPT_EXPIRED'));
+      signal.throwIfAborted();
+    }
     if (Date.now() >= deadline) throw Error('TIMEOUT');
     await guard!.check();
     signal.throwIfAborted();
@@ -201,13 +258,14 @@ async function run() {
     live: '正在读取直播间',
   };
   report(task.mode === 'keyword' ? stages.search : '正在打开来源');
-  const result = await crawlers[platform].collect(
-    task.mode,
+  const result = await collectChain(
+    release.chain,
     {
       page,
       signal,
       check,
-      remaining: () => Math.max(0, Math.min(30000, deadline - Date.now())),
+      remaining: () => Math.max(0, Math.min(30_000, deadline - Date.now(), leaseWall - Date.now(), leaseMono - performance.now())),
+      release: { timeout: release.timeout, waits: release.waits, selectors: release.chain },
     },
     task.source,
     {
@@ -257,6 +315,7 @@ const errors: Record<string, string> = {
   CHROME: '无法打开 Chrome，请检查是否已安装或该平台窗口仍被占用',
   CLOSED: '浏览器已关闭',
   LOGIN_TIMEOUT: '登录超时，请重新授权',
+  ACCOUNT_EXISTS: '这个平台账号已添加，请使用原账号。',
   CHANGED: '登录账号或会话发生变化，请重新授权',
   PLATFORM_LOGIN_REQUIRED: '登录已失效，请重新授权',
   LIVE_OWNER: '未能核验快手直播账号归属',
@@ -268,6 +327,8 @@ const errors: Record<string, string> = {
   TIMEOUT: '任务超时',
   INSUFFICIENT: '可用线索不足',
   STOP: '已停止',
+  SCRIPT_INVALID: '服务端脚本无效，任务已停止',
+  SCRIPT_EXPIRED: '服务端脚本授权已到期',
 };
 let state = 'done',
   message = task ? '已完成' : '授权成功';
@@ -277,7 +338,7 @@ try {
 } catch (err) {
   const reason = signal.reason ?? err;
   const code = reason instanceof Error ? reason.message : '';
-  state = code === 'STOP' ? 'stopped' : 'failed';
+  state = code === 'STOP' || code === 'SCRIPT_EXPIRED' ? 'stopped' : 'failed';
   message =
     errors[code] ??
     (/^PLATFORM_[A-Z_]+$/.test(code)
@@ -298,5 +359,7 @@ try {
     job,
   );
   db.close();
+  clearTimeout(lease);
+  messages.close();
   process.stdin.destroy();
 }

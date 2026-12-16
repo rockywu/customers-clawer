@@ -288,8 +288,13 @@ function requestFields(request: Request): Record<string, unknown> | null {
   return null;
 }
 
-const buttons = (runtime: ChainRuntime) =>
-  visibleSlides(runtime).locator(commentControl).filter({ visible: true });
+const buttons = (runtime: ChainRuntime) => {
+  const scope = visibleSlides(runtime);
+  const entries = scope.locator(runtime.release?.selectors.commentButton ?? commentControl).filter({ visible: true });
+  return runtime.release
+    ? entries.and(scope.locator('.photo-btns .commentPanel, [aria-label="评论"]'))
+    : entries;
+};
 
 async function restoreList(runtime: ChainRuntime, list: string, check: () => Promise<void>) {
   const { page } = runtime;

@@ -68,6 +68,7 @@ pub fn send(pipe: &Transport, req: Value) -> Result<Value, String> {
 pub struct Identity {
     username: String,
     session_id: String,
+    script_version: Option<i64>,
 }
 pub struct Connected {
     identity: Identity,
@@ -76,6 +77,7 @@ pub struct Connected {
     last: Instant,
     wall: SystemTime,
     remaining: Duration,
+    release_checked: Instant,
 }
 impl Connected {
     fn fresh(&self) -> bool {
@@ -92,11 +94,21 @@ impl Connected {
         self.remaining = remaining(&reply)?;
         self.last = start;
         self.wall = wall;
+        if self.release_checked.elapsed() >= Duration::from_secs(30) {
+            self.identity.script_version = release_version(&self.pipe);
+            self.release_checked = Instant::now();
+        }
         if !self.fresh() {
             return Err(LOCKED.into());
         }
         Ok(())
     }
+}
+fn release_version(pipe: &Transport) -> Option<i64> {
+    send(pipe, json!({"op":"release"}))
+        .ok()?
+        .get("scriptVersion")?
+        .as_i64()
 }
 fn remaining(reply: &Value) -> Result<Duration, String> {
     let seconds = reply["remaining"]
@@ -146,9 +158,12 @@ fn connect(app: &AppHandle, input: Login) -> Result<Identity, String> {
         .as_str()
         .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or(LINK)?;
+    let pipe = Arc::new(Mutex::new(pipe));
+    let script_version = release_version(&pipe);
     let identity = Identity {
         username: input.username,
         session_id: reply["sessionId"].as_str().ok_or(LINK)?.into(),
+        script_version,
     };
     let root = app
         .path()
@@ -159,10 +174,11 @@ fn connect(app: &AppHandle, input: Login) -> Result<Identity, String> {
     *state = Some(Connected {
         identity: identity.clone(),
         store: DraftStore(root),
-        pipe: Arc::new(Mutex::new(pipe)),
+        pipe,
         last: start,
         wall,
         remaining: remaining(&reply)?,
+        release_checked: Instant::now(),
     });
     Ok(identity)
 }
@@ -226,7 +242,11 @@ pub fn start(app: AppHandle) {
                         disconnect(&app, old)
                     }
                 } else {
-                    app.state::<jobs::Workers>().heartbeat(current);
+                    let workers = app.state::<jobs::Workers>();
+                    workers.heartbeat(current);
+                    if super::workspace::dispatch(&app, current, &workers).is_err() {
+                        eprintln!("本机定时任务检查失败。");
+                    }
                 }
             }
         }

@@ -4,7 +4,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import Workspace from './App.vue';
 import logo from './logo.png';
 
-interface Identity { username: string; sessionId: string }
+interface Identity { username: string; sessionId: string; scriptVersion?: number | null }
 const desktop = isTauri();
 const preview = !desktop || import.meta.env.MODE === 'layout';
 const current = ref<Identity | null>(null);
@@ -76,7 +76,7 @@ async function logout() {
 }
 </script>
 <template>
-  <Workspace v-if="!desktop || current" :key="current?.sessionId ?? 'layout'" :username="current?.username ?? 'rocky'" :preview="preview" :can-logout="desktop" @logout="logout" />
+  <Workspace v-if="!desktop || current" :key="current?.sessionId ?? 'layout'" :username="current?.username ?? 'rocky'" :session-id="current?.sessionId" :script-version="current?.scriptVersion" :preview="preview" :can-logout="desktop" @logout="logout" />
   <div v-else class="signin-screen">
     <form class="signin" @submit.prevent="login">
       <div class="brand"><img :src="logo" alt="" width="34" height="34" /> Customers Clawer</div>

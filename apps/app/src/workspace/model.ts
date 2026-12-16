@@ -52,6 +52,7 @@ export interface Account {
 	today: number;
 	cap: number;
 	color: number;
+	removed?: boolean;
 }
 export interface Task {
 	id: number;
@@ -65,6 +66,8 @@ export interface Task {
 	stage: string;
 	created: number;
 	schedule: string | null;
+	scriptVersion?: number | null;
+	acquisitionId?: string | null;
 }
 export interface TaskFields {
 	platform: Platform;
@@ -108,6 +111,7 @@ export interface Lead {
 	id: number;
 	name: string;
 	comment: string;
+	profile?: string;
 	account: string;
 	task: number;
 	at: number;
@@ -127,6 +131,7 @@ export interface WorkspaceData {
 	runs: ScheduleRun[];
 	leads: Lead[];
 	settings: Settings;
+	draft?: Draft | null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

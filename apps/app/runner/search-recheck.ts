@@ -1,6 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Page } from 'playwright';
-import { crawlers } from './platforms.mjs';
 import { PlatformRiskGuard } from './risk-guard.js';
 
 // A separate, read-only check before collection. No challenge interactions or retries.
@@ -9,9 +8,9 @@ export async function recheckSearch(
   keyword: string,
   signal: AbortSignal,
   report: (stage: string) => void,
+  searchSelector: string,
 ) {
-  const chain = crawlers.douyin.chain('keyword');
-  const input = page.locator(chain.search);
+  const input = page.locator(searchSelector).filter({ visible: true });
   // The initial tab is 综合. Only the collector, after selecting 视频, can require video cards.
   const results = page.locator('#search-result-container');
   const guard = new PlatformRiskGuard(
@@ -46,7 +45,10 @@ export async function recheckSearch(
         clearSince = 0;
       }
       if (!state.present && new URL(page.url()).origin === 'https://www.douyin.com') {
-        if (!submitted && (await input.isVisible())) {
+        if (!submitted && (await input.count()) === 1 && (await input.isEditable()) &&
+            await input.evaluate((element) => element instanceof HTMLInputElement &&
+              ['text','search'].includes(element.type) && element.autocomplete !== 'one-time-code' &&
+              !element.form?.querySelector('input[type=password]'))) {
           await input.fill(keyword, { timeout: 3000 });
           if (
             !(await guard.observe()).present &&
