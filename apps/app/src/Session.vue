@@ -1,0 +1,89 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'vue';
+import { invoke } from '@tauri-apps/api/core';
+import Workspace from './App.vue';
+import logo from './logo.png';
+
+interface Identity { username: string; sessionId: string }
+const current = ref<Identity | null>(null);
+const username = ref('');
+const password = ref('');
+const newPassword = ref('');
+const change = ref(false);
+const busy = ref(false);
+const reason = ref('');
+let revision = 0;
+let timer: ReturnType<typeof setTimeout>;
+function reset() {
+  password.value = '';
+  newPassword.value = '';
+  change.value = false;
+  current.value = null;
+}
+async function sync() {
+  if (busy.value) return;
+  const version = ++revision;
+  try {
+    const user = await invoke<Identity | null>('software_session');
+    if (version !== revision) return;
+    if (current.value && !user) {
+      reset();
+      reason.value = '软件会话已结束，请重新登录。';
+    }
+    current.value = user;
+  } catch {
+    if (version === revision) {
+      reset();
+      reason.value = '暂时无法核验软件登录状态。';
+    }
+  }
+}
+async function poll() {
+  await sync();
+  timer = setTimeout(poll, 1000);
+}
+onMounted(poll);
+onUnmounted(() => { ++revision; clearTimeout(timer); });
+async function login() {
+  if (busy.value) return;
+  ++revision;
+  busy.value = true;
+  reason.value = '';
+  try {
+    current.value = await invoke<Identity>('software_login', {
+      input: { username: username.value.trim(), password: password.value, newPassword: newPassword.value },
+    });
+    password.value = '';
+    newPassword.value = '';
+    change.value = false;
+  } catch (error) {
+    reason.value = String(error);
+    if (reason.value.includes('设置新密码')) change.value = true;
+  } finally { busy.value = false; }
+}
+async function logout() {
+  if (!current.value || busy.value) return;
+  ++revision;
+  const { sessionId } = current.value;
+  busy.value = true;
+  reason.value = '';
+  reset();
+  try { await invoke('software_logout', { sessionId }); }
+  catch (error) { reason.value = String(error); }
+  finally { busy.value = false; }
+}
+</script>
+<template>
+  <Workspace v-if="current" :key="current.sessionId" v-bind="current" @logout="logout" />
+  <div v-else class="signin-screen">
+    <form class="signin" @submit.prevent="login">
+      <div class="brand"><img :src="logo" alt="" width="34" height="34" /> Customers Clawer</div>
+      <h1>登录智能获客</h1>
+      <label>软件账号<input v-model="username" required autocomplete="username" maxlength="80" placeholder="请输入软件账号" /></label>
+      <label>{{ change ? '初始密码' : '密码' }}<input v-model="password" type="password" required autocomplete="current-password" maxlength="256" placeholder="请输入密码" /></label>
+      <label v-if="change">新密码<input v-model="newPassword" type="password" required autocomplete="new-password" minlength="12" maxlength="256" placeholder="至少 12 个字符" /></label>
+      <p v-if="reason" role="alert">{{ reason }}</p>
+      <button class="primary" :disabled="busy">{{ change ? '修改密码并登录' : '登录' }}</button>
+    </form>
+  </div>
+</template>

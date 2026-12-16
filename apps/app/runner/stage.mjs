@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, copyFileSync, cpSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -42,3 +43,9 @@ for (const name of [
 const binary = join(output, process.platform === 'win32' ? 'node.exe' : 'node');
 copyFileSync(process.execPath, binary);
 chmodSync(binary, 0o755);
+
+const session = join(output, process.platform === 'win32' ? 'desktop-session.exe' : 'desktop-session');
+execFileSync('go', ['build', '-o', session, './cmd/desktop-session'], {
+  cwd: fileURLToPath(new URL('../../service/', import.meta.url)),
+  stdio: 'inherit',
+});

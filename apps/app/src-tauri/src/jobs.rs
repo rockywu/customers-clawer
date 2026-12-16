@@ -1,6 +1,10 @@
-use super::{Channel, Draft, DraftStore, Platform};
+use super::{
+    session::{self, Account, Connected},
+    Channel, Draft, DraftStore, Platform,
+};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
+use serde_json::json;
 use std::{
     collections::HashMap,
     fs,
@@ -14,9 +18,51 @@ use tauri::{Manager, State};
 struct Active {
     id: i64,
     input: ChildStdin,
+    collecting: bool,
+    cancelled: bool,
 }
 #[derive(Default)]
 pub struct Workers(Arc<Mutex<HashMap<Platform, Active>>>);
+fn counts(db: &Connection, id: i64) -> Result<(i64, bool), String> {
+    let saved = db
+        .query_row("SELECT count(*) FROM leads WHERE job=?", [id], |row| {
+            row.get(0)
+        })
+        .map_err(|_| STORAGE)?;
+    let verified = db
+        .query_row("SELECT verified FROM jobs WHERE id=?", [id], |row| {
+            row.get(0)
+        })
+        .map_err(|_| STORAGE)?;
+    Ok((saved, verified))
+}
+impl Workers {
+    pub fn idle(&self) -> bool {
+        self.0.lock().is_ok_and(|active| active.is_empty())
+    }
+    pub fn interrupt(&self) {
+        if let Ok(mut active) = self.0.lock() {
+            for run in active.values_mut() {
+                let _ = run.input.write_all(b"stop\n");
+            }
+        }
+    }
+    pub fn heartbeat(&self, current: &Connected) {
+        if let Ok(mut active) = self.0.lock() {
+            for (platform, run) in active.iter_mut() {
+                if !run.collecting || run.cancelled {
+                    continue;
+                }
+                let result=open(&current.store).and_then(|db|counts(&db,run.id))
+                    .and_then(|(saved,verified)|session::send(&current.pipe,json!({"op":"progress","platform":platform,"saved":saved,"verified":verified})).map(|_|()));
+                if result.is_err() {
+                    let _ = run.input.write_all(b"stop\n");
+                }
+            }
+        }
+    }
+}
+
 const STORAGE: &str = "无法读写本地获客记录，请检查磁盘空间和目录权限。";
 const BUSY: &str = "该平台已有任务或授权正在运行。";
 const LOCK: &str = "执行状态异常，请重启软件。";
@@ -84,7 +130,7 @@ fn reconcile(db: &Connection, platform: Platform) -> Result<(), String> {
     .map_err(|_| STORAGE)?;
     Ok(())
 }
-fn runner(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub fn runner(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .resource_dir()
@@ -110,19 +156,32 @@ fn config(platform: Platform, draft: Option<Draft>) -> Result<Option<String>, St
 #[tauri::command]
 pub async fn launch(
     app: tauri::AppHandle,
-    store: State<'_, DraftStore>,
+    account: State<'_, Account>,
+    session_id: String,
     workers: State<'_, Workers>,
     platform: Platform,
     draft: Option<Draft>,
 ) -> Result<i64, String> {
+    account.access(&session_id, |current| {
+        launch_authorized(&app, current, &workers, platform, draft)
+    })
+}
+fn launch_authorized(
+    app: &tauri::AppHandle,
+    current: &Connected,
+    workers: &Workers,
+    platform: Platform,
+    draft: Option<Draft>,
+) -> Result<i64, String> {
+    let store = &current.store;
     let config = config(platform, draft)?;
-    let dir = runner(&app)?;
+    let dir = runner(app)?;
     let mut active = workers.0.lock().map_err(|_| LOCK)?;
     if active.contains_key(&platform) {
         return Err(BUSY.into());
     }
-    let db = open(&store)?;
-    let guard = exclusive(&store, platform)?;
+    let db = open(store)?;
+    let guard = exclusive(store, platform)?;
     reconcile(&db, platform)?;
     let owner: Option<String> = if config.is_some() {
         db.query_row(
@@ -141,6 +200,23 @@ pub async fn launch(
     )
     .map_err(|_| STORAGE)?;
     let id = db.last_insert_rowid();
+    let transport = current.pipe.clone();
+    let collecting = config.is_some();
+    let operation = if let Some(raw) = &config {
+        let draft: Draft = serde_json::from_str(raw).map_err(|_| STORAGE)?;
+        json!({"op":"claim","platform":platform,"mode":draft.mode,"target":draft.target,"filter":if draft.keywords.is_empty(){"none"}else{"local_any"}})
+    } else {
+        json!({"op":"check"})
+    };
+    if let Err(err) = session::send(&transport, operation) {
+        db.execute(
+            "UPDATE jobs SET state='failed',stage='软件授权检查未通过' WHERE id=?",
+            [id],
+        )
+        .map_err(|_| STORAGE)?;
+        return Err(err);
+    }
+
     let mut command = Command::new(dir.join(if cfg!(windows) { "node.exe" } else { "node" }));
     #[cfg(windows)]
     {
@@ -159,6 +235,12 @@ pub async fn launch(
         .stderr(Stdio::null())
         .spawn();
     let Ok(mut child) = child else {
+        if collecting {
+            let _ = session::send(
+                &transport,
+                json!({"op":"finish","platform":platform,"state":"failed","clean":true}),
+            );
+        }
         db.execute(
             "UPDATE jobs SET state='failed',stage='采集组件启动失败' WHERE id=?",
             [id],
@@ -171,6 +253,8 @@ pub async fn launch(
         Active {
             id,
             input: child.stdin.take().unwrap(),
+            collecting,
+            cancelled: false,
         },
     );
     let pool = workers.0.clone();
@@ -184,6 +268,15 @@ pub async fn launch(
             if result.is_err() {
                 eprintln!("job {id}: could not finalize status");
             }
+            if collecting {
+                let cancelled = active.get(&platform).is_some_and(|a| a.cancelled);
+                let state: Result<String, _> =
+                    db.query_row("SELECT state FROM jobs WHERE id=?", [id], |r| r.get(0));
+                let sent=counts(&db,id).and_then(|(saved,verified)|session::send(&transport,json!({"op":"finish","platform":platform,"clean":clean,"saved":saved,"verified":verified,"state":state.unwrap_or_default(),"cancel":cancelled})).map(|_|()));
+                if sent.is_err() {
+                    eprintln!("job {id}: remote completion not confirmed");
+                }
+            }
             drop(guard);
             active.remove(&platform);
         }
@@ -193,30 +286,35 @@ pub async fn launch(
 
 #[tauri::command]
 pub async fn stop(
-    store: State<'_, DraftStore>,
+    account: State<'_, Account>,
+    session_id: String,
     workers: State<'_, Workers>,
     platform: Platform,
     id: i64,
 ) -> Result<(), String> {
-    let mut active = workers.0.lock().map_err(|_| LOCK)?;
-    let run = active
-        .get_mut(&platform)
-        .filter(|r| r.id == id)
-        .ok_or("任务已结束")?;
-    let db = open(&store)?;
-    if db
-        .execute(
-            "UPDATE jobs SET state='stopping',stage='正在停止' WHERE id=? AND state='running'",
-            [id],
-        )
-        .map_err(|_| STORAGE)?
-        == 1
-    {
-        run.input
-            .write_all(b"stop\n")
-            .map_err(|_| "正在核对停止结果")?;
-    }
-    Ok(())
+    account.access(&session_id, |current| {
+        let store = &current.store;
+        let mut active = workers.0.lock().map_err(|_| LOCK)?;
+        let run = active
+            .get_mut(&platform)
+            .filter(|r| r.id == id)
+            .ok_or("任务已结束")?;
+        let db = open(store)?;
+        if db
+            .execute(
+                "UPDATE jobs SET state='stopping',stage='正在停止' WHERE id=? AND state='running'",
+                [id],
+            )
+            .map_err(|_| STORAGE)?
+            == 1
+        {
+            run.cancelled = true;
+            run.input
+                .write_all(b"stop\n")
+                .map_err(|_| "正在核对停止结果")?;
+        }
+        Ok(())
+    })
 }
 
 #[derive(Serialize)]
@@ -249,22 +347,26 @@ struct Lead {
 
 #[tauri::command]
 pub async fn overview(
-    store: State<'_, DraftStore>,
+    account: State<'_, Account>,
+    session_id: String,
     workers: State<'_, Workers>,
     platform: Platform,
     selected: Option<i64>,
     offset: i64,
 ) -> Result<Snapshot, String> {
-    let active = workers.0.lock().map_err(|_| LOCK)?;
-    let current = active.get(&platform).map(|r| r.id);
-    let db = open(&store)?;
-    if current.is_none() {
-        if let Ok(_guard) = exclusive(&store, platform) {
-            reconcile(&db, platform)?;
+    account.access(&session_id, |current| {
+        let store = &current.store;
+        let active = workers.0.lock().map_err(|_| LOCK)?;
+        let current = active.get(&platform).map(|r| r.id);
+        let db = open(store)?;
+        if current.is_none() {
+            if let Ok(_guard) = exclusive(store, platform) {
+                reconcile(&db, platform)?;
+            }
         }
-    }
-    drop(active);
-    read(&db, platform, current, selected, offset).map_err(|_| STORAGE.into())
+        drop(active);
+        read(&db, platform, current, selected, offset).map_err(|_| STORAGE.into())
+    })
 }
 fn read(
     db: &Connection,

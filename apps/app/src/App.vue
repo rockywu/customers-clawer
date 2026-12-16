@@ -3,6 +3,12 @@ import { computed, onMounted, onUnmounted, watch, reactive, ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import logo from './logo.png';
 
+const props = defineProps<{ username: string; sessionId: string }>();
+defineEmits<{ logout: [] }>();
+function callDesktop<T>(command: string, args = {}) {
+  return invoke<T>(command, { ...args, sessionId: props.sessionId });
+}
+
 const platforms = { douyin: '抖音', kuaishou: '快手' };
 const modes = {
   keyword: { name: '关键词找客', label: '找客关键词' },
@@ -79,7 +85,7 @@ async function load() {
   loading.value = true;
   loadError.value = '';
   try {
-    const records = await invoke<Draft[]>('list_drafts');
+    const records = await callDesktop<Draft[]>('list_drafts');
     records.forEach(restore);
   } catch (reason) {
     loadError.value = typeof reason === 'string' ? reason : '请从桌面应用打开本地草稿。';
@@ -97,7 +103,7 @@ async function save() {
     .filter(Boolean);
   saving.value = true;
   try {
-    const result = await invoke<Draft>('save_draft', { draft: { ...draft.value, keywords } });
+    const result = await callDesktop<Draft>('save_draft', { draft: { ...draft.value, keywords } });
     restore(result);
     message.value = '已保存到本机';
   } catch (reason) {
@@ -137,7 +143,7 @@ async function refresh() {
   const request = ++revision;
   clearTimeout(timer);
   try {
-    const next = await invoke<Snapshot>('overview', {
+    const next = await callDesktop<Snapshot>('overview', {
       platform: current.value.platform,
       selected: selected.value,
       offset: page.value * 25,
@@ -174,13 +180,13 @@ async function execute(action: 'authorize' | 'collect' | 'stop') {
   const platform = current.value.platform;
   try {
     if (action === 'stop') {
-      await invoke('stop', { platform, id: snapshot.value?.active });
+      await callDesktop('stop', { platform, id: snapshot.value?.active });
     } else {
       const keywords = form.value.words
         .split(/[,，\n]/)
         .map((word) => word.trim())
         .filter(Boolean);
-      selected.value = await invoke<number>('launch', {
+      selected.value = await callDesktop<number>('launch', {
         platform,
         draft: action === 'collect' ? { ...draft.value, keywords } : null,
       });
@@ -201,6 +207,8 @@ onMounted(load);
     <img :src="logo" width="32" height="32" alt="" />
     <strong>Customers Clawer</strong>
     <span>智能获客</span>
+    <div class="software-user">{{ username }} · 已登录</div>
+    <button class="logout" @click="$emit('logout')">退出软件账号</button>
   </header>
 
   <div class="workspace">

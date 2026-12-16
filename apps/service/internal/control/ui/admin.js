@@ -410,4 +410,14 @@ setInterval(() => {
 		!$('tbody').contains(document.activeElement)
 	)
 		refresh()
-}, 30000)
+}, window.webkit?.messageHandlers?.clawerLocalAdmin ? 5000 : 30000)
+
+// The local macOS console authenticates against its pinned development service.
+const localAdmin = window.webkit?.messageHandlers?.clawerLocalAdmin
+if (localAdmin) {
+	localAdmin.postMessage(null).then(async (credential) => {
+		token = credential
+		await refresh()
+		if (snapshot) select('sessions')
+	}).catch(() => logout('请使用管理员令牌登录。'))
+}

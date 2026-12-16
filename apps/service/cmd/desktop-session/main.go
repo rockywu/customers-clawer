@@ -1,0 +1,393 @@
+// desktop-session is a private, line-framed child of the desktop application.
+// It has no listener. Passwords, device credentials and script keys never go on argv.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"customers-clawer/service/internal/control"
+	jose "github.com/go-jose/go-jose/v4"
+)
+
+const base = "https://127.0.0.1:17837/api/v2"
+
+var unavailable = errors.New("无法连接本地授权服务，请检查服务状态。")
+var revoked = errors.New("软件会话已失效，请重新登录。")
+var invalid = errors.New("无法核验获客授权。")
+
+type session struct {
+	control.Binding
+	DeviceID, SessionToken, RefreshToken string
+	SessionUntil, GrantUntil, ServerTime int64
+}
+type receipt struct {
+	control.Status
+	Envelope, StopToken string
+}
+type run struct {
+	receipt
+	deadline time.Time
+}
+type client struct {
+	http   *http.Client
+	token  string
+	device *ecdsa.PrivateKey
+	signer ed25519.PublicKey
+	temp   *ecdsa.PrivateKey
+	auth   session
+	next   time.Time
+	runs   map[string]*run
+}
+
+func read(name string) ([]byte, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(filepath.Join(home, ".config", "codex", "secrets", "customers-clawer-"+name))
+}
+func connect() (*client, error) {
+	cert, err := read("tls.crt")
+	if err != nil {
+		return nil, err
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(cert) {
+		return nil, invalid
+	}
+	token, err := read("desktop-token")
+	if err != nil {
+		return nil, err
+	}
+	raw, err := read("desktop.pem")
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		return nil, invalid
+	}
+	k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	key, ok := k.(*ecdsa.PrivateKey)
+	if !ok || key.Curve != elliptic.P256() {
+		return nil, invalid
+	}
+	pub, err := read("signing.pub")
+	if err != nil {
+		return nil, err
+	}
+	block, _ = pem.Decode(pub)
+	if block == nil {
+		return nil, invalid
+	}
+	p, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	signer, ok := p.(ed25519.PublicKey)
+	if !ok {
+		return nil, invalid
+	}
+	hc := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &client{http: hc, device: key, token: string(token), signer: signer, runs: make(map[string]*run)}, nil
+}
+
+type fields map[string]any
+
+func (c *client) request(path string, body fields, out any) error {
+	method := "GET"
+	var data []byte
+	if body != nil {
+		method = "POST"
+		var err error
+		data, err = json.Marshal(body)
+		if err != nil {
+			return invalid
+		}
+		defer clear(data)
+	}
+	req, err := http.NewRequest(method, base+path, bytes.NewReader(data))
+	if err != nil {
+		return invalid
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Device-Token", c.token)
+	if c.auth.SessionToken != "" {
+		req.Header.Set("Authorization", "Bearer "+c.auth.SessionToken)
+		req.Header.Set("X-Grant-Id", c.auth.Grant)
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return unavailable
+	}
+	defer res.Body.Close()
+	dec := json.NewDecoder(io.LimitReader(res.Body, 1024*1024))
+	if res.StatusCode != 200 {
+		var reason struct{ Error string }
+		if dec.Decode(&reason) != nil {
+			return unavailable
+		}
+		switch reason.Error {
+		case "password_change_required":
+			return errors.New("首次登录或密码已重置，请设置新密码。")
+		case "access_disabled":
+			return errors.New("账号已停用，请联系管理员。")
+		case "try_later":
+			return errors.New("登录尝试过于频繁，请稍后再试。")
+		}
+		if path == "/auth/login" {
+			return errors.New("请检查账号、密码或新密码格式。")
+		}
+		if res.StatusCode == 401 || res.StatusCode == 403 {
+			return revoked
+		}
+		return invalid
+	}
+	if err := dec.Decode(out); err != nil {
+		return unavailable
+	}
+	return nil
+}
+func decrypt(cipher string, key *ecdsa.PrivateKey) ([]byte, error) {
+	obj, err := jose.ParseEncryptedCompact(cipher, []jose.KeyAlgorithm{jose.ECDH_ES}, []jose.ContentEncryption{jose.A256GCM})
+	if err != nil {
+		return nil, invalid
+	}
+	raw, err := obj.Decrypt(key)
+	if err != nil {
+		return nil, invalid
+	}
+	return raw, nil
+}
+func id() string { var b [16]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
+func (c *client) login(in command) error {
+	if c.auth.SessionToken != "" {
+		return invalid
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return invalid
+	}
+	raw, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		return invalid
+	}
+	var challenge struct{ Challenge string }
+	if err := c.request("/auth/challenge", fields{"publicKeySpki": base64.StdEncoding.EncodeToString(raw)}, &challenge); err != nil {
+		return err
+	}
+	inner, err := decrypt(challenge.Challenge, c.device)
+	if err != nil {
+		return err
+	}
+	proof, err := decrypt(string(inner), key)
+	if err != nil {
+		return err
+	}
+	defer clear(proof)
+	var ss session
+	if err := c.request("/auth/login", fields{"username": in.Username, "password": in.Password, "newPassword": in.NewPassword, "proof": string(proof)}, &ss); err != nil {
+		return err
+	}
+	hash := sha256.Sum256(raw)
+	if ss.Thumb != hex.EncodeToString(hash[:]) || ss.SessionToken == "" || ss.RefreshToken == "" || ss.GrantUntil <= ss.ServerTime {
+		return invalid
+	}
+	c.temp, c.auth, c.next = key, ss, time.Now().Add(10*time.Minute)
+	return nil
+}
+func (c *client) check() error {
+	var ss session
+	if time.Now().Before(c.next) {
+		if err := c.request("/me", nil, &ss); err != nil {
+			return err
+		}
+		ss.RefreshToken = c.auth.RefreshToken
+	} else {
+		req := fields{"requestId": id(), "refreshToken": c.auth.RefreshToken}
+		err := c.request("/auth/refresh", req, &ss)
+		if err == unavailable {
+			err = c.request("/auth/refresh", req, &ss)
+		}
+		if err != nil {
+			return err
+		}
+		c.next = time.Now().Add(10 * time.Minute)
+	}
+	if ss.Binding != c.auth.Binding || ss.DeviceID != c.auth.DeviceID || ss.RefreshToken == "" || ss.GrantUntil <= ss.ServerTime {
+		return revoked
+	}
+	ss.SessionToken = c.auth.SessionToken
+	c.auth = ss
+	return nil
+}
+func (c *client) claim(in command) error {
+	if c.runs[in.Platform] != nil {
+		return invalid
+	}
+	input := control.Input{RequestID: id(), Platform: in.Platform, Mode: in.Mode, Target: in.Target, Filter: in.Filter}
+	var created control.Status
+	if err := c.request("/acquisitions", fields{"requestId": input.RequestID, "platform": input.Platform, "mode": input.Mode, "target": input.Target, "filter": input.Filter}, &created); err != nil {
+		return err
+	}
+	nonce := id()
+	var job receipt
+	start := time.Now()
+	if err := c.request("/acquisitions/"+created.ID+"/claim", fields{"schema": 2, "nonce": nonce, "saved": 0}, &job); err != nil {
+		return err
+	}
+	signed, err := jose.ParseSignedCompact(job.Envelope, []jose.SignatureAlgorithm{jose.EdDSA})
+	if err != nil {
+		return invalid
+	}
+	ciphertext, err := signed.Verify(c.signer)
+	if err != nil {
+		return invalid
+	}
+	data, err := decrypt(string(ciphertext), c.temp)
+	if err != nil {
+		return err
+	}
+	defer clear(data)
+	var m control.Manifest
+	if json.Unmarshal(data, &m) != nil || m.Binding == nil || *m.Binding != c.auth.Binding || m.Device != c.auth.DeviceID ||
+		m.Schema != 2 || m.ID != created.ID || m.ID != job.ID || m.Attempt != job.Attempt || m.Version != created.Version || m.Nonce != nonce ||
+		m.Input != input || m.Saved != 0 || m.Expires != job.Until || m.Expires > c.auth.GrantUntil || m.GrantUntil != c.auth.GrantUntil ||
+		m.Expires-m.Issued > 90 || m.Scripts.Flow.Mode != in.Mode || len(m.Scripts.Selectors) == 0 || job.StopToken == "" {
+		return invalid
+	}
+	deadline := start.Add(time.Duration(m.Expires-m.Issued-1) * time.Second)
+	if !deadline.After(time.Now()) {
+		return invalid
+	}
+	job.Envelope = ""
+	c.runs[in.Platform] = &run{job, deadline}
+	return nil
+}
+func (c *client) event(in command) error {
+	job := c.runs[in.Platform]
+	if job == nil {
+		return invalid
+	}
+	path := "/acquisitions/" + job.ID
+	if in.Op == "finish" {
+		defer delete(c.runs, in.Platform)
+		if !in.Clean {
+			return errors.New("进程停止状态待核对。")
+		}
+		if in.State == "stopped" {
+			if in.Cancel {
+				var status control.Status
+				if err := c.request(path+"/cancel", fields{}, &status); err != nil && err != revoked {
+					return err
+				}
+			}
+			return c.request(path+"/stop-ack", fields{"attemptId": job.Attempt, "type": "stopped", "stopToken": job.StopToken}, &fields{})
+		}
+	}
+	if !time.Now().Before(job.deadline) {
+		return invalid
+	}
+	kind := "progress"
+	if in.Op == "finish" {
+		kind = "failed"
+		if in.State == "done" {
+			kind = "completed"
+		}
+	}
+	var status control.Status
+	start := time.Now()
+	err := c.request(path+"/events", fields{"attemptId": job.Attempt, "seq": job.Seq + 1, "saved": in.Saved, "platformVerified": in.Verified, "type": kind}, &status)
+	if err != nil {
+		return err
+	}
+	if status.Attempt != job.Attempt || status.Seq != job.Seq+1 || (kind == "progress" && status.State != "running") {
+		return invalid
+	}
+	job.Status = status
+	// The preceding online check provided an upper bound on server-side time remaining.
+	job.deadline = start.Add(time.Duration(min(90, status.Until-c.auth.ServerTime)-1) * time.Second)
+	return nil
+}
+
+type command struct {
+	Op, Username, Password, NewPassword, Platform, Mode, Filter, State string
+	Target, Saved                                                      int
+	Verified, Clean, Cancel                                            bool
+}
+
+func (c *client) handle(in command) error {
+	if in.Op == "login" {
+		return c.login(in)
+	}
+	if c.temp == nil && in.Op != "finish" {
+		return revoked
+	}
+	switch in.Op {
+	case "check":
+		return c.check()
+	case "claim":
+		return c.claim(in)
+	case "progress", "finish":
+		return c.event(in)
+	case "logout":
+		err := c.request("/auth/logout", fields{}, &fields{})
+		c.temp = nil
+		c.auth = session{}
+		if err == revoked {
+			return nil
+		}
+		return err
+	}
+	return invalid
+}
+func main() {
+	c, err := connect()
+	if err != nil {
+		os.Exit(1)
+	}
+	scan := bufio.NewScanner(os.Stdin)
+	enc := json.NewEncoder(os.Stdout)
+	for scan.Scan() {
+		var in command
+		if json.Unmarshal(scan.Bytes(), &in) != nil {
+			return
+		}
+		err = c.handle(in)
+		reply := fields{}
+		if err != nil {
+			reply["error"] = err.Error()
+		} else {
+			reply["userId"] = c.auth.User
+			reply["sessionId"] = c.auth.Session
+			reply["remaining"] = c.auth.GrantUntil - c.auth.ServerTime
+		}
+		if enc.Encode(reply) != nil || (in.Op == "logout" && len(c.runs) == 0) {
+			return
+		}
+	}
+	if c.auth.SessionToken != "" {
+		_ = c.handle(command{Op: "logout"})
+	}
+}

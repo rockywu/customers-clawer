@@ -98,3 +98,12 @@ button:disabled { cursor: not-allowed; }
 summary { cursor: pointer; color: var(--accent); }
 article { border-top: 1px solid var(--border); padding: 12px 0; margin-top: 8px; user-select: text; }
 article p { font-size: 12px; color: #52647c; }
+.software-user { margin-left: auto; color: #187554; font-weight: 500; overflow-wrap: anywhere; }
+.logout { padding: 6px 10px; color: var(--accent); white-space: nowrap; }
+.logout:hover { background: #edf3ff; }
+.signin-screen { min-height: 100vh; padding: 24px; display: grid; place-items: center; background: radial-gradient(ellipse at left top, #dfeaff, transparent 65%), #f4f7fc; }
+.signin { display: grid; gap: 20px; width: 388px; padding: 38px; border-radius: 20px; background: white; box-shadow: 0 16px 46px #204a9014; }
+.signin .brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 650; }
+.signin h1 { margin: 10px 0 0; font-size: 23px; }
+.signin label { display: grid; gap: 7px; }
+.signin input { margin: 0; }

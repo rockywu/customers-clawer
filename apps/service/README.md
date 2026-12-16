@@ -1,6 +1,6 @@
 # 智能获客 Go 服务
 
-[软件登录与获客授权](auth-plan.md) 已接入 Go 控制服务和管理后台。受控入口使用 HTTPS 和协议 2。桌面端仍独立运行，尚未接入。
+[软件登录与获客授权](auth-plan.md) 已接入 Go 控制服务和管理后台。受控入口使用 HTTPS 和协议 2。本地开发桌面端已接入软件登录与状态检查，联调范围见[验收记录](auth-plan.md#七实施与验收记录)。
 
 两个命令都在 `apps/service` 下运行，互不依赖。Go 最低版本为 1.24，来自 JWE/JWS 库 `go-jose/v4` 的要求。单机任务状态使用 bbolt，部署一个进程独占一个数据库文件。
 
@@ -48,6 +48,12 @@ go build -o target/customers-clawer-control ./cmd/control
 默认状态文件 `~/.customers-clawer/control.db`，可通过 `-db` 设置。备份时保护任务和脚本快照。当前不提供自动清理，运行规模扩大前需要制定保留期限。控制接口仅绑定本机回环地址，不能直接用于跨机器生产分发。
 
 协议 1 仅限开发，须显式指定 `-dev-v1` 及独立的 `-signing-key` 和 `-devices`。此时只在 `127.0.0.1:17838` 监听旧接口，并向数据库文件名追加 `.dev-v1`。协议 2 使用单独的 bbolt 桶，旧任务不会自动归属软件用户。
+
+## 本地桌面联动
+
+先启动控制服务。桌面端打包时由 `apps/app/runner/stage.mjs` 编译 `cmd/desktop-session`，Rust 通过私有标准输入输出管道交互。该组件固定连接 `https://127.0.0.1:17837`，在上面的私有配置目录中读取 `customers-clawer-desktop.pem`（登记设备的 P-256 PKCS#8 私钥）、`customers-clawer-desktop-token`（无换行的设备凭据）、`customers-clawer-tls.crt`（本机服务器证书，须含 IP SAN 和 serverAuth）及 `customers-clawer-signing.pub`（Ed25519 SPKI PEM）。开发环境可用本地证书，无须安装系统根证书。首次登录需要初始密码和新密码。调试版支持通过 `--login-stdin` 从启动器的私有管道接收一次登录输入，普通启动显示登录页。
+
+macOS 调试窗口 `local-admin/main.swift` 加载同一后台页面，限制为固定回环地址并核对本地证书，仅向顶部管理页面提供一次本机管理员凭据。凭据文件为私有配置目录的 `customers-clawer-admin-token`。此窗口仅供本机管理员测试，不能随普通用户的桌面应用分发。管理窗口与桌面端每 5 秒检查一次在线状态，登录续期间隔为 10 分钟。失联或授权失效时桌面端锁定并请求任务停止。
 
 ## 软件账号和获客接口
 

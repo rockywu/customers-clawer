@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod jobs;
+mod session;
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -173,23 +174,34 @@ impl DraftStore {
 }
 
 #[tauri::command]
-fn list_drafts(store: tauri::State<'_, DraftStore>) -> Result<Vec<Draft>, String> {
-    store.list()
+async fn list_drafts(
+    account: tauri::State<'_, session::Account>,
+    session_id: String,
+) -> Result<Vec<Draft>, String> {
+    account.access(&session_id, |current| current.store.list())
 }
 
 #[tauri::command]
-fn save_draft(store: tauri::State<'_, DraftStore>, draft: Draft) -> Result<Draft, String> {
-    store.save(draft)
+async fn save_draft(
+    account: tauri::State<'_, session::Account>,
+    session_id: String,
+    draft: Draft,
+) -> Result<Draft, String> {
+    account.access(&session_id, |current| current.store.save(draft))
 }
 
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
             app.manage(jobs::Workers::default());
-            app.manage(DraftStore(app.path().app_local_data_dir()?));
+            app.manage(session::Account::default());
+            session::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            session::software_login,
+            session::software_logout,
+            session::software_session,
             list_drafts,
             save_draft,
             jobs::launch,
