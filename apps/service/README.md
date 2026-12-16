@@ -43,7 +43,18 @@ go build -o target/customers-clawer-control ./cmd/control
 ./target/customers-clawer-control -scripts ./scripts
 ```
 
-管理页面在 [https://127.0.0.1:17837/admin/](https://127.0.0.1:17837/admin/)。管理员令牌和每台设备令牌分别生成，均建议使用 32 字节随机值编码成 64 个小写十六进制字符。对实际输入的令牌字符串求摘要，不含换行。管理员令牌仅由管理员持有，浏览器仅在当前页面内存中使用，退出或重新加载后需要重新输入。开户或重置时通过安全渠道交付初始密码，勿写入操作原因。审计记录最近 100 条可在界面查询，完整记录保存在数据库。
+**本版本网页后台只适配 PC 浏览器。** 页面布局和交互以 PC 验收为准，手机端不在本版范围内。
+
+**本机开发使用账号密码登录。** 按[开发环境规则](../../AGENTS.md)复用固定账号 `admin`。密码保存在 `~/.config/codex/secrets/customers-clawer-dev-admin-password`，单行 UTF-8，权限 0600。完成上面的配置后，单独构建开发程序。macOS 仍需在运行前签名并核验。
+
+```sh
+go build -o target/customers-clawer-control-dev ./cmd/control
+./target/customers-clawer-control-dev -scripts ./scripts -dev-admin
+```
+
+打开[网页后台](http://127.0.0.1:17839/admin/)或[客户端请求](http://127.0.0.1:17839/admin/#requests)。此端口只接受本机管理页面和管理 API，不提供设备接口。开发模式的 HTTPS 管理页也使用账号密码表单。服务端核验后签发限时的管理会话，仅在当前页面内存中使用，退出后立即撤销，刷新页面需要重新登录。开发账号与桌面端软件账号无关。开发开关默认关闭，不能与 `-dev-v1` 同用。
+
+**常规模式**的管理页面在 [https://127.0.0.1:17837/admin/](https://127.0.0.1:17837/admin/)。管理员令牌和每台设备令牌分别生成，均建议使用 32 字节随机值编码成 64 个小写十六进制字符。对实际输入的令牌字符串求摘要，不含换行。管理员令牌仅由管理员持有，浏览器仅在当前页面内存中使用，退出或重新加载后需要重新输入。开户或重置时通过安全渠道交付初始密码，勿写入操作原因。审计记录最近 100 条可在界面查询，完整记录保存在数据库。
 
 默认状态文件 `~/.customers-clawer/control.db`，可通过 `-db` 设置。备份时保护任务和脚本快照。当前不提供自动清理，运行规模扩大前需要制定保留期限。控制接口仅绑定本机回环地址，不能直接用于跨机器生产分发。
 
@@ -53,7 +64,7 @@ go build -o target/customers-clawer-control ./cmd/control
 
 先启动控制服务。桌面端打包时由 `apps/app/runner/stage.mjs` 编译 `cmd/desktop-session`，Rust 通过私有标准输入输出管道交互。该组件固定连接 `https://127.0.0.1:17837`，在上面的私有配置目录中读取 `customers-clawer-desktop.pem`（登记设备的 P-256 PKCS#8 私钥）、`customers-clawer-desktop-token`（无换行的设备凭据）、`customers-clawer-tls.crt`（本机服务器证书，须含 IP SAN 和 serverAuth）及 `customers-clawer-signing.pub`（Ed25519 SPKI PEM）。开发环境可用本地证书，无须安装系统根证书。首次登录需要初始密码和新密码。调试版支持通过 `--login-stdin` 从启动器的私有管道接收一次登录输入，普通启动显示登录页。
 
-macOS 调试窗口 `local-admin/main.swift` 加载同一后台页面，限制为固定回环地址并核对本地证书，仅向顶部管理页面提供一次本机管理员凭据。凭据文件为私有配置目录的 `customers-clawer-admin-token`。此窗口仅供本机管理员测试，不能随普通用户的桌面应用分发。管理窗口与桌面端每 5 秒检查一次在线状态，登录续期间隔为 10 分钟。失联或授权失效时桌面端锁定并请求任务停止。
+本机开发统一使用浏览器登录网页后台，不再使用历史 macOS 管理窗口或临时代理。网页和桌面端每 5 秒检查一次在线状态，桌面端登录续期间隔为 10 分钟。失联或授权失效时桌面端锁定并请求任务停止。
 
 ## 客户端请求记录
 
@@ -63,10 +74,11 @@ macOS 调试窗口 `local-admin/main.swift` 加载同一后台页面，限制为
 
 ## 软件账号和获客接口
 
-所有路径以 `/api/v2` 开头。不接受查询参数。写请求使用 JSON 对象，上限 4096 字节。时间为服务端 Unix 秒，等于截止时间即失效。管理接口只接受 `Authorization: Bearer <管理员令牌>`，设备端请求均须携带 `X-Device-Token`。登录后的请求另带 `Authorization: Bearer <sessionToken>`，任务接口和换钥还须提供 `X-Grant-Id`。
+所有路径以 `/api/v2` 开头。不接受查询参数。写请求使用 JSON 对象，上限 4096 字节。时间为服务端 Unix 秒，等于截止时间即失效。常规管理接口接受 `Authorization: Bearer <管理员令牌>`，开发网页登录成功后使用独立的 8 小时 Bearer 会话。设备端请求均须携带 `X-Device-Token`。登录后的请求另带 `Authorization: Bearer <sessionToken>`，任务接口和换钥还须提供 `X-Grant-Id`。
 
 | 请求 | 输入与结果 |
 | --- | --- |
+| POST `/admin/login`、`/admin/logout` | 仅在开发模式开放。登录提交 `username, password`，退出时带本次管理会话并提交空请求体 |
 | GET `/admin/users` | 返回账号、会话与授权、运行中与待停任务、审计、服务端时间。在线数按 60 秒内联系过的有效设备去重 |
 | POST `/admin/users` | `username, password`。账号大小写敏感，初始密码和新密码去除首尾空白后至少 12 字符，原文至多 256 字节 |
 | POST `/admin/users/{id}/reset-password` | `password, reason`。强退全部设备，要求下次改密 |

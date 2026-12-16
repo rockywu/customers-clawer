@@ -24,6 +24,7 @@ var bucket = []byte("control-v1")
 type Server struct {
 	db        *bolt.DB
 	admin     administrator
+	dev       *devAdmin
 	hashSlots chan struct{}
 	legacy    bool
 	dir       string
@@ -121,10 +122,13 @@ func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server,
 	return s, nil
 }
 func (s *Server) Close() error { return s.db.Close() }
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func setResponseHeaders(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+}
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	setResponseHeaders(w)
 	if !s.legacy && r.TLS == nil {
 		respond(w, nil, problem{426, "https_required"})
 		return

@@ -30,8 +30,10 @@ const actions = {
 	disable: '停用获客',
 	revoke: '强制退出',
 }
+const passwordLogin = Boolean($('#admin-username'))
 const labels = {
-	admin_required: '管理员令牌无效，请重新登录。',
+	invalid_admin_login: '账号或密码错误，请重新输入。',
+	admin_required: '登录已失效，请重新登录。',
 	username_taken: '账号已存在，请更换账号名。',
 	invalid_request: '请核对账号、初始密码长度和操作原因。',
 	try_later: '请求频繁，请稍后重试。',
@@ -313,7 +315,7 @@ async function api(path, method = 'GET', body) {
 		credentials: 'omit',
 		redirect: 'error',
 		signal: AbortSignal.timeout(12000),
-		headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+		headers: { ...(token && { Authorization: 'Bearer ' + token }), 'Content-Type': 'application/json' },
 		body: JSON.stringify(body),
 	})
 	const data = await res.json()
@@ -337,7 +339,7 @@ function logout(message = '') {
 	$('#stats').replaceChildren()
 	$('#entry').hidden = false
 	$('#error').textContent = message
-	$('#token').focus()
+	$(passwordLogin ? '#admin-username' : '#token').focus()
 }
 async function refresh() {
 	const n = ++version
@@ -439,13 +441,40 @@ dialog.onclose = () => {
 $('#dismiss').onclick = () => dialog.close()
 $('#signin').onsubmit = async (e) => {
 	e.preventDefault()
-	token = $('#token').value.trim()
-	$('#token').value = ''
-	$('#signin button').disabled = true
-	await refresh()
-	$('#signin button').disabled = false
+	const submit = $('#signin button')
+	if (submit.disabled) return
+	submit.disabled = true
+	$('#error').textContent = ''
+	try {
+		if (passwordLogin) {
+			const username = $('#admin-username').value.trim()
+			const password = $('#admin-password').value
+			$('#admin-password').value = ''
+			token = (await api('login', 'POST', { username, password })).token
+		} else {
+			token = $('#token').value.trim()
+			$('#token').value = ''
+		}
+		await refresh()
+	} catch (err) {
+		$('#error').textContent = err.code ? err.message : '无法连接管理服务。'
+		$('#admin-password')?.focus()
+	} finally {
+		submit.disabled = false
+	}
 }
-$('#logout').onclick = () => logout()
+$('#logout').onclick = async () => {
+	const revoke = passwordLogin && api('logout', 'POST')
+	logout()
+	if (!revoke) return
+	const n = version
+	try {
+		await revoke
+	} catch (err) {
+		if (n === version && err.code !== 'admin_required')
+			$('#error').textContent = '已退出本页，未能确认服务端会话已撤销。'
+	}
+}
 $('#refresh').onclick = refresh
 $('#create').onclick = () => edit('create')
 $('#query').oninput = () => {
@@ -476,7 +505,7 @@ setInterval(() => {
 
 // The local macOS console authenticates against its pinned development service.
 const localAdmin = window.webkit?.messageHandlers?.clawerLocalAdmin
-if (localAdmin) {
+if (localAdmin && !passwordLogin) {
 	localAdmin
 		.postMessage(null)
 		.then(async (credential) => {

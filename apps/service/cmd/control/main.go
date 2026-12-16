@@ -6,6 +6,7 @@ import (
 	"customers-clawer/service/internal/control"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,7 +27,11 @@ func main() {
 	cert := flag.String("tls-cert", filepath.Join(secrets, "customers-clawer-tls.crt"), "HTTPS certificate")
 	key := flag.String("tls-key", filepath.Join(secrets, "customers-clawer-tls.key"), "HTTPS private key")
 	legacy := flag.Bool("dev-v1", false, "only serve legacy protocol on a separate development port and database")
+	devAdmin := flag.Bool("dev-admin", false, "enable local password login and the loopback admin website")
 	flag.Parse()
+	if *legacy && *devAdmin {
+		log.Fatal("-dev-admin cannot be combined with -dev-v1")
+	}
 	if err := os.MkdirAll(filepath.Dir(*storage), 0700); err != nil {
 		log.Fatal(err)
 	}
@@ -51,6 +56,25 @@ func main() {
 		log.Printf("DEVELOPMENT ONLY: legacy control http://%s", api.Addr)
 		err = api.ListenAndServe()
 	} else {
+		if *devAdmin {
+			web, setupErr := handler.EnableDevAdmin(filepath.Join(secrets, "customers-clawer-dev-admin-password"))
+			if setupErr != nil {
+				log.Fatal(setupErr)
+			}
+			listener, listenErr := net.Listen("tcp", control.DevAdminAddr)
+			if listenErr != nil {
+				log.Fatal(listenErr)
+			}
+			local := &http.Server{Handler: web, ReadHeaderTimeout: api.ReadHeaderTimeout,
+				ReadTimeout: api.ReadTimeout, WriteTimeout: api.WriteTimeout, IdleTimeout: api.IdleTimeout, MaxHeaderBytes: api.MaxHeaderBytes}
+			defer local.Close()
+			log.Printf("Development admin http://%s/admin/", control.DevAdminAddr)
+			go func() {
+				if err := local.Serve(listener); err != nil && err != http.ErrServerClosed {
+					log.Fatal(err)
+				}
+			}()
+		}
 		api.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 		log.Printf("Customers Clawer control https://%s/admin/", api.Addr)
 		err = api.ListenAndServeTLS(*cert, *key)
