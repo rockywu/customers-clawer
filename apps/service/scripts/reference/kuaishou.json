@@ -1,0 +1,42 @@
+{
+  "platform": "kuaishou",
+  "distributable": false,
+  "locate": [
+    "source.validate",
+    "work.open",
+    "comments.page",
+    "comment.match"
+  ],
+  "comment_reply": {
+    "replyControl": ".comment-item-reply, .reply-btn",
+    "replyInput": ".comment-input textarea, .comment-input [contenteditable=\"true\"]",
+    "steps": [
+      "locate",
+      "recipient.verify",
+      "reply.draft",
+      "send.authorize",
+      "reply.submit",
+      "receipt.check"
+    ]
+  },
+  "private_message": {
+    "dmButton": "button:has-text(\"私信\")",
+    "dmInput": ".message-input textarea, .message-input [contenteditable=\"true\"]",
+    "steps": [
+      "source.validate",
+      "profile.open",
+      "conversation.verify",
+      "message.draft",
+      "send.authorize",
+      "message.submit",
+      "receipt.check"
+    ]
+  },
+  "verification": [
+    "challenge.detect",
+    "collection.interrupt",
+    "manual.wait",
+    "account.recheck",
+    "source.recheck"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "mode": "live",
+  "steps": [
+    {
+      "op": "account.verify",
+      "timeoutMs": 300000
+    },
+    {
+      "op": "room.open",
+      "timeoutMs": 30000
+    },
+    {
+      "op": "messages.read",
+      "timeoutMs": 30000
+    },
+    {
+      "op": "filter.local",
+      "timeoutMs": 30000
+    },
+    {
+      "op": "lead.save",
+      "timeoutMs": 30000
+    }
+  ]
+}

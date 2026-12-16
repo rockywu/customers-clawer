@@ -1,0 +1,42 @@
+{
+  "platform": "douyin",
+  "distributable": false,
+  "locate": [
+    "source.validate",
+    "work.open",
+    "comments.page",
+    "comment.match"
+  ],
+  "comment_reply": {
+    "replyControl": "[data-e2e=\"comment-reply\"], [data-e2e=\"comment-reply-btn\"]",
+    "replyInput": "[data-e2e=\"comment-input\"] [contenteditable=\"true\"], [data-e2e=\"comment-input\"][contenteditable=\"true\"], #merge-all-comment-container .comment-input-container [contenteditable=\"true\"], .comment-input-inner-container .richtext-container .public-DraftEditor-content[role=\"combobox\"][contenteditable=\"true\"]",
+    "steps": [
+      "locate",
+      "recipient.verify",
+      "reply.draft",
+      "send.authorize",
+      "reply.submit",
+      "receipt.check"
+    ]
+  },
+  "private_message": {
+    "dmButton": "div#user_detail_element button:has-text(\"私信\")",
+    "dmInput": "div[data-e2e=\"msg-input\"] [contenteditable=\"true\"]",
+    "steps": [
+      "source.validate",
+      "profile.open",
+      "conversation.verify",
+      "message.draft",
+      "send.authorize",
+      "message.submit",
+      "receipt.check"
+    ]
+  },
+  "verification": [
+    "challenge.detect",
+    "collection.interrupt",
+    "manual.wait",
+    "account.recheck",
+    "source.recheck"
+  ]
+}

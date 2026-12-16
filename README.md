@@ -17,7 +17,7 @@
 | `apps/app/src-tauri` | Rust / Tauri 2 桌面端，校验输入，管理任务进程，读取本地记录 |
 | `apps/app/plugins` | 从 AAAS Apps `4db159d6` 提取的两平台插件、Playwright 公共库、AI 筛选和意向校验 |
 | `apps/app/runner` | 按需启动 Node 和 Playwright，核验登录、执行采集并保存结果 |
-| `apps/service` | Go 本地服务，通过 MiniMax 分析获客意向、生成回复草稿。见[接口及调用示例](apps/service/README.md) |
+| `apps/service` | Go 服务包含[获客脚本控制接口](apps/service/scripts/README.md)和 [MiniMax 分析与回复接口](apps/service/README.md)，分别启动 |
 
 ## 启动桌面端
 
@@ -44,6 +44,8 @@ cargo check --locked --manifest-path src-tauri/Cargo.toml
 在仓库根目录执行 `go -C apps/service vet .` 检查服务接口。
 
 ## 接入边界
+
+Go 控制接口已经实现任务创建、领取、续期、停止和脚本版本管理。服务端配置位于 [apps/service/scripts](apps/service/scripts)，[启动与发布](apps/service/README.md)可独立验证。当前桌面端尚未接入控制接口，继续使用本地采集插件。
 
 登录使用平台官方网页和独立浏览器资料目录，不是开放平台 OAuth。软件不会导入日常浏览器或其他应用的登录资料。运行数据位于 Tauri 的本地应用目录 `com.customers-clawer.desktop` 中，`profiles` 保存平台浏览器资料，`collection.sqlite` 保存本地账号标识、任务和线索，`drafts.sqlite` 保存草稿。SQLite 文件未加密，请保护系统账号，不要共享该目录。
 

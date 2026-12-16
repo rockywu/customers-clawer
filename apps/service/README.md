@@ -1,6 +1,68 @@
-# 智能获客本地 API
+# 智能获客 Go 服务
 
-使用 Go 1.23+。在 `apps/service` 下运行已构建的 `target/customers-clawer-server`，默认监听 `127.0.0.1:17836`。在新环境可先执行 `go build -o target/customers-clawer-server ./cmd/server`，macOS 开发产物按本机规则签名后运行。Windows 构建时为文件名加 `.exe`。
+两个命令都在 `apps/service` 下运行，互不依赖。Go 最低版本为 1.24，来自 JWE/JWS 库 `go-jose/v4` 的要求。单机任务状态使用 bbolt，部署一个进程独占一个数据库文件。
+
+| 命令 | 监听地址 | 功能 |
+| --- | --- | --- |
+| `cmd/control` | `127.0.0.1:17837` | [任务协议、脚本分类与桌面端接入](scripts/README.md)，不读取 MiniMax 密钥 |
+| `cmd/server` | `127.0.0.1:17836` | 分析与回复草稿，保留原接口 |
+
+## 启动获客控制服务
+
+在 `apps/service` 目录构建。Windows 可执行文件增加 `.exe`，macOS 开发构建按本机规则签名并核验后运行。
+
+```sh
+go build -o target/customers-clawer-control ./cmd/control
+```
+
+首次使用前，在受保护的目录 `~/.config/codex/secrets/` 准备以下两个文件。开发环境目录权限 `0700`，文件 `0600`。不要将文件放入 Git。接入方在自己的设备上生成 P-256 密钥对，仅向服务端登记公钥。
+
+| 默认文件 | 参数 | 格式 |
+| --- | --- | --- |
+| `customers-clawer-signing.pem` | `-signing-key` | Ed25519 私钥，PKCS#8 PEM，块名 `PRIVATE KEY`。公钥通过独立可信渠道随应用发布 |
+| `customers-clawer-devices.json` | `-devices` | JSON 数组，每台设备一行记录。格式如下 |
+
+```json
+[
+  {
+    "deviceId":"11111111111111111111111111111111",
+    "tokenSha256":"<独立高熵令牌的 SHA-256 小写十六进制摘要>",
+    "publicKeySpki":"<设备 P-256 公钥 SPKI DER 的标准 Base64>"
+  }
+]
+```
+
+`deviceId` 使用随机 16 字节的小写十六进制编码。设备令牌建议用独立随机 32 字节编码成 64 个十六进制字符，对编码后的字符串求摘要。不要复用 AI 令牌。设备 ID、令牌摘要和公钥都不能重复。服务读取登记文件的上限是 64 KiB，适用于少量预登记设备。登记文件仅在进程启动时读取，脚本版本在运行时读取。
+
+```sh
+./target/customers-clawer-control -scripts ./scripts
+```
+
+默认状态文件 `~/.customers-clawer/control.db`，可通过 `-db` 设置。备份时保护任务和脚本快照。当前不提供自动清理，运行规模扩大前需要制定保留期限。控制接口仅绑定本机回环地址，不能直接用于跨机器生产分发。
+
+## 修改和发布脚本
+
+1. 从 `scripts/releases/1` 复制一份完整目录到新版本，例如 `scripts/releases/2`。只修改新目录中的流程或平台规则，保留已经发布的文件。目录和文件只能由可信发布者写入。
+2. 检查两平台三种模式的文件、定位和超时。以匹配的桌面端版本验证页面效果。服务仅校验结构与允许的操作，不会自动访问抖音或快手。
+3. 在同一目录生成新版 `current.json`，再原子替换原文件，内容例如 `{"version":2,"revoked":[]}`。保留先前需要撤销的版本号。通过带设备身份的 `GET /api/v1/acquisitions/release` 读回版本号。第一次成功读取或创建任务会固定这版的完整配置快照。同一版本内容变化将返回 `409 version_modified`，配置损坏返回 503。
+4. 需要回滚时把 `version` 切回已验证且未撤销的版本。紧急停用旧版可以设置 `{"version":2,"revoked":[1]}`。接入后的客户端通过下一次心跳或查询收到停止要求，离线客户端最迟在本轮租约失效时停止。普通切版不会自动中断正在执行的任务。
+
+## 控制接口验证
+
+```sh
+CI=true go vet ./internal/control ./cmd/control
+CI=true go test -c -o target/control.test ./internal/control
+```
+
+macOS 签名完成后执行下列测试，工作目录用于读取真实发布样例。测试仅使用一次性设备和临时数据库，不访问社交平台和模型。
+
+```sh
+(cd internal/control && CI=true ../../target/control.test -test.timeout=60s -test.run '^Test(RoutesAndEnvelope|IsolationAndLifecycle|CurrentRelease|AllowedWait|ReleaseRestartAndStop|CancelDuringBadRelease)$')
+```
+
+## MiniMax 分析与回复
+
+在 `apps/service` 下运行已构建的 `target/customers-clawer-server`，默认监听 `127.0.0.1:17836`。在新环境可先执行 `go build -o target/customers-clawer-server ./cmd/server`，macOS 开发产物按本机规则签名后运行。Windows 构建时为文件名加 `.exe`。
 
 | 用途 | 环境变量 | 未设置时从用户主目录读取 |
 | --- | --- | --- |
