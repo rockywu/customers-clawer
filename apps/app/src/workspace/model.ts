@@ -1,0 +1,201 @@
+export const DAY = 86_400_000;
+export const PLATFORMS = { douyin: '抖音', kuaishou: '快手' } as const;
+export const MODES = { keyword: '关键词找客', peer: '同行找客', live: '直播找客' } as const;
+export const SOURCE_LABELS = { keyword: '找客关键词', peer: '同行主页链接', live: '直播间链接' };
+export const ACCOUNT_STATES = {
+	ok: ['已核验', 'ok'],
+	running: ['运行中', 'run'],
+	relogin: ['需重新登录', 'bad'],
+	captcha: ['需人工验证', 'warn'],
+	unverified: ['未核验', ''],
+} as const;
+export const TASK_STATES = {
+	running: ['运行中', 'run'],
+	done: ['已完成', 'ok'],
+	failed: ['已中断', 'bad'],
+	stopped: ['已停止', ''],
+	queued: ['排队中', 'accent'],
+} as const;
+export const RUN_STATES = {
+	done: ['已完成', 'ok'],
+	started: ['运行中', 'run'],
+	failed: ['失败', 'bad'],
+	skipped: ['已跳过', 'warn'],
+	missed: ['错过', ''],
+	pending: ['等待中', 'accent'],
+} as const;
+export const COLORS = ['#2157c9', '#6a3fd0', '#0f8b8d', '#c2410c', '#be185d', '#4d7c0f', '#7c3aed'];
+export const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+export const PAGES = {
+	home: ['工作台', 'home'],
+	accounts: ['平台账号', 'users'],
+	tasks: ['获客任务', 'play'],
+	schedules: ['定时任务', 'clock'],
+	leads: ['线索', 'list'],
+	settings: ['设置', 'gear'],
+} as const;
+
+export type Platform = keyof typeof PLATFORMS;
+export type Mode = keyof typeof MODES;
+export type Page = keyof typeof PAGES;
+export type Query = Record<string, string | undefined>;
+export type Navigate = (page: Page, query?: Query) => void;
+
+export interface Account {
+	id: string;
+	platform: Platform;
+	name: string;
+	handle: string;
+	remark: string;
+	state: keyof typeof ACCOUNT_STATES;
+	verified: number;
+	today: number;
+	cap: number;
+	color: number;
+}
+export interface Task {
+	id: number;
+	account: string;
+	mode: Mode;
+	source: string;
+	target: number;
+	saved: number;
+	reads: number;
+	state: keyof typeof TASK_STATES;
+	stage: string;
+	created: number;
+	schedule: string | null;
+}
+export interface TaskFields {
+	platform: Platform;
+	mode: Mode;
+	accounts: string[];
+	source: string;
+	words: string;
+	target: number;
+}
+export interface Draft extends TaskFields {
+	channel: 'manual' | 'comment_reply' | 'private_message';
+}
+export interface ScheduleRule {
+	type: 'once' | 'daily' | 'weekly' | 'interval';
+	at: string;
+	times: string[];
+	weekdays: number[];
+	every: number;
+	from: string;
+	to: string;
+}
+export interface Schedule extends TaskFields {
+	id: string;
+	name: string;
+	enabled: boolean;
+	rule: ScheduleRule;
+	jitter: number;
+	missed: 'catch_up' | 'skip';
+	grace: number;
+	conflict: 'wait' | 'skip';
+	last: { at: number; result: 'done' | 'failed'; saved?: number; reason?: string } | null;
+}
+export interface ScheduleRun {
+	schedule: string;
+	account: string;
+	at: number;
+	state: keyof typeof RUN_STATES;
+	reason: string;
+}
+export interface Lead {
+	id: number;
+	name: string;
+	comment: string;
+	account: string;
+	task: number;
+	at: number;
+}
+export interface Settings {
+	autostart: boolean;
+	tray: boolean;
+	autorun: boolean;
+	windows: number;
+	notify: boolean;
+	sleepGuard: boolean;
+}
+export interface WorkspaceData {
+	accounts: Account[];
+	tasks: Task[];
+	schedules: Schedule[];
+	runs: ScheduleRun[];
+	leads: Lead[];
+	settings: Settings;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+export function hm(date: number | Date) {
+	const time = new Date(date);
+	return pad(time.getHours()) + ':' + pad(time.getMinutes());
+}
+function calendarDay(date: Date) {
+	return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY;
+}
+export function when(timestamp: number, now: Date) {
+	const date = new Date(timestamp);
+	const distance = calendarDay(date) - calendarDay(now);
+	const label = ['昨天', '今天', '明天'][distance + 1] ?? `${date.getMonth() + 1}月${date.getDate()}日`;
+	return `${label} ${hm(date)}`;
+}
+export function ago(timestamp: number, now: Date) {
+	const minutes = Math.round((+now - timestamp) / 60_000);
+	if (minutes < 1) return '刚刚';
+	if (minutes < 60) return `${minutes} 分钟前`;
+	if (minutes < 1440) return `${Math.floor(minutes / 60)} 小时前`;
+	return `${Math.floor(minutes / 1440)} 天前`;
+}
+export function midnight(now: Date, offset = 0) {
+	return +new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+}
+function atTime(day: Date, time: string) {
+	if (!time) return NaN;
+	const [hours, minutes] = time.split(':').map(Number);
+	return new Date(day).setHours(hours, minutes, 0, 0);
+}
+export function occurrences(rule: ScheduleRule, from: number, until: number): number[] {
+	if (rule.type === 'once') {
+		const time = +new Date(rule.at);
+		return time >= from && time < until ? [time] : [];
+	}
+	const times: number[] = [];
+	for (const day = new Date(midnight(new Date(from))); +day < until; day.setDate(day.getDate() + 1)) {
+		if (rule.type === 'interval') {
+			if (rule.every <= 0) continue;
+			const end = atTime(day, rule.to);
+			for (let time = atTime(day, rule.from); time <= end; time += rule.every * 60_000) times.push(time);
+		} else if (rule.type === 'daily' || rule.weekdays.includes(day.getDay())) {
+			times.push(...rule.times.map((time) => atTime(day, time)));
+		}
+	}
+	return times.filter((time) => time >= from && time < until).sort((a, b) => a - b);
+}
+export function ruleText(rule: ScheduleRule, now: Date) {
+	switch (rule.type) {
+		case 'once':
+			return rule.at ? `仅一次 · ${when(+new Date(rule.at), now)}` : '仅一次 · 未设时间';
+		case 'daily':
+			return `每天 ${rule.times.join('、') || '未设时间'}`;
+		case 'weekly': {
+			const days = [1, 2, 3, 4, 5, 6, 0].filter((day) => rule.weekdays.includes(day));
+			const names = days.join() === '1,2,3,4,5' ? '工作日' : days.map((day) => WEEK[day]).join('、');
+			return `每周 ${names || '未选日期'} ${rule.times.join('、')}`;
+		}
+		case 'interval':
+			return `${rule.from}–${rule.to} 每 ${intervalLabel(rule.every)}`;
+	}
+}
+export function intervalLabel(minutes: number) {
+	return minutes >= 60 ? `${minutes / 60} 小时` : `${minutes} 分钟`;
+}
+export function progress(task: Task) {
+	return Math.min(100, task.target ? (task.saved / task.target) * 100 : 0) + '%';
+}
+export function accountIssue(account: Account) {
+	return account.state === 'relogin' || account.state === 'captcha';
+}

@@ -1,0 +1,642 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, toRaw } from 'vue';
+import Avatar from './Avatar.vue';
+import Icon from './Icon.vue';
+import RunTimeline from './RunTimeline.vue';
+import TaskFieldsEditor from './TaskFields.vue';
+import TaskRow from './TaskRow.vue';
+import {
+	ACCOUNT_STATES,
+	MODES,
+	PLATFORMS,
+	SOURCE_LABELS,
+	TASK_STATES,
+	WEEK,
+	ago,
+	intervalLabel,
+	midnight,
+	occurrences,
+	ruleText,
+	when,
+	type Account,
+	type Draft,
+	type Navigate,
+	type Page,
+	type Platform,
+	type Query,
+	type Schedule,
+	type ScheduleRule,
+	type TaskFields,
+	type WorkspaceData,
+} from './model';
+
+const props = defineProps<{
+	page: Page;
+	query: Query;
+	data: WorkspaceData;
+	now: Date;
+	accounts: Record<string, Account>;
+	schedules: Record<string, Schedule>;
+	draft?: Draft;
+	prefill?: Draft;
+}>();
+const emit = defineEmits<{
+	close: [];
+	navigate: Parameters<Navigate>;
+	draft: [Draft];
+	schedule: [Draft];
+	consumePrefill: [];
+	saveSchedule: [Schedule];
+	removeSchedule: [string];
+}>();
+const account = computed(() => props.accounts[props.query.open ?? '']);
+const task = computed(() => props.data.tasks.find((item) => String(item.id) === props.query.open));
+const taskAccount = computed(() => (task.value ? props.accounts[task.value.account] : undefined));
+const taskLeads = computed(() => props.data.leads.filter((item) => item.task === task.value?.id).slice(0, 8));
+const accountTasks = computed(() =>
+	props.data.tasks.filter((item) => item.account === account.value?.id).sort((a, b) => b.created - a.created),
+);
+const accountSchedules = computed(() =>
+	props.data.schedules.filter((item) => !!account.value && item.accounts.includes(account.value.id)),
+);
+const accountSettings = ref({ remark: account.value?.remark ?? '', cap: account.value?.cap ?? 200 });
+const platform = ref<Platform>(props.query.pf === 'kuaishou' ? 'kuaishou' : 'douyin');
+const accountCounts = computed(() => ({
+	douyin: props.data.accounts.filter((a) => a.platform === 'douyin').length,
+	kuaishou: props.data.accounts.filter((a) => a.platform === 'kuaishou').length,
+}));
+const preselected = props.accounts[props.query.acc ?? ''];
+const defaultFields: TaskFields = {
+	platform: 'douyin',
+	mode: 'keyword',
+	source: '',
+	words: '',
+	target: 30,
+	accounts: [],
+};
+const taskDraft = ref<Draft>({
+	...defaultFields,
+	...(!preselected && props.draft ? structuredClone(toRaw(props.draft)) : {}),
+	...(preselected ? { platform: preselected.platform, accounts: [preselected.id] } : {}),
+	channel: preselected ? 'manual' : (props.draft?.channel ?? 'manual'),
+});
+const isNewSchedule = props.query.edit === 'new';
+const existing = props.schedules[props.query.edit ?? ''];
+const baseFields = { ...defaultFields };
+if (props.prefill && isNewSchedule) {
+	const { platform, mode, source, words, target, accounts } = props.prefill;
+	Object.assign(baseFields, { platform, mode, source, words, target, accounts: [...accounts] });
+}
+const tomorrow = new Date(midnight(props.now, 1));
+const localDate = [tomorrow.getFullYear(), tomorrow.getMonth() + 1, tomorrow.getDate()]
+	.map((part) => String(part).padStart(2, '0'))
+	.join('-');
+const schedule = ref<Schedule>(
+	existing
+		? structuredClone(toRaw(existing))
+		: {
+				...baseFields,
+				id: 'new',
+				name: '',
+				enabled: true,
+				last: null,
+				rule: {
+					type: 'daily',
+					times: ['09:00'],
+					weekdays: [1, 2, 3, 4, 5],
+					every: 120,
+					from: '09:00',
+					to: '21:00',
+					at: localDate + 'T09:00',
+				},
+				jitter: 5,
+				missed: 'catch_up',
+				grace: 30,
+				conflict: 'wait',
+			},
+);
+if (isNewSchedule && props.prefill) emit('consumePrefill');
+const scheduleFields = computed({
+	get: () => schedule.value,
+	set: (fields: TaskFields) => Object.assign(schedule.value, fields),
+});
+const ruleTypes: [ScheduleRule['type'], string][] = [
+	['once', '仅一次'],
+	['daily', '每天'],
+	['weekly', '每周'],
+	['interval', '按间隔'],
+];
+const newTime = ref('12:00');
+const error = ref('');
+const confirmRemoval = ref(false);
+const nextRuns = computed(() =>
+	schedule.value.accounts.length
+		? occurrences(schedule.value.rule, +props.now, midnight(props.now, 30)).slice(0, 5)
+		: [],
+);
+const scheduleRuns = computed(() => props.data.runs.filter((item) => item.schedule === schedule.value.id));
+function editAsSchedule() {
+	emit('schedule', structuredClone(toRaw(taskDraft.value)));
+}
+function saveDraft() {
+	emit('draft', structuredClone(toRaw(taskDraft.value)));
+	emit('close');
+}
+function addTime() {
+	const times = schedule.value.rule.times;
+	if (newTime.value && !times.includes(newTime.value)) {
+		times.push(newTime.value);
+		times.sort();
+	}
+}
+function toggleWeekday(day: number) {
+	const days = schedule.value.rule.weekdays;
+	schedule.value.rule.weekdays = days.includes(day) ? days.filter((item) => item !== day) : [...days, day];
+}
+function saveSchedule() {
+	const current = schedule.value;
+	if (!current.name.trim()) {
+		error.value = '请填写名称。';
+		return;
+	}
+	if (!current.accounts.length) {
+		error.value = '请至少选择一个执行账号。';
+		return;
+	}
+	if (!nextRuns.value.length) {
+		error.value = '请检查运行时间。';
+		return;
+	}
+	emit('saveSchedule', { ...structuredClone(toRaw(current)), name: current.name.trim() });
+}
+function addAccount(selected: Platform) {
+	emit('navigate', 'accounts', { add: '1', pf: selected });
+}
+
+const dialog = ref<HTMLElement>();
+onMounted(() => dialog.value?.focus({ preventScroll: true }));
+function keyboard(event: KeyboardEvent) {
+	if (event.key === 'Escape') {
+		event.preventDefault();
+		if (confirmRemoval.value) confirmRemoval.value = false;
+		else emit('close');
+	}
+	if (event.key !== 'Tab') return;
+	const items = dialog.value?.querySelectorAll<HTMLElement>(
+		'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]',
+	);
+	if (!items?.length) return;
+	const first = items[0];
+	const last = items[items.length - 1];
+	if (event.shiftKey && [first, dialog.value].includes(document.activeElement as HTMLElement)) {
+		event.preventDefault();
+		last.focus();
+	} else if (!event.shiftKey && document.activeElement === last) {
+		event.preventDefault();
+		first.focus();
+	}
+}
+const oldOverflow = document.body.style.overflow;
+document.body.style.overflow = 'hidden';
+onUnmounted(() => {
+	document.body.style.overflow = oldOverflow;
+});
+</script>
+
+<template>
+	<div class="scrim" aria-hidden="true" @click="$emit('close')"></div>
+	<div
+		v-if="page === 'accounts' && query.add"
+		ref="dialog"
+		class="modal"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="dialog-title"
+		tabindex="-1"
+		@keydown="keyboard"
+	>
+		<div style="display: flex; align-items: center">
+			<h2 id="dialog-title" style="font-size: 17px; flex: 1">添加平台账号</h2>
+			<button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
+		</div>
+		<p class="muted">
+			选择平台后会打开一个全新的浏览器窗口，请在官方网页上登录要添加的账号。软件不会读取你日常使用的浏览器。
+		</p>
+		<div class="radio-cards" role="group" aria-label="选择平台">
+			<button
+				v-for="(label, key) in PLATFORMS"
+				:key="key"
+				class="radio-card"
+				:aria-pressed="platform === key"
+				@click="platform = key"
+			>
+				<b>{{ label }}</b
+				><small>已添加 {{ accountCounts[key] }} 个</small>
+			</button>
+		</div>
+		<div style="display: flex; justify-content: flex-end; gap: 10px">
+			<button class="btn" @click="$emit('close')">取消</button
+			><button class="btn primary" disabled>打开{{ PLATFORMS[platform] }}登录页</button>
+		</div>
+	</div>
+
+	<aside
+		v-else
+		ref="dialog"
+		class="drawer"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="dialog-title"
+		tabindex="-1"
+		@keydown="keyboard"
+	>
+		<template v-if="page === 'accounts' && account">
+			<header>
+				<Avatar v-bind="account" :size="40" />
+				<h2 id="dialog-title">
+					{{ account.name }} <span class="muted small" style="font-weight: 400">@{{ account.handle }}</span>
+				</h2>
+				<span class="tag" :class="ACCOUNT_STATES[account.state][1]">{{
+					ACCOUNT_STATES[account.state][0]
+				}}</span>
+				<button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
+			</header>
+			<div class="scroll">
+				<div v-if="account.state === 'captcha'" class="banner" style="margin: 0" role="status">
+					<p>平台要求验证。请在这个账号专用的浏览器窗口完成验证。今天的定时运行已暂停，完成后恢复。</p>
+					<button class="btn" disabled>去验证</button>
+				</div>
+				<div
+					v-else-if="account.state === 'relogin'"
+					class="banner"
+					style="margin: 0; background: var(--bad-soft); color: var(--bad)"
+					role="status"
+				>
+					<p>平台登录已失效，绑定它的 {{ accountSchedules.length }} 个定时任务到点会被跳过。</p>
+					<button class="btn" disabled>重新登录</button>
+				</div>
+				<fieldset>
+					<legend>账号设置</legend>
+					<div class="fr">
+						<label class="f"
+							>备注名<input v-model="accountSettings.remark" class="input" placeholder="例如：主号"
+						/></label>
+						<label class="f"
+							>每日线索上限<input
+								v-model.number="accountSettings.cap"
+								class="input"
+								type="number"
+								min="1"
+								max="10000"
+							/><small>达到上限后当天的定时任务自动跳过</small></label
+						>
+					</div>
+					<p class="note">
+						浏览器资料单独保存在本机，与其他账号互不影响。最近核验
+						{{
+							account.verified ? ago(account.verified, now) : '—'
+						}}。“最近核验”只表示上次成功，不保证现在仍在线。
+					</p>
+				</fieldset>
+				<div>
+					<h3 class="drawer-section-title">绑定的定时任务（{{ accountSchedules.length }}）</h3>
+					<div class="card">
+						<div class="list">
+							<div
+								v-for="item in accountSchedules"
+								:key="item.id"
+								class="row"
+								tabindex="0"
+								role="button"
+								@click="$emit('navigate', 'schedules', { edit: item.id })"
+								@keydown.enter.self="$emit('navigate', 'schedules', { edit: item.id })"
+							>
+								<div class="main-col">
+									<b>{{ item.name }}</b>
+									<p class="muted small">{{ ruleText(item.rule, now) }}</p>
+								</div>
+								<span class="tag" :class="{ ok: item.enabled }">{{ item.enabled ? '启用' : '暂停' }}</span>
+							</div>
+							<p v-if="!accountSchedules.length" class="empty">还没有绑定定时任务</p>
+						</div>
+					</div>
+				</div>
+				<div>
+					<h3 class="drawer-section-title">最近任务</h3>
+					<div class="card">
+						<div class="list">
+							<TaskRow
+								v-for="item in accountTasks"
+								:key="item.id"
+								:task="item"
+								:account="account"
+								@open="$emit('navigate', 'tasks', { open: String(item.id) })"
+							/>
+							<p v-if="!accountTasks.length" class="empty">还没有任务</p>
+						</div>
+					</div>
+				</div>
+			</div>
+			<footer>
+				<button class="btn danger" disabled>移除账号</button>
+				<div class="right">
+					<button class="btn" disabled>重新核验</button
+					><button class="btn primary" @click="$emit('navigate', 'tasks', { new: '1', acc: account.id })">
+						用此账号开始获客
+					</button>
+				</div>
+			</footer>
+		</template>
+
+		<template v-else-if="page === 'tasks' && query.new">
+			<header>
+				<h2 id="dialog-title">新建获客任务</h2>
+				<button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
+			</header>
+			<div class="scroll">
+				<TaskFieldsEditor
+					v-model="taskDraft"
+					:accounts="data.accounts"
+					hint="选中多个账号时，每个账号各跑一条任务，进度分开显示。"
+					@add="addAccount"
+				/>
+				<fieldset>
+					<legend>触达方式</legend>
+					<select v-model="taskDraft.channel" class="input" aria-label="触达方式">
+						<option value="manual">仅采集，手动触达</option>
+						<option value="comment_reply">自动回复评论（仅草稿）</option>
+						<option value="private_message">自动私信（仅草稿）</option>
+					</select>
+				</fieldset>
+			</div>
+			<footer>
+				<button class="btn" @click="editAsSchedule">改为定时执行</button>
+				<div class="right">
+					<button class="btn" @click="saveDraft">保存草稿</button>
+					<button class="btn primary" disabled>
+						开始获客{{ taskDraft.accounts.length > 1 ? `（${taskDraft.accounts.length} 个账号）` : '' }}
+					</button>
+				</div>
+			</footer>
+		</template>
+
+		<template v-else-if="page === 'tasks' && task && taskAccount">
+			<header>
+				<Avatar v-bind="taskAccount" />
+				<h2 id="dialog-title">任务 #{{ task.id }} · {{ taskAccount.name }}</h2>
+				<span class="tag" :class="TASK_STATES[task.state][1]">{{ TASK_STATES[task.state][0] }}</span
+				><button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
+			</header>
+			<div class="scroll">
+				<div class="kpis" style="grid-template-columns: repeat(3, 1fr)">
+					<div class="card kpi">
+						<small>已保存</small><b>{{ task.saved }}</b
+						><span>目标 {{ task.target }} 人</span>
+					</div>
+					<div class="card kpi">
+						<small>已读评论</small><b>{{ task.reads }}</b
+						><span>{{ task.stage }}</span>
+					</div>
+					<div class="card kpi">
+						<small>开始时间</small><b style="font-size: 18px">{{ when(task.created, now) }}</b
+						><span>{{ task.schedule ? '由定时任务启动' : '手动启动' }}</span>
+					</div>
+				</div>
+				<table class="account-table" style="font-size: 13px">
+					<tbody>
+						<tr>
+							<td class="muted" style="width: 120px">找客方式</td>
+							<td>{{ PLATFORMS[taskAccount.platform] }} · {{ MODES[task.mode] }}</td>
+						</tr>
+						<tr>
+							<td class="muted">{{ SOURCE_LABELS[task.mode] }}</td>
+							<td>{{ task.source }}</td>
+						</tr>
+						<tr v-if="task.schedule && schedules[task.schedule]">
+							<td class="muted">定时规则</td>
+							<td>
+								<button class="text-action" @click="$emit('navigate', 'schedules', { edit: task.schedule })">
+									{{ schedules[task.schedule].name }} ›
+								</button>
+							</td>
+						</tr>
+					</tbody>
+				</table>
+				<div>
+					<h3 class="drawer-section-title">本任务线索（{{ task.saved }}）</h3>
+					<div class="card">
+						<div class="list">
+							<div v-for="lead in taskLeads" :key="lead.id" class="lead">
+								<Avatar :name="lead.name" :color="lead.id + 3" />
+								<div>
+									<b>{{ lead.name }}</b>
+									<p>{{ lead.comment }}</p>
+								</div>
+								<button class="btn sm" disabled>复制主页</button>
+							</div>
+							<p v-if="!taskLeads.length" class="empty">还没有线索</p>
+						</div>
+					</div>
+				</div>
+			</div>
+			<footer>
+				<button v-if="task.state === 'running'" class="btn danger" disabled>停止任务</button>
+				<button v-else-if="task.state === 'failed'" class="btn" disabled>
+					继续剩余 {{ Math.max(0, task.target - task.saved) }} 人
+				</button>
+				<div class="right"><button class="btn" @click="$emit('close')">关闭</button></div>
+			</footer>
+		</template>
+
+		<template v-else>
+			<header>
+				<h2 id="dialog-title">{{ isNewSchedule ? '新建定时任务' : '编辑定时任务' }}</h2>
+				<button
+					class="switch"
+					role="switch"
+					aria-label="启用"
+					:aria-checked="schedule.enabled"
+					@click="schedule.enabled = !schedule.enabled"
+				></button>
+				<button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
+			</header>
+			<div class="scroll">
+				<label class="f"
+					>名称<input v-model="schedule.name" class="input" placeholder="例如：早间关键词找客" maxlength="80"
+				/></label>
+				<TaskFieldsEditor
+					v-model="scheduleFields"
+					:accounts="data.accounts"
+					hint="到点后每个账号各启动一条任务。账号忙、登录失效或达到每日上限时，按下方规则处理。"
+					@add="addAccount"
+				/>
+				<fieldset>
+					<legend>什么时候运行</legend>
+					<div class="seg" role="group" aria-label="运行频率">
+						<button
+							v-for="[key, label] in ruleTypes"
+							:key="key"
+							:aria-pressed="schedule.rule.type === key"
+							@click="schedule.rule.type = key"
+						>
+							{{ label }}
+						</button>
+					</div>
+					<label v-if="schedule.rule.type === 'once'" class="f"
+						>运行时间<input
+							v-model="schedule.rule.at"
+							class="input"
+							type="datetime-local"
+							style="max-width: 260px"
+					/></label>
+					<div
+						v-if="schedule.rule.type === 'weekly'"
+						class="weekdays"
+						style="display: flex; gap: 6px"
+						role="group"
+						aria-label="运行日期"
+					>
+						<button
+							v-for="day in [1, 2, 3, 4, 5, 6, 0]"
+							:key="day"
+							:aria-label="WEEK[day]"
+							:aria-pressed="schedule.rule.weekdays.includes(day)"
+							@click="toggleWeekday(day)"
+						>
+							{{ WEEK[day].slice(1) }}
+						</button>
+					</div>
+					<div
+						v-if="schedule.rule.type === 'daily' || schedule.rule.type === 'weekly'"
+						style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center"
+					>
+						<span v-for="(time, index) in schedule.rule.times" :key="time" class="time-chip"
+							>{{ time
+							}}<button :aria-label="'删除 ' + time" @click="schedule.rule.times.splice(index, 1)">
+								×
+							</button></span
+						>
+						<input
+							v-model="newTime"
+							class="input"
+							type="time"
+							aria-label="添加运行时间"
+							style="width: 120px"
+						/><button class="btn sm" @click="addTime">添加时间</button>
+					</div>
+					<div v-if="schedule.rule.type === 'interval'" class="fr">
+						<label class="f"
+							>每隔<select v-model.number="schedule.rule.every" class="input" aria-label="每隔">
+								<option v-for="minutes in [30, 60, 120, 180, 240]" :key="minutes" :value="minutes">
+									{{ intervalLabel(minutes) }}
+								</option>
+							</select></label
+						>
+						<div class="form-group">
+							时间段
+							<div style="display: flex; gap: 8px; align-items: center">
+								<input v-model="schedule.rule.from" class="input" type="time" aria-label="开始时间" />至<input
+									v-model="schedule.rule.to"
+									class="input"
+									type="time"
+									aria-label="结束时间"
+								/>
+							</div>
+						</div>
+					</div>
+					<label class="f"
+						>随机延后
+						<select v-model.number="schedule.jitter" class="input" style="max-width: 260px">
+							<option v-for="minutes in [0, 5, 10, 20]" :key="minutes" :value="minutes">
+								{{ minutes ? `0–${minutes} 分钟` : '准点运行' }}
+							</option>
+						</select>
+						<small>每次在设定时间后随机等几分钟再开始，避免每天固定同一分钟</small>
+					</label>
+				</fieldset>
+				<fieldset>
+					<legend>遇到情况时</legend>
+					<p class="form-group">电脑关机、休眠或软件未登录而错过时间点</p>
+					<div class="radio-cards" role="group" aria-label="错过时间点">
+						<button
+							class="radio-card"
+							:aria-pressed="schedule.missed === 'catch_up'"
+							@click="schedule.missed = 'catch_up'"
+						>
+							<b>补跑最近一次</b><small>恢复后 {{ schedule.grace }} 分钟内补跑一次，更早的记为“错过”</small>
+						</button>
+						<button
+							class="radio-card"
+							:aria-pressed="schedule.missed === 'skip'"
+							@click="schedule.missed = 'skip'"
+						>
+							<b>跳过</b><small>等下一个时间点再运行</small>
+						</button>
+					</div>
+					<label v-if="schedule.missed === 'catch_up'" class="f"
+						>补跑宽限<select v-model.number="schedule.grace" class="input" style="max-width: 260px">
+							<option v-for="minutes in [15, 30, 60, 120]" :key="minutes" :value="minutes">
+								{{ minutes }} 分钟内
+							</option>
+						</select></label
+					>
+					<p class="form-group">到点时账号正在跑其他任务</p>
+					<div class="radio-cards" role="group" aria-label="账号忙时">
+						<button
+							class="radio-card"
+							:aria-pressed="schedule.conflict === 'wait'"
+							@click="schedule.conflict = 'wait'"
+						>
+							<b>排队等待</b><small>最多等 15 分钟，仍未空闲则跳过</small>
+						</button>
+						<button
+							class="radio-card"
+							:aria-pressed="schedule.conflict === 'skip'"
+							@click="schedule.conflict = 'skip'"
+						>
+							<b>直接跳过</b><small>本次不运行，记录原因</small>
+						</button>
+					</div>
+					<p class="note">
+						平台登录失效、需要人工验证、达到账号每日上限时，本次自动跳过并发通知。平台弹出验证后，该账号当天不再自动重试。
+					</p>
+				</fieldset>
+				<div class="preview">
+					<b>接下来 5 次运行</b>
+					<ol v-if="nextRuns.length">
+						<li v-for="time in nextRuns" :key="time">
+							{{ when(time, now) }} ·
+							{{
+								schedule.accounts
+									.map((id) => accounts[id]?.name)
+									.filter(Boolean)
+									.join('、')
+							}}
+						</li>
+					</ol>
+					<span v-else class="muted small">{{
+						schedule.accounts.length ? '30 天内没有运行时间，请检查规则' : '先选择执行账号'
+					}}</span>
+				</div>
+				<div v-if="scheduleRuns.length">
+					<h3 class="drawer-section-title">最近运行</h3>
+					<RunTimeline :runs="scheduleRuns" :now="now" :accounts="accounts" :schedules="schedules" />
+				</div>
+				<p v-if="error" role="alert" class="bad-text">{{ error }}</p>
+			</div>
+			<footer>
+				<template v-if="!isNewSchedule">
+					<button v-if="confirmRemoval" class="btn danger" @click="$emit('removeSchedule', schedule.id)">
+						确认删除
+					</button>
+					<button v-else class="btn danger" @click="confirmRemoval = true">删除</button>
+					<button class="btn" disabled>立即运行一次</button>
+				</template>
+				<div class="right">
+					<button class="btn" @click="confirmRemoval ? (confirmRemoval = false) : $emit('close')">取消</button
+					><button class="btn primary" @click="saveSchedule">保存</button>
+				</div>
+			</footer>
+		</template>
+	</aside>
+</template>
