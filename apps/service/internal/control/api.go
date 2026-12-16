@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -21,8 +22,11 @@ const leaseSeconds = 90
 var bucket = []byte("control-v1")
 
 type Server struct {
-	db  *bolt.DB
-	dir string
+	db        *bolt.DB
+	admin     administrator
+	hashSlots chan struct{}
+	legacy    bool
+	dir       string
 	credentials
 	mux *http.ServeMux
 	now func() time.Time
@@ -39,17 +43,23 @@ type Status struct {
 }
 type record struct {
 	Status
-	Input  Input
-	Owner  string
-	Nonce  string
-	Issued int64
-	Last   Event
+	User                 string
+	Binding              *Binding
+	StopHash             string
+	StopUntil, LastEvent int64
+	Interrupted          bool
+	Input                Input
+	Owner                string
+	Nonce                string
+	Issued               int64
+	Last                 Event
 }
 type Event struct {
-	Attempt string `json:"attemptId"`
-	Seq     int    `json:"seq"`
-	Type    string `json:"type"`
-	Saved   *int   `json:"saved"`
+	Verified bool   `json:"platformVerified,omitempty"`
+	Attempt  string `json:"attemptId"`
+	Seq      int    `json:"seq"`
+	Type     string `json:"type"`
+	Saved    *int   `json:"saved"`
 }
 type problem struct {
 	status int
@@ -65,7 +75,13 @@ var (
 	unavailable = problem{503, "release_unavailable"}
 )
 
-func Open(dir, path, signer, devices string) (*Server, error) {
+func Open(dir, path, signer, devices, admin string) (*Server, error) {
+	return openServer(dir, path, signer, devices, admin, false)
+}
+func OpenLegacy(dir, path, signer, devices string) (*Server, error) {
+	return openServer(dir, path, signer, devices, "", true)
+}
+func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server, error) {
 	creds, err := loadCredentials(signer, devices)
 	if err != nil {
 		return nil, err
@@ -75,44 +91,89 @@ func Open(dir, path, signer, devices string) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{db: db, dir: dir, credentials: creds, mux: http.NewServeMux(), now: time.Now}
-	s.mux.HandleFunc("GET "+root+"/release", s.release)
-	s.mux.HandleFunc("POST "+root, s.create)
-	s.mux.HandleFunc("GET "+root+"/{id}", s.status)
-	s.mux.HandleFunc("POST "+root+"/{id}/claim", s.claim)
-	s.mux.HandleFunc("POST "+root+"/{id}/events", s.events)
-	s.mux.HandleFunc("POST "+root+"/{id}/cancel", s.cancel)
+	s.legacy = legacy
+	routes := root
+	if !legacy {
+		if err := s.configureAdmin(admin); err != nil {
+			db.Close()
+			return nil, err
+		}
+		s.hashSlots = make(chan struct{}, 4)
+		routes = v2 + "/acquisitions"
+		s.mux.HandleFunc("POST "+v2+"/auth/challenge", s.challenge)
+		s.mux.HandleFunc("POST "+v2+"/auth/login", s.login)
+		for _, p := range []string{"GET " + v2 + "/me", "POST " + v2 + "/auth/refresh", "POST " + v2 + "/auth/logout", "POST " + v2 + "/acquisition-grants"} {
+			s.mux.HandleFunc(p, s.sessionRoute)
+		}
+		for _, p := range []string{"GET " + v2 + "/admin/users", "POST " + v2 + "/admin/users", "POST " + v2 + "/admin/users/{id}/reset-password", "PUT " + v2 + "/admin/users/{id}/acquisition-access", "POST " + v2 + "/admin/sessions/{id}/revoke"} {
+			s.mux.HandleFunc(p, s.adminRoute)
+		}
+		s.mux.HandleFunc("POST "+routes+"/{id}/stop-ack", s.stopAck)
+		s.mountUI()
+	}
+	s.mux.HandleFunc("GET "+routes+"/release", s.release)
+	s.mux.HandleFunc("POST "+routes, s.create)
+	s.mux.HandleFunc("GET "+routes+"/{id}", s.status)
+	s.mux.HandleFunc("POST "+routes+"/{id}/claim", s.claim)
+	s.mux.HandleFunc("POST "+routes+"/{id}/events", s.events)
+	s.mux.HandleFunc("POST "+routes+"/{id}/cancel", s.cancel)
 	return s, nil
 }
 func (s *Server) Close() error { return s.db.Close() }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if !s.legacy && r.TLS == nil {
+		respond(w, nil, problem{426, "https_required"})
+		return
+	}
 	s.mux.ServeHTTP(w, r)
 }
 
 type operation func(*bolt.Bucket, device, int64) (any, error)
 
-func (s *Server) run(w http.ResponseWriter, r *http.Request, body any, op operation) {
-	d, ok := s.authenticate(r)
-	if !ok {
-		respond(w, nil, problem{401, "unauthorized"})
-		return
-	}
+func readRequest(w http.ResponseWriter, r *http.Request, body any) bool {
 	if r.URL.RawQuery != "" {
 		respond(w, nil, bad)
-		return
+		return false
 	}
 	if body != nil {
 		media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if media != "application/json" {
 			respond(w, nil, problem{415, "expected_json"})
-			return
+			return false
 		}
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 		if err != nil || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) || decode(data, body) != nil {
 			respond(w, nil, bad)
-			return
+			return false
 		}
+	}
+
+	if body == nil && (r.ContentLength != 0 || len(r.TransferEncoding) > 0) {
+		respond(w, nil, bad)
+		return false
+	}
+	return true
+}
+func (s *Server) run(w http.ResponseWriter, r *http.Request, body any, op operation) {
+	if !s.legacy {
+		s.withDevice(w, r, body, func(b *bolt.Bucket, d device, now int64) (any, error) {
+			if _, err := authorize(b, r, &d, now, true); err != nil {
+				return nil, err
+			}
+			return op(b, d, now)
+		})
+		return
+	}
+	d, ok := s.authenticate(r)
+	if !ok {
+		respond(w, nil, problem{401, "unauthorized"})
+		return
+	}
+	if !readRequest(w, r, body) {
+		return
 	}
 	var value any
 	err := s.db.Update(func(tx *bolt.Tx) error {
@@ -161,10 +222,22 @@ func (s *Server) current(b *bolt.Bucket) (int, error) {
 	}
 	return p.Version, nil
 }
+func (d device) userID() string {
+	if d.auth == nil {
+		return ""
+	}
+	return d.auth.User
+}
+func (d device) schema() int {
+	if d.auth == nil {
+		return 1
+	}
+	return 2
+}
 func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 	s.run(w, r, nil, func(b *bolt.Bucket, d device, now int64) (any, error) {
 		v, err := s.current(b)
-		return map[string]int{"version": v, "schema": 1}, err
+		return map[string]int{"version": v, "schema": d.schema()}, err
 	})
 }
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
@@ -173,7 +246,11 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		if !in.valid() {
 			return nil, bad
 		}
-		key := []byte("request/" + d.id + "/" + in.RequestID)
+		owner := d.id
+		if d.auth != nil {
+			owner = d.userID() + "/" + owner
+		}
+		key := []byte("request/" + owner + "/" + in.RequestID)
 		if id := b.Get(key); id != nil {
 			rec, err := s.get(b, d, string(id), now, false)
 			if err != nil {
@@ -188,7 +265,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		rec := record{Status: Status{ID: newID(), Version: v, State: "ready"}, Input: in, Owner: d.id}
+		rec := record{Status: Status{ID: newID(), Version: v, State: "ready"}, Input: in, Owner: d.id, User: d.userID()}
 		if err = b.Put(key, []byte(rec.ID)); err != nil {
 			return nil, err
 		}
@@ -214,13 +291,17 @@ func (s *Server) get(b *bolt.Bucket, d device, id string, now int64, stopping bo
 	if err := json.Unmarshal(data, &rec); err != nil {
 		return rec, err
 	}
-	if rec.Owner != d.id {
+	if rec.Owner != d.id || rec.User != d.userID() {
 		return rec, missing
 	}
 	if rec.State == "running" && now >= rec.Until {
-		rec.State = "expired"
+		if d.auth == nil {
+			rec.State = "expired"
+		} else {
+			rec.pending()
+		}
 	}
-	if !stopping && (rec.State == "ready" || rec.State == "running" || rec.State == "expired" || rec.State == "interrupted") {
+	if !stopping && (rec.State == "ready" || rec.State == "running" || rec.State == "expired" || rec.State == "interrupted" || rec.Interrupted) {
 		p, err := policy(s.dir)
 		if err != nil {
 			return rec, unavailable
@@ -231,7 +312,12 @@ func (s *Server) get(b *bolt.Bucket, d device, id string, now int64, stopping bo
 	}
 	return rec, nil
 }
+func (rec *record) pending() {
+	rec.State = "stopping"
+	rec.Interrupted = true
+}
 func (rec *record) cancel() {
+	rec.Interrupted = false
 	switch rec.State {
 	case "running", "expired":
 		rec.State = "stopping"
@@ -273,9 +359,10 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Nonce  string `json:"nonce"`
 		Schema int    `json:"schema"`
+		Saved  *int   `json:"saved"`
 	}
 	s.job(w, r, &req, func(b *bolt.Bucket, d device, now int64, rec *record) (any, error) {
-		if !validID(req.Nonce) || req.Schema != 1 {
+		if !validID(req.Nonce) || req.Schema != d.schema() || (d.auth != nil && (req.Saved == nil || *req.Saved != rec.Saved)) || (d.auth == nil && req.Saved != nil) {
 			return nil, bad
 		}
 		key := []byte("nonce/" + rec.ID + "/" + req.Nonce)
@@ -290,8 +377,14 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 			rec.State, rec.Attempt, rec.Seq = "running", newID(), 0
 			rec.Issued, rec.Until, rec.Nonce = now, now+leaseSeconds, req.Nonce
 			rec.Last = Event{}
+			if d.auth != nil {
+				rec.Binding = &d.auth.Binding
+				rec.Until = min(rec.Until, d.auth.GrantUntil)
+				rec.LastEvent = now
+				rec.StopUntil = now + lifetime
+			}
 		case "running":
-			if req.Nonce != rec.Nonce || rec.Seq != 0 {
+			if req.Nonce != rec.Nonce || rec.Seq != 0 || (d.auth != nil && (rec.Binding == nil || *rec.Binding != d.auth.Binding)) {
 				return nil, conflict
 			}
 		default:
@@ -302,9 +395,16 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		m := Manifest{
-			Schema: 1, ID: rec.ID, Attempt: rec.Attempt, Device: d.id, Nonce: req.Nonce,
+			Schema: d.schema(), ID: rec.ID, Attempt: rec.Attempt, Device: d.id, Nonce: req.Nonce,
 			Issued: rec.Issued, Expires: rec.Until, Version: rec.Version, Saved: rec.Saved,
 			Input: rec.Input, Scripts: rel.scripts(rec.Input),
+		}
+		var stopToken string
+		if d.auth != nil {
+			m.Binding = rec.Binding
+			m.GrantUntil = d.auth.GrantUntil
+			stopToken = derive(bearer(r), "stop/"+rec.ID+"/"+rec.Attempt)
+			rec.StopHash = digest([]byte(stopToken))
 		}
 		token, err := s.seal(d, m)
 		if err != nil {
@@ -312,21 +412,26 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 		}
 		return struct {
 			Status
-			Envelope string `json:"envelope"`
-		}{rec.Status, token}, nil
+			Envelope  string `json:"envelope"`
+			StopToken string `json:"stopToken,omitempty"`
+			StopUntil int64  `json:"stopTokenUntil,omitempty"`
+		}{rec.Status, token, stopToken, rec.StopUntil}, nil
 	})
 }
 
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	var e Event
-	s.job(w, r, &e, func(_ *bolt.Bucket, _ device, now int64, rec *record) (any, error) {
-		if !validID(e.Attempt) || e.Seq < 1 || e.Saved == nil || *e.Saved < 0 || *e.Saved > rec.Input.Target {
+	s.job(w, r, &e, func(_ *bolt.Bucket, d device, now int64, rec *record) (any, error) {
+		if (d.auth == nil && e.Verified) || !validID(e.Attempt) || e.Seq < 1 || e.Saved == nil || *e.Saved < 0 || *e.Saved > rec.Input.Target {
 			return nil, bad
+		}
+		if d.auth != nil && (rec.Binding == nil || *rec.Binding != d.auth.Binding || e.Type == "stopped") {
+			return nil, conflict
 		}
 		if e.Attempt != rec.Attempt {
 			return nil, conflict
 		}
-		if e.Seq == rec.Seq && rec.Last.Type == e.Type && *e.Saved == rec.Saved {
+		if e.Seq == rec.Seq && rec.Last.Type == e.Type && rec.Last.Verified == e.Verified && *e.Saved == rec.Saved {
 			return nil, nil
 		}
 		if e.Seq != rec.Seq+1 || *e.Saved < rec.Saved {
@@ -342,6 +447,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		switch e.Type {
 		case "progress":
 			rec.Until = now + leaseSeconds
+			if d.auth != nil {
+				rec.Until = min(rec.Until, d.auth.GrantUntil)
+			}
 		case "completed":
 			if *e.Saved != rec.Input.Target {
 				return nil, conflict
@@ -355,6 +463,62 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			return nil, bad
 		}
 		rec.Last, rec.Seq, rec.Saved = e, e.Seq, *e.Saved
+		rec.LastEvent = now
 		return nil, nil
+	})
+}
+
+// A receipt can only confirm a pending stop. It never returns job data.
+func (s *Server) stopAck(w http.ResponseWriter, r *http.Request) {
+	var in struct{ AttemptID, Type, StopToken string }
+	s.withDevice(w, r, &in, func(b *bolt.Bucket, d device, now int64) (any, error) {
+		id := r.PathValue("id")
+		if !validID(id) || !validID(in.AttemptID) || in.Type != "stopped" {
+			return nil, bad
+		}
+		var rec record
+		if err := load(b, "job/"+id, &rec); err != nil {
+			return nil, err
+		}
+		if rec.Owner != d.id || in.AttemptID != rec.Attempt {
+			return nil, denied
+		}
+		if in.StopToken != "" {
+			if now >= rec.StopUntil || !same(rec.StopHash, digest([]byte(in.StopToken))) {
+				return nil, denied
+			}
+		} else {
+			if _, err := authorize(b, r, &d, now, true); err != nil {
+				return nil, err
+			}
+			if rec.User != d.userID() {
+				return nil, denied
+			}
+		}
+		ok := map[string]bool{"acknowledged": true}
+		if rec.State == "running" && now >= rec.Until {
+			rec.pending()
+		}
+		if rec.State == "running" {
+			if p, err := policy(s.dir); err == nil && slices.Contains(p.Revoked, rec.Version) {
+				rec.cancel()
+			}
+		}
+		if rec.State == "cancelled" || rec.State == "interrupted" {
+			return ok, nil
+		}
+		if rec.State != "stopping" {
+			return nil, conflict
+		}
+		rec.State = "cancelled"
+		if rec.Interrupted {
+			rec.State = "interrupted"
+			if p, err := policy(s.dir); err == nil && slices.Contains(p.Revoked, rec.Version) {
+				rec.cancel()
+			}
+		}
+		rec.Interrupted = false
+		rec.LastEvent = now
+		return ok, put(b, rec)
 	})
 }

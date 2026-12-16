@@ -24,8 +24,9 @@ type registration struct {
 	Key       string `json:"publicKeySpki"`
 }
 type device struct {
-	id  string
-	key *ecdsa.PublicKey
+	auth *session
+	id   string
+	key  *ecdsa.PublicKey
 }
 type credentials struct {
 	signer  jose.Signer
@@ -88,7 +89,7 @@ func loadCredentials(signerPath, registryPath string) (credentials, error) {
 			return c, errors.New("invalid or duplicate device identity")
 		}
 		ids[r.DeviceID], keys[keyID] = true, true
-		c.devices[r.TokenHash] = device{r.DeviceID, pub}
+		c.devices[r.TokenHash] = device{id: r.DeviceID, key: pub}
 	}
 	return c, nil
 }
@@ -107,34 +108,40 @@ func (c credentials) authenticate(r *http.Request) (device, bool) {
 }
 
 type Manifest struct {
-	Saved   int     `json:"saved"`
-	Schema  int     `json:"schema"`
-	ID      string  `json:"acquisitionId"`
-	Attempt string  `json:"attemptId"`
-	Device  string  `json:"deviceId"`
-	Nonce   string  `json:"nonce"`
-	Issued  int64   `json:"issuedAt"`
-	Expires int64   `json:"expiresAt"`
-	Version int     `json:"version"`
-	Input   Input   `json:"input"`
-	Scripts Scripts `json:"scripts"`
+	*Binding
+	GrantUntil int64   `json:"grantUntil,omitempty"`
+	Saved      int     `json:"saved"`
+	Schema     int     `json:"schema"`
+	ID         string  `json:"acquisitionId"`
+	Attempt    string  `json:"attemptId"`
+	Device     string  `json:"deviceId"`
+	Nonce      string  `json:"nonce"`
+	Issued     int64   `json:"issuedAt"`
+	Expires    int64   `json:"expiresAt"`
+	Version    int     `json:"version"`
+	Input      Input   `json:"input"`
+	Scripts    Scripts `json:"scripts"`
 }
 
-func (c credentials) seal(d device, m Manifest) (string, error) {
-	enc, err := jose.NewEncrypter(jose.A256GCM, jose.Recipient{Algorithm: jose.ECDH_ES, Key: d.key}, nil)
+func encryptFor(pub *ecdsa.PublicKey, data []byte) (string, error) {
+	enc, err := jose.NewEncrypter(jose.A256GCM, jose.Recipient{Algorithm: jose.ECDH_ES, Key: pub}, nil)
 	if err != nil {
 		return "", err
 	}
+	obj, err := enc.Encrypt(data)
+	if err != nil {
+		return "", err
+	}
+	return obj.CompactSerialize()
+}
+
+func (c credentials) seal(d device, m Manifest) (string, error) {
 	data, err := json.Marshal(m)
 	if err != nil {
 		return "", err
 	}
 	defer clear(data)
-	cipher, err := enc.Encrypt(data)
-	if err != nil {
-		return "", err
-	}
-	compact, err := cipher.CompactSerialize()
+	compact, err := encryptFor(d.key, data)
 	if err != nil {
 		return "", err
 	}

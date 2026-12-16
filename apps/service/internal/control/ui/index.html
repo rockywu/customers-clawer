@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Clawer · 获客管理后台</title>
+		<link rel="stylesheet" href="/admin/admin.css" />
+		<script defer src="/admin/admin.js"></script>
+	</head>
+	<body>
+		<svg width="0" height="0" class="defs" aria-hidden="true">
+			<symbol id="logo" viewBox="0 0 40 40">
+				<rect width="40" height="40" rx="12" fill="currentColor" />
+				<path
+					d="M28 13a10.5 10.5 0 1 0 0 14"
+					stroke="white"
+					fill="none"
+					stroke-width="4.4"
+					stroke-linecap="round"
+				/>
+				<circle cx="21" cy="20" r="3.7" fill="white" />
+			</symbol>
+			<symbol id="users" viewBox="0 0 24 24">
+				<circle cx="9" cy="8" r="4" />
+				<path d="M2 21v-2a6 6 0 0 1 6-5h2a6 6 0 0 1 6 5v2M16 4a4 4 0 0 1 0 8m2 3q4 1 4 6" />
+			</symbol>
+			<symbol id="sessions" viewBox="0 0 24 24">
+				<rect x="2" y="3" width="20" height="14" rx="2" />
+				<path d="M12 17v4M7 21h10" />
+			</symbol>
+			<symbol id="tasks" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5" /></symbol>
+			<symbol id="audit" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2" /></symbol>
+			<symbol id="stop" viewBox="0 0 24 24">
+				<circle cx="12" cy="12" r="10" />
+				<path d="M10 9v6m4-6v6" />
+			</symbol>
+			<symbol id="exit" viewBox="0 0 24 24">
+				<path d="M10 3H5a2 2 0 0 0-2 2v14q0 2 2 2h5M9 12h12m-4-5 5 5-5 5" />
+			</symbol>
+			<symbol id="refresh" viewBox="0 0 24 24">
+				<path d="M3 11a9 9 0 0 1 16-5l2 3m-6 0h6V3M21 13a9 9 0 0 1-16 5l-2-3m6 0H3v6" />
+			</symbol>
+			<symbol id="search" viewBox="0 0 24 24">
+				<circle cx="10" cy="10" r="7" />
+				<path d="m15 15 6 6" />
+			</symbol>
+			<symbol id="key" viewBox="0 0 24 24">
+				<circle cx="16" cy="8" r="6" />
+				<path d="M11 11 2 20v2h5v-3h3v-3l3-3" />
+			</symbol>
+		</svg>
+		<main id="entry">
+			<section class="intro">
+				<div class="brand">
+					<svg aria-hidden="true"><use href="#logo" /></svg>Clawer
+				</div>
+				<div>
+					<p class="eyebrow">CUSTOMERS CLAWER</p>
+					<h1>获客管理后台</h1>
+					<p>管理软件账号，查看设备授权与任务进度。</p>
+				</div>
+				<svg viewBox="0 0 500 280" class="art" aria-hidden="true">
+					<g fill="none" stroke="currentColor" transform="rotate(-24 250 140)">
+						<ellipse cx="250" cy="140" rx="265" ry="94" />
+						<ellipse cx="250" cy="140" rx="210" ry="74" />
+						<ellipse cx="250" cy="140" rx="155" ry="54" />
+						<path d="M30 87 151 183 250 140 391 117 486 182M151 183 223 67 391 117" />
+						<g fill="white">
+							<circle cx="30" cy="87" r="5" />
+							<circle cx="151" cy="183" r="7" />
+							<circle cx="223" cy="67" r="5" />
+							<circle cx="391" cy="117" r="7" />
+							<circle cx="486" cy="182" r="5" />
+						</g>
+					</g>
+					<circle cx="250" cy="140" r="36" fill="#ffffff22" />
+					<circle cx="250" cy="140" r="22" fill="#ffffff44" />
+					<circle cx="250" cy="140" r="10" fill="white" />
+				</svg>
+			</section>
+			<form id="signin">
+				<h2>管理员登录</h2>
+				<p>使用控制服务配置的管理员令牌登录。</p>
+				<label for="token">管理员令牌</label>
+				<div class="field">
+					<svg class="icon" aria-hidden="true"><use href="#key" /></svg
+					><input
+						id="token"
+						type="password"
+						required
+						maxlength="256"
+						autocomplete="off"
+						placeholder="请输入管理员令牌"
+					/>
+				</div>
+				<p id="error" role="alert"></p>
+				<button class="primary">进入后台</button>
+			</form>
+		</main>
+		<div id="console" hidden>
+			<header>
+				<div class="bar">
+					<div class="brand">
+						<svg aria-hidden="true"><use href="#logo" /></svg>Clawer
+					</div>
+					<nav aria-label="管理功能"></nav>
+					<button id="logout">
+						<svg class="icon" aria-hidden="true"><use href="#exit" /></svg>退出
+					</button>
+				</div>
+			</header>
+			<main class="content">
+				<div class="row">
+					<h1>获客管理</h1>
+					<button id="refresh">
+						<svg class="icon" aria-hidden="true"><use href="#refresh" /></svg><span></span>
+					</button>
+				</div>
+				<div id="stats"></div>
+				<p id="notice" role="status"></p>
+				<section class="panel">
+					<div class="tools">
+						<h2 id="title"></h2>
+						<div class="field">
+							<svg class="icon" aria-hidden="true"><use href="#search" /></svg
+							><input type="search" id="query" aria-label="搜索" placeholder="搜索账号" />
+						</div>
+						<button id="create" class="primary">＋ 新建账号</button>
+					</div>
+					<div class="scroll">
+						<table aria-labelledby="title">
+							<thead></thead>
+							<tbody></tbody>
+						</table>
+					</div>
+					<p id="empty"></p>
+					<footer>
+						<span id="count"></span><button id="prev">上一页</button><span id="page"></span
+						><button id="next">下一页</button>
+					</footer>
+				</section>
+			</main>
+		</div>
+		<dialog aria-labelledby="dialogTitle">
+			<form id="edit">
+				<h2 id="dialogTitle"></h2>
+				<p id="summary"></p>
+				<label>软件账号<input id="username" maxlength="80" autocomplete="off" required /></label>
+				<label
+					>初始密码<input
+						id="password"
+						type="password"
+						required
+						autocomplete="new-password"
+						minlength="12"
+						maxlength="256"
+						placeholder="至少 12 个字符"
+				/></label>
+				<label
+					>操作原因<input id="reason" maxlength="160" required placeholder="将写入操作审计"
+				/></label>
+				<p id="problem" role="alert"></p>
+				<div class="buttons">
+					<button type="button" id="dismiss">取消</button
+					><button id="confirm" class="primary">确认</button>
+				</div>
+			</form>
+		</dialog>
+	</body>
+</html>

@@ -45,7 +45,7 @@ cargo check --locked --manifest-path src-tauri/Cargo.toml
 
 ## 接入边界
 
-Go 控制接口已经实现任务创建、领取、续期、停止和脚本版本管理。服务端配置位于 [apps/service/scripts](apps/service/scripts)，[启动与发布](apps/service/README.md)可独立验证。当前桌面端尚未接入控制接口，继续使用本地采集插件。
+Go 控制服务已实现[软件账号、设备会话、获客授权和管理后台](apps/service/README.md)，支持任务创建、领取、续期、停止和脚本版本管理。服务端配置位于 [apps/service/scripts](apps/service/scripts)，[启动与发布](apps/service/README.md)可独立验证。当前桌面端尚未接入控制接口，继续使用本地采集插件。
 
 登录使用平台官方网页和独立浏览器资料目录，不是开放平台 OAuth。软件不会导入日常浏览器或其他应用的登录资料。运行数据位于 Tauri 的本地应用目录 `com.customers-clawer.desktop` 中，`profiles` 保存平台浏览器资料，`collection.sqlite` 保存本地账号标识、任务和线索，`drafts.sqlite` 保存草稿。SQLite 文件未加密，请保护系统账号，不要共享该目录。
 

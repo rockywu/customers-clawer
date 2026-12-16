@@ -1,6 +1,6 @@
 # 智能获客 Go 服务
 
-[软件登录、密钥有效期和后台停用规划](auth-plan.md) 处于讨论阶段。当前控制接口仍使用预登记的设备凭据。
+[软件登录与获客授权](auth-plan.md) 已接入 Go 控制服务和管理后台。受控入口使用 HTTPS 和协议 2。桌面端仍独立运行，尚未接入。
 
 两个命令都在 `apps/service` 下运行，互不依赖。Go 最低版本为 1.24，来自 JWE/JWS 库 `go-jose/v4` 的要求。单机任务状态使用 bbolt，部署一个进程独占一个数据库文件。
 
@@ -17,11 +17,14 @@
 go build -o target/customers-clawer-control ./cmd/control
 ```
 
-首次使用前，在受保护的目录 `~/.config/codex/secrets/` 准备以下两个文件。开发环境目录权限 `0700`，文件 `0600`。不要将文件放入 Git。接入方在自己的设备上生成 P-256 密钥对，仅向服务端登记公钥。
+首次使用前，在受保护的目录 `~/.config/codex/secrets/` 准备以下文件。开发环境目录权限 `0700`，文件 `0600`。不要将文件放入 Git。接入方在自己的设备上生成 P-256 密钥对，仅向服务端登记公钥。
 
 | 默认文件 | 参数 | 格式 |
 | --- | --- | --- |
 | `customers-clawer-signing.pem` | `-signing-key` | Ed25519 私钥，PKCS#8 PEM，块名 `PRIVATE KEY`。公钥通过独立可信渠道随应用发布 |
+| `customers-clawer-admin.json` | `-admin` | `{"name":"管理员代号","tokenSha256":"独立令牌的 SHA-256 小写十六进制摘要"}`，仅此身份拥有全局管理权限 |
+| `customers-clawer-tls.crt` | `-tls-cert` | 客户端信任的 PEM 证书链，证书需覆盖 127.0.0.1 |
+| `customers-clawer-tls.key` | `-tls-key` | 对应的 TLS 私钥，独立于脚本签名私钥 |
 | `customers-clawer-devices.json` | `-devices` | JSON 数组，每台设备一行记录。格式如下 |
 
 ```json
@@ -40,13 +43,42 @@ go build -o target/customers-clawer-control ./cmd/control
 ./target/customers-clawer-control -scripts ./scripts
 ```
 
+管理页面在 [https://127.0.0.1:17837/admin/](https://127.0.0.1:17837/admin/)。管理员令牌和每台设备令牌分别生成，均建议使用 32 字节随机值编码成 64 个小写十六进制字符。对实际输入的令牌字符串求摘要，不含换行。管理员令牌仅由管理员持有，浏览器仅在当前页面内存中使用，退出或重新加载后需要重新输入。开户或重置时通过安全渠道交付初始密码，勿写入操作原因。审计记录最近 100 条可在界面查询，完整记录保存在数据库。
+
 默认状态文件 `~/.customers-clawer/control.db`，可通过 `-db` 设置。备份时保护任务和脚本快照。当前不提供自动清理，运行规模扩大前需要制定保留期限。控制接口仅绑定本机回环地址，不能直接用于跨机器生产分发。
+
+协议 1 仅限开发，须显式指定 `-dev-v1` 及独立的 `-signing-key` 和 `-devices`。此时只在 `127.0.0.1:17838` 监听旧接口，并向数据库文件名追加 `.dev-v1`。协议 2 使用单独的 bbolt 桶，旧任务不会自动归属软件用户。
+
+## 软件账号和获客接口
+
+所有路径以 `/api/v2` 开头。不接受查询参数。写请求使用 JSON 对象，上限 4096 字节。时间为服务端 Unix 秒，等于截止时间即失效。管理接口只接受 `Authorization: Bearer <管理员令牌>`，设备端请求均须携带 `X-Device-Token`。登录后的请求另带 `Authorization: Bearer <sessionToken>`，任务接口和换钥还须提供 `X-Grant-Id`。
+
+| 请求 | 输入与结果 |
+| --- | --- |
+| GET `/admin/users` | 返回账号、会话与授权、运行中与待停任务、审计、服务端时间。在线数按 60 秒内联系过的有效设备去重 |
+| POST `/admin/users` | `username, password`。账号大小写敏感，初始密码和新密码去除首尾空白后至少 12 字符，原文至多 256 字节 |
+| POST `/admin/users/{id}/reset-password` | `password, reason`。强退全部设备，要求下次改密 |
+| PUT `/admin/users/{id}/acquisition-access` | `enabled, reason`。重复设置同一值不递增版本。重新启用后需重新登录 |
+| POST `/admin/sessions/{id}/revoke` | `reason`。只撤销目标会话。所有操作原因最多 160 字符 |
+| POST `/auth/challenge` | `publicKeySpki` 为临时 P-256 公钥 DER 的标准 Base64。返回双层紧凑 JWE `challenge`，两层均使用 ECDH-ES、A256GCM。外层由已登记设备私钥解开，内层由临时私钥解开，明文为 `proof`。每设备只保留最新挑战，120 秒有效 |
+| POST `/auth/login` | `username, password, proof`。首次登录或重置后另传不同的 `newPassword`，缺少时返回 403 `password_change_required`。成功返回 `sessionToken, refreshToken, sessionId, grantId, userId, deviceId, accessVersion, keyThumbprint, sessionUntil, grantUntil, serverTime` 等。单设备和单账号分别限 60 秒内 5 次失败或在途尝试 |
+| GET `/me` | 返回当前会话、授权和时间，不延长有效期，不回传令牌 |
+| POST `/auth/refresh` | `requestId, refreshToken`。每次使用新随机 16 字节小写十六进制请求号。成功后替换刷新令牌。响应丢失只可重试最近一次完全相同的请求，截止时间不再延长。建议每 10 分钟续期，最长 7 天 |
+| POST `/acquisition-grants` | 用新密钥重新完成挑战，提交 `proof`。原授权失效，关联轮次待停，不延长会话 |
+| POST `/auth/logout` | `{}`。撤销本会话，请求停止关联轮次 |
+
+创建、查询、领取、事件和取消沿用[任务字段说明](scripts/README.md)，路径改为 `/api/v2/acquisitions`，并遵守下列变更。
+
+1. 领取传 `schema: 2`、新 `nonce` 与本机累计 `saved`，首次为 0。仅在未上报事件时可用原 nonce 重试同一轮领取。签名加密包内新增 `userId, sessionId, grantId, accessVersion, keyThumbprint, grantUntil`，客户端须核对全部绑定。领取和心跳的租约最多 90 秒，不超过授权截止时间。
+2. 进度可另报布尔值 `platformVerified`，仅代表客户端报告。不要上传平台身份、关键词、链接、评论等内容。服务端仅核对软件账号、设备、轮次与已保存数，平台身份和本地去重由桌面端核验。
+3. 授权中断、租约到期或取消后，轮次处于 `stopping`。退出进程后改用 POST `/acquisitions/{id}/stop-ack` 提交 `attemptId, type: "stopped", stopToken`。使用领取响应中的停止凭据和原设备令牌即可，7 天内有效，仅返回确认结果。凭据遗失或过期须由原用户在原设备重新登录，核实停止后使用会话和授权头，省略停止凭据。权限中断确认后为 `interrupted`，手动继续需新 nonce；取消或发布版撤销为 `cancelled`。
+4. 401 表示凭据失效，403 表示权限、授权或首次改密限制，409 表示状态冲突，429 表示限速。停止本轮执行后先核对服务端和本地状态，不能自动重发外部操作。
 
 ## 修改和发布脚本
 
 1. 从 `scripts/releases/1` 复制一份完整目录到新版本，例如 `scripts/releases/2`。只修改新目录中的流程或平台规则，保留已经发布的文件。目录和文件只能由可信发布者写入。
 2. 检查两平台三种模式的文件、定位和超时。以匹配的桌面端版本验证页面效果。服务仅校验结构与允许的操作，不会自动访问抖音或快手。
-3. 在同一目录生成新版 `current.json`，再原子替换原文件，内容例如 `{"version":2,"revoked":[]}`。保留先前需要撤销的版本号。通过带设备身份的 `GET /api/v1/acquisitions/release` 读回版本号。第一次成功读取或创建任务会固定这版的完整配置快照。同一版本内容变化将返回 `409 version_modified`，配置损坏返回 503。
+3. 在同一目录生成新版 `current.json`，再原子替换原文件，内容例如 `{"version":2,"revoked":[]}`。保留先前需要撤销的版本号。通过带设备、会话和授权的 `GET /api/v2/acquisitions/release` 读回版本号。第一次成功读取或创建任务会固定这版的完整配置快照。同一版本内容变化将返回 `409 version_modified`，配置损坏返回 503。
 4. 需要回滚时把 `version` 切回已验证且未撤销的版本。紧急停用旧版可以设置 `{"version":2,"revoked":[1]}`。接入后的客户端通过下一次心跳或查询收到停止要求，离线客户端最迟在本轮租约失效时停止。普通切版不会自动中断正在执行的任务。
 
 ## 控制接口验证
@@ -59,7 +91,13 @@ CI=true go test -c -o target/control.test ./internal/control
 macOS 签名完成后执行下列测试，工作目录用于读取真实发布样例。测试仅使用一次性设备和临时数据库，不访问社交平台和模型。
 
 ```sh
-(cd internal/control && CI=true ../../target/control.test -test.timeout=60s -test.run '^Test(RoutesAndEnvelope|IsolationAndLifecycle|CurrentRelease|AllowedWait|ReleaseRestartAndStop|CancelDuringBadRelease)$')
+(cd internal/control && CI=true ../../target/control.test -test.timeout=60s -test.run '^Test(V2.*|RoutesAndEnvelope|IsolationAndLifecycle|CurrentRelease|AllowedWait|ReleaseRestartAndStop|CancelDuringBadRelease)$')
+```
+
+可选的管理后台浏览器回归复用 `apps/app` 已安装的 Playwright 和系统 Chrome。只在临时 HTTPS 测试服务中接受测试证书，测试完成后关闭浏览器。
+
+```sh
+(cd internal/control && CI=true CONTROL_BROWSER_TEST=1 ../../target/control.test -test.timeout=80s -test.run '^TestAdminBrowser$')
 ```
 
 ## MiniMax 分析与回复

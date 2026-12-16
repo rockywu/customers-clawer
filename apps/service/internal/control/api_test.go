@@ -24,6 +24,7 @@ import (
 
 type client struct {
 	*testing.T
+	admin                            string
 	path, dir, token, otherToken, id string
 	key, other                       *ecdsa.PrivateKey
 	public                           ed25519.PublicKey
@@ -38,7 +39,8 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
-func setup(t *testing.T) *client {
+func setup(t *testing.T) *client { return fixture(t, false) }
+func fixture(t *testing.T, controlled bool) *client {
 	c := &client{T: t, path: t.TempDir(), token: newID() + newID(), otherToken: newID() + newID(), id: newID(), clock: time.Now()}
 	c.dir = filepath.Join(c.path, "scripts")
 	must(t, os.CopyFS(c.dir+"/releases/1", os.DirFS("../../scripts/releases/1")))
@@ -61,16 +63,30 @@ func setup(t *testing.T) *client {
 	reg, err := json.Marshal([]registration{entry(c.id, c.token, c.key), entry(newID(), c.otherToken, c.other)})
 	must(t, err)
 	must(t, os.WriteFile(c.path+"/devices", reg, 0600))
+	if controlled {
+		c.admin = secret()
+		data, err := json.Marshal(administrator{"operator", digest([]byte(c.admin))})
+		must(t, err)
+		must(t, os.WriteFile(c.path+"/admin", data, 0600))
+	}
 	c.start()
 	t.Cleanup(c.close)
 	return c
 }
 func (c *client) start() {
 	var err error
-	c.api, err = Open(c.dir, c.path+"/db", c.path+"/key", c.path+"/devices")
+	if c.admin == "" {
+		c.api, err = OpenLegacy(c.dir, c.path+"/db", c.path+"/key", c.path+"/devices")
+	} else {
+		c.api, err = Open(c.dir, c.path+"/db", c.path+"/key", c.path+"/devices", c.path+"/admin")
+	}
 	must(c.T, err)
 	c.api.now = func() time.Time { return c.clock }
-	c.http = httptest.NewServer(c.api)
+	if c.admin == "" {
+		c.http = httptest.NewServer(c.api)
+	} else {
+		c.http = httptest.NewTLSServer(c.api)
+	}
 }
 func (c *client) close() {
 	c.http.Close()
@@ -120,7 +136,7 @@ func (c *client) claim(path, nonce string, want int) result {
 }
 func (c *client) event(path, attempt string, seq, saved int, kind string, want int) result {
 	c.Helper()
-	return c.call(path+"/events", Event{attempt, seq, kind, &saved}, want)
+	return c.call(path+"/events", Event{Attempt: attempt, Seq: seq, Type: kind, Saved: &saved}, want)
 }
 func (c *client) unseal(out result) Manifest {
 	c.Helper()
