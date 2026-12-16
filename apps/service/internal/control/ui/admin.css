@@ -575,6 +575,7 @@ dialog::backdrop {
 	}
 }
 
+#interruption-detail,
 #request-detail {
 	width: min(820px, 94vw);
 	max-height: 88vh;
@@ -659,3 +660,13 @@ dialog::backdrop {
 }
 nav { gap: 4px; }
 .bar { gap: 28px; }
+
+#interruption-steps > div {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 0;
+}
+#interruption-steps code { min-width: 86px; color: var(--muted); }
+#interruption-request { color: var(--blue); }

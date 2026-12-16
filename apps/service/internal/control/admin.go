@@ -328,9 +328,13 @@ func (s *Server) dashboard(b *bolt.Bucket, now int64) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	interruptions, err := recentInterruptions(b)
+	if err != nil {
+		return nil, err
+	}
 	var programs []ProgramInfo
 	if policyErr == nil && !slices.Contains(p.Revoked, p.Version) {
 		programs, _ = s.programIndex(b, p.Version)
 	}
-	return map[string]any{"programs": programs, "users": users, "sessions": sessions, "tasks": tasks, "audit": history, "requests": requests, "serverTime": now}, nil
+	return map[string]any{"interruptions": interruptions, "programs": programs, "users": users, "sessions": sessions, "tasks": tasks, "audit": history, "requests": requests, "serverTime": now}, nil
 }

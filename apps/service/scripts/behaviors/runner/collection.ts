@@ -10,7 +10,11 @@ export async function collect(host: Host, chain: ChainDefinition, frame: Release
   const release = applyRelease(chain, frame);
   const read = () => account(host, release.timeout('account.verify'), 30_000);
   const {identity, webUserId} = await read();
-  if (platform === 'douyin' && task.mode === 'keyword' && host.previousVerification()) {
+  // A manual search can be challenged on its first submission. Keep the
+  // preflight separate from collection and re-read the authenticated owner.
+  // Older desktop releases do not expose the trigger type.
+  if (platform === 'douyin' && task.mode === 'keyword' &&
+      (host.manualStart ?? host.previousVerification())) {
     await recheckSearch(page, task.source, signal, report, release.chain.search, host.observer());
     const fresh = await read();
     if (fresh.identity.web_id !== identity.web_id) throw Error('CHANGED');

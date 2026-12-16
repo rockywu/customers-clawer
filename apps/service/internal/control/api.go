@@ -110,6 +110,7 @@ func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server,
 			s.mux.HandleFunc(p, s.adminRoute)
 		}
 		s.mux.HandleFunc("POST "+routes+"/{id}/stop-ack", s.stopAck)
+		s.mux.HandleFunc("POST "+routes+"/{id}/interruptions", s.reportInterruption)
 		s.mux.HandleFunc("POST "+platformLoginPath, s.platformLogin)
 		s.mux.HandleFunc("POST "+v2+"/platform-accounts/renew", s.renewLogin)
 		s.mountUI()

@@ -45,6 +45,7 @@ type RiskEvidence = {
 type RiskOptions = {
   mode?: 'manual-recheck' | 'task-pause';
   stopOnKuaishouLogin?: boolean;
+  onEvidence?: (source: string, rule: string, inspection?: string) => void;
   onChange?: (value: {
     present: boolean;
     source: 'document' | 'frame' | 'dialog' | 'element' | 'text' | 'clear';
@@ -212,22 +213,19 @@ export class PlatformRiskGuard {
       }
       return;
     }
-    this.risk = new Error('PLATFORM_VERIFICATION_REQUIRED');
+    const source = kind === 'verification-document' ? 'document'
+      : kind === 'visible-verification-frame' ? 'frame'
+      : kind === 'dialog' ? 'dialog'
+      : kind === 'visible-verification-text' ? 'text' : 'element';
+    const inspection = evidence.inspection_error ??
+      (evidence.visibility === 'detached-or-unavailable' ? 'detached' : evidence.shadow_check);
+    this.options.onEvidence?.(source, evidence.rule, inspection);
+    // Inconclusive observations still stop collection, but aren't confirmed challenges.
+    const uncertain = inspection && !['clear', 'present'].includes(inspection);
+    this.risk = new Error(uncertain ? 'RISK_UNCONFIRMED' : 'PLATFORM_VERIFICATION_REQUIRED');
     this.revision++;
     for (const wake of this.riskWaiters) wake();
-    this.options.onChange?.({
-      present: true,
-      source:
-        kind === 'verification-document'
-          ? 'document'
-          : kind === 'visible-verification-frame'
-            ? 'frame'
-            : kind === 'dialog'
-              ? 'dialog'
-              : kind === 'visible-verification-text'
-                ? 'text'
-                : 'element',
-    });
+    this.options.onChange?.({present: true, source});
     // Keep the detection source without account data, page text or URL tokens.
     console.warn(
       'PLATFORM_RISK_DETECTED',
@@ -1051,24 +1049,8 @@ export class PlatformRiskGuard {
         );
         return;
       }
-      const text = page
-        .getByText(
-          /^(请完成安全验证|安全验证|请拖动滑块|拖动滑块完成拼图|操作过于频繁|访问异常|请完成下方验证)/,
-        )
-        .filter({ visible: true });
-      if ((await text.count()) > 0) {
-        detect(
-          'visible-verification-text',
-          {
-            rule: 'verification-text-prefix',
-            element: 'text-match',
-            visibility: 'playwright-visible',
-          },
-          false,
-          page,
-        );
-        return;
-      }
+      // inspectDocumentText already scanned the main frame. A second bare
+      // getByText here incorrectly treats comments and transparent text as challenges.
     }
     // A challenge can be replaced while a hidden frame or DOM read is pending,
     // even when that read succeeds. Do not clear from a stale frame snapshot.

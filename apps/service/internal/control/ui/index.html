@@ -30,7 +30,8 @@
 			</symbol>
 			<symbol id="tasks" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5" /></symbol>
 			<symbol id="programs" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 3l-4 18" /></symbol>
-			<symbol id="requests" viewBox="0 0 24 24"><path d="M7 4h10v16H7zM10 8h4m-4 4h4m-4 4h4" /></symbol>
+			<symbol id="interruptions" viewBox="0 0 24 24"><path d="M12 3 2 21h20L12 3ZM12 9v5m0 2v2" /></symbol>
+            <symbol id="requests" viewBox="0 0 24 24"><path d="M7 4h10v16H7zM10 8h4m-4 4h4m-4 4h4" /></symbol>
 			<symbol id="audit" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2" /></symbol>
 			<symbol id="stop" viewBox="0 0 24 24">
 				<circle cx="12" cy="12" r="10" />
@@ -183,7 +184,19 @@
 				</div>
 			</form>
 		</dialog>
-		<dialog id="request-detail" aria-labelledby="request-title">
+		<dialog id="interruption-detail" aria-labelledby="interruption-title">
+            <div class="request-heading">
+                <div><h2 id="interruption-title">中断详情</h2><p id="interruption-meta"></p></div>
+                <button id="interruption-close" type="button">关闭</button>
+            </div>
+            <div class="request-body">
+                <section><h3>中断原因</h3><p id="interruption-reason"></p><pre id="interruption-evidence"></pre></section>
+                <section><h3>执行过程</h3><div id="interruption-steps"></div></section>
+                <section><h3>关联任务</h3><pre id="interruption-ids"></pre></section>
+                <div><button id="interruption-request" type="button">查看本次脚本领取请求</button></div>
+            </div>
+        </dialog>
+        <dialog id="request-detail" aria-labelledby="request-title">
 			<div class="request-heading">
 				<div>
 					<h2 id="request-title">客户端请求</h2>

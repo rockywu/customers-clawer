@@ -1,3 +1,4 @@
+import { JobTrace } from './diagnostics.js';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -16,11 +17,12 @@ const [directory, job] = process.argv.slice(2);
 const db = new DatabaseSync(join(directory, 'collection.sqlite'));
 db.exec('PRAGMA busy_timeout = 3000');
 const row = db
-  .prepare("SELECT platform, config, owner, account_id FROM jobs WHERE id=? AND state='running'")
+  .prepare("SELECT platform, config, owner, account_id, schedule_id FROM jobs WHERE id=? AND state='running'")
   .get(job);
 if (!row || !(row.platform === 'douyin' || row.platform === 'kuaishou')) throw Error('INVALID_JOB');
 const platform: AcquisitionPlatform = row.platform;
 const expectedOwner = row.owner;
+const manualStart = row.schedule_id === null;
 const account = String(row.account_id);
 const legacy = account === 'legacy-' + platform;
 if (!legacy && !/^[0-9a-f]{32}$/.test(account)) throw Error('INVALID_JOB');
@@ -75,6 +77,7 @@ function setLease(ms: unknown) {
 }
 signal.addEventListener('abort', () => rejectRelease(signal.reason), { once: true });
 messages.on('line', (line) => {
+  if (line === 'lease-lost') return abort(Error('LEASE_LOST'));
   if (line === 'stop') return abort(Error('STOP'));
   try {
     if (line.length > 2 * 1024 * 1024 || signal.aborted) throw Error('SCRIPT_INVALID');
@@ -95,14 +98,18 @@ messages.on('close', () => {
   if (!finishing) abort(Error('STOP'));
 });
 process.on('SIGTERM', () => abort(Error('STOP')));
+const trace = new JobTrace();
+trace.stage('领取脚本');
+const onEvidence = (source: string, rule: string, inspection?: string) => trace.detection(source, rule, inspection);
 const status = db.prepare(
-  "UPDATE jobs SET stage=?, reads=max(reads,?) WHERE id=? AND state='running'",
+  "UPDATE jobs SET stage=?, reads=max(reads,?), diagnostic=? WHERE id=? AND state='running'",
 );
 let lastStage = '领取脚本';
 function report(stage: string, count = 0) {
   lastStage = stage;
   signal.throwIfAborted();
-  if (!status.run(stage, count, job).changes) throw Error('STOP');
+  trace.stage(stage);
+  if (!status.run(stage, count, task ? trace.encode() : null, job).changes) throw Error('STOP');
 }
 async function run() {
   if (task && (task.platform !== platform || task.channel !== 'manual')) throw Error('INVALID_JOB');
@@ -190,7 +197,7 @@ async function run() {
   }
   function startGuard() {
     if (!task || !verified || guard) throw Error('INVALID_JOB');
-    guard = new PlatformRiskGuard(page.context(), async reason => abort(reason), {stopOnKuaishouLogin: platform === 'kuaishou'});
+    guard = new PlatformRiskGuard(page.context(), async reason => abort(reason), {onEvidence, stopOnKuaishouLogin: platform === 'kuaishou'});
   }
   async function check() {
     authorized();
@@ -239,8 +246,8 @@ async function run() {
   }
   await execute(Object.freeze({
     platform, page, signal, report, commitIdentity, task: task && Object.freeze(task),
-    previousVerification, startGuard, check, submit,
-    observer: () => new PlatformRiskGuard(page.context(), async reason => { throw reason; }, {mode:'manual-recheck'}),
+    manualStart, previousVerification, startGuard, check, submit,
+    observer: () => new PlatformRiskGuard(page.context(), async reason => { throw reason; }, {onEvidence, mode:'manual-recheck'}),
     remaining: () => Math.max(0, Math.min(30_000, deadline - Date.now(), leaseWall - Date.now(), leaseMono - performance.now())),
   }));
   authorized();
@@ -256,13 +263,15 @@ const errors: Record<string, string> = {
   LIVE_OWNER: '未能核验快手直播账号归属',
   PLATFORM_VERIFICATION_REQUIRED:
     platform === 'douyin' && task?.mode === 'keyword'
-      ? '平台要求验证，任务已中断。下次开始获客时请在 Chrome 手动验证'
+      ? '平台要求验证，任务已中断。请在下次手动搜索时完成验证'
       : '平台要求验证，任务已中断',
+  RISK_UNCONFIRMED: '页面验证状态未能确认，任务已安全中断',
   RECHECK_TIMEOUT: '平台要求验证，未能确认搜索结果，请重试',
   TIMEOUT: '任务超时',
   INSUFFICIENT: '可用线索不足',
   STOP: '已停止',
   SCRIPT_INVALID: '服务端脚本无效，任务已停止',
+  LEASE_LOST: '任务续期未获确认，已停止',
   SCRIPT_EXPIRED: '服务端脚本授权已到期',
 };
 let state = 'done',
@@ -272,6 +281,7 @@ try {
   signal.throwIfAborted();
 } catch (err) {
   const reason = signal.reason ?? err;
+  trace.failure(reason);
   const code = reason instanceof Error ? reason.message : '';
   const network = code.match(/net::(ERR_[A-Z_]+)/)?.[1];
   const detail = network ? '访问官方页面失败 · ' + network
@@ -280,7 +290,7 @@ try {
     : code.includes('Execution context was destroyed') ? '页面已跳转，请重新核验'
     : code.includes('SQLITE') ? '无法保存本机任务数据'
     : lastStage + '时发生异常，请重试';
-  state = code === 'STOP' || code === 'SCRIPT_EXPIRED' ? 'stopped' : 'failed';
+  state = code === 'STOP' || code === 'LEASE_LOST' || code === 'SCRIPT_EXPIRED' ? 'stopped' : 'failed';
   message =
     errors[code] ??
     (/^PLATFORM_[A-Z_]+$/.test(code)
@@ -290,6 +300,10 @@ try {
         : detail);
 } finally {
   finishing = true;
+  // Persist the actual interruption even if browser cleanup fails afterwards.
+  if (task && state !== 'done') {
+    db.prepare('UPDATE jobs SET diagnostic=? WHERE id=?').run(trace.encode(), job);
+  }
   try {
     await guard?.dispose();
   } finally {

@@ -384,6 +384,8 @@ func (c *client) event(in command, reply fields) error {
 }
 
 type command struct {
+	AcquisitionID                                                      string
+	Diagnostic                                                         fields
 	Ticket, SHA256                                                     string
 	Op, Username, Password, NewPassword, Platform, Mode, Filter, State string
 	Job                                                                string
@@ -414,6 +416,20 @@ func (c *client) handle(in command, reply fields) error {
 			return err
 		}
 		reply["scriptVersion"] = release.Version
+		return nil
+	case "interruption":
+		raw, err := hex.DecodeString(in.AcquisitionID)
+		if err != nil || len(raw) != 16 || in.Diagnostic == nil {
+			return invalid
+		}
+		var ack struct{ AttemptID string }
+		if err = c.request("/acquisitions/"+in.AcquisitionID+"/interruptions", in.Diagnostic, &ack); err != nil {
+			return err
+		}
+		if ack.AttemptID == "" || ack.AttemptID != in.Diagnostic["attemptId"] {
+			return invalid
+		}
+		reply["attemptId"] = ack.AttemptID
 		return nil
 	case "account_lease":
 		var lease struct{ LeaseMs int64 }

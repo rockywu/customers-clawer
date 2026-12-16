@@ -244,6 +244,9 @@ pub fn start(app: AppHandle) {
                 } else {
                     let workers = app.state::<jobs::Workers>();
                     workers.heartbeat(current);
+                    if jobs::upload_interruption(current).is_err() {
+                        eprintln!("中断日志尚未确认，稍后重试。");
+                    }
                     if super::workspace::dispatch(&app, current, &workers).is_err() {
                         eprintln!("本机定时任务检查失败。");
                     }

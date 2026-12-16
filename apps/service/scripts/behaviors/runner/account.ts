@@ -11,6 +11,7 @@ export type Host = {
   report(stage: string, count?: number): void;
   commitIdentity(identity: PlatformIdentity, webUserId?: string): Promise<void>;
   task: {mode: AcquisitionMode; source: string; keywords: string[]; target: number} | null;
+  manualStart?: boolean;
   previousVerification(): boolean;
   check(): Promise<void>;
   startGuard(): void;

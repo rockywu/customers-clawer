@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -12,8 +13,13 @@ import (
 
 func TestCompletePrograms(t *testing.T) {
 	c := fixture(t, true)
-	must(t, os.CopyFS(c.dir+"/releases/2", os.DirFS("../../scripts/releases/2")))
-	must(t, os.WriteFile(c.dir+"/current.json", []byte(`{"version":2,"revoked":[]}`), 0600))
+	current, err := policy("../../scripts")
+	must(t, err)
+	folder := "/releases/" + strconv.Itoa(current.Version)
+	must(t, os.CopyFS(c.dir+folder, os.DirFS("../../scripts"+folder)))
+	rawPolicy, err := json.Marshal(current)
+	must(t, err)
+	must(t, os.WriteFile(c.dir+"/current.json", rawPolicy, 0600))
 	admin, dev, other := c.actors()
 	tmp, pw := secret(), secret()
 	admin.create("program-test", tmp)
@@ -62,7 +68,7 @@ func TestCompletePrograms(t *testing.T) {
 					t.Fatal("wrong acquisition binding")
 				}
 			}
-			if !program.Valid(2, platform+"."+op) || program.Valid(1, program.Entry) {
+			if !program.Valid(current.Version, platform+"."+op) || program.Valid(1, program.Entry) {
 				t.Fatal("bad package", platform, op)
 			}
 			if !bytes.Contains([]byte(program.Code), []byte("async function login(")) {
@@ -94,9 +100,9 @@ func TestCompletePrograms(t *testing.T) {
 		t.Fatal("wrong program catalog or trace")
 	}
 	last.Code += " "
-	if last.Valid(2, last.Entry) {
+	if last.Valid(current.Version, last.Entry) {
 		t.Fatal("tampered package accepted")
 	}
-	must(t, os.WriteFile(c.dir+"/releases/2/programs/douyin.add.js", []byte("invalid"), 0600))
+	must(t, os.WriteFile(c.dir+folder+"/programs/douyin.add.js", []byte("invalid"), 0600))
 	a.post("/platform-accounts/claim", platformLoginRequest{"douyin", "add", newID(), 3}, 503)
 }

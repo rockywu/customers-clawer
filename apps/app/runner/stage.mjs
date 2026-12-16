@@ -8,6 +8,7 @@ const output = fileURLToPath(new URL('./dist/', import.meta.url));
 const resolve = createRequire(import.meta.url).resolve;
 writeFileSync(join(output, 'package.json'), '{"type":"module","private":true}\n');
 copyFileSync(fileURLToPath(new URL('../../service/internal/control/publisher.pub', import.meta.url)), join(output, 'publisher.pub'));
+copyFileSync(fileURLToPath(new URL('../../service/internal/control/diagnostic-codes.json', import.meta.url)), join(output, 'diagnostic-codes.json'));
 const playwright = resolve('playwright/package.json');
 for (const name of [
   'playwright',

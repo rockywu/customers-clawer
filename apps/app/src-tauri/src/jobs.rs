@@ -65,7 +65,7 @@ impl Workers {
                 }
                     .and_then(|reply| write_lease(&mut run.input, &reply, sent));
                 if result.is_err() {
-                    let _ = run.input.write_all(b"stop\n");
+                    let _ = run.input.write_all(b"lease-lost\n");
                 }
             }
         }
@@ -156,6 +156,15 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
         .map_err(|_| STORAGE)?;
     drop(stmt);
     for (name, ddl) in [
+        ("diagnostic", "ALTER TABLE jobs ADD COLUMN diagnostic TEXT"),
+        (
+            "log_uploaded",
+            "ALTER TABLE jobs ADD COLUMN log_uploaded INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "log_retry",
+            "ALTER TABLE jobs ADD COLUMN log_retry INTEGER NOT NULL DEFAULT 0",
+        ),
         ("account_id", "ALTER TABLE jobs ADD COLUMN account_id TEXT"),
         (
             "acquisition_id",
@@ -175,8 +184,13 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
             db.execute_batch(ddl).map_err(|_| STORAGE)?;
         }
     }
-    db.execute_batch("CREATE INDEX IF NOT EXISTS by_account ON jobs(account_id,id);")
-        .map_err(|_| STORAGE)?;
+    db.execute_batch(
+        "CREATE INDEX IF NOT EXISTS by_account ON jobs(account_id,id);
+        CREATE INDEX IF NOT EXISTS pending_interruptions ON jobs(log_retry,id)
+        WHERE log_uploaded=0 AND config IS NOT NULL AND
+         (state IN ('failed','stopped') OR (state='done' AND json_extract(diagnostic,'$.rule') IS NOT NULL));",
+    )
+    .map_err(|_| STORAGE)?;
     for platform in [Platform::Douyin, Platform::Kuaishou] {
         let key = platform.key();
         let legacy = format!("legacy-{key}");
@@ -201,6 +215,84 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
     }
     Ok(db)
 }
+// Only send facts bound to a real server claim. Do not forward task inputs,
+// usernames, local paths, browser output or arbitrary exception messages.
+fn fallback_code(stage: &str) -> &'static str {
+    match stage {
+        s if s.starts_with("平台要求验证") => "PLATFORM_VERIFICATION_REQUIRED",
+        s if s.starts_with("采集组件意外退出") => "WORKER_EXIT",
+        "上次运行中断，已保留本地结果" => "PREVIOUS_EXIT",
+        "采集组件启动失败" => "START_FAILED",
+        "无法传递本次任务脚本" => "PIPE_FAILED",
+        "已停止" => "STOP",
+        "服务端脚本授权已到期" => "SCRIPT_EXPIRED",
+        "任务超时" => "TIMEOUT",
+        "页面响应超时，请重试" => "PAGE_TIMEOUT",
+        "可用线索不足" => "INSUFFICIENT",
+        _ => "HISTORY_UNKNOWN",
+    }
+}
+
+// At most one bounded request per heartbeat. A negative or lost response leaves
+// the row pending and gives later failures a turn. The server deduplicates by attempt.
+pub(super) fn upload_interruption(current: &Connected) -> Result<(), String> {
+    let db = open(&current.store)?;
+    let row = db
+        .query_row(
+            "SELECT id,acquisition_id,attempt_id,reads,stage,diagnostic,state FROM jobs
+         WHERE log_uploaded=0 AND config IS NOT NULL AND
+         (state IN ('failed','stopped') OR (state='done' AND json_extract(diagnostic,'$.rule') IS NOT NULL))
+         AND acquisition_id IS NOT NULL AND attempt_id IS NOT NULL AND log_retry<=unixepoch()
+         ORDER BY log_retry,id LIMIT 1",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, String>(6)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|_| STORAGE)?;
+    let Some((id, acquisition, attempt, reads, stage, raw, state)) = row else {
+        return Ok(());
+    };
+    db.execute("UPDATE jobs SET log_retry=unixepoch()+30 WHERE id=?", [id])
+        .map_err(|_| STORAGE)?;
+    let (saved, verified) = counts(&db, id)?;
+    let mut diagnostic = json!({"attemptId":attempt,"reads":reads,"saved":saved,"verified":verified,
+        "backfill":raw.is_none(),"code":fallback_code(&stage)});
+    if let Some(raw) = raw {
+        let trace: Value = serde_json::from_str(&raw).map_err(|_| STORAGE)?;
+        for key in ["code", "steps", "source", "rule", "inspection", "line"] {
+            if let Some(value) = trace.get(key) {
+                diagnostic[key] = value.clone();
+            }
+        }
+    }
+    if state == "done" {
+        diagnostic["code"] = json!("VERIFICATION_RECOVERED");
+    }
+    let ack = session::send(
+        &current.pipe,
+        json!({"op":"interruption","acquisitionId":acquisition,"diagnostic":diagnostic}),
+    )?;
+    if ack["attemptId"].as_str() != Some(attempt.as_str()) {
+        return Err("中断日志回执不匹配".into());
+    }
+    db.execute(
+        "UPDATE jobs SET log_uploaded=1,log_retry=0 WHERE id=? AND attempt_id=?",
+        params![id, attempt],
+    )
+    .map_err(|_| STORAGE)?;
+    Ok(())
+}
+
 fn exclusive(store: &DraftStore, profile: &str) -> Result<fs::File, String> {
     let file = fs::OpenOptions::new()
         .create(true)
@@ -408,9 +500,11 @@ pub(super) fn launch_authorized(
         return Err("无法启动采集组件，请检查安装包。".into());
     };
     let mut input = child.stdin.take().ok_or(LOCK)?;
-    let account_lease = (!collecting).then(|| json!({
-        "op":"account_lease", "ticket":grant.0["ticket"], "sha256":grant.0["scripts"]["sha256"]
-    }));
+    let account_lease = (!collecting).then(|| {
+        json!({
+            "op":"account_lease", "ticket":grant.0["ticket"], "sha256":grant.0["scripts"]["sha256"]
+        })
+    });
     {
         let (mut grant, deadline) = grant;
         let scripts = grant["scripts"].take();

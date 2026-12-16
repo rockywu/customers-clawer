@@ -11,7 +11,8 @@
 1. 启动[本机授权服务](apps/service/README.md)，登录桌面端。在「平台账号」添加抖音或快手账号，在 Chrome 官方页面完成登录。
 2. 在「获客任务」新建一条手动触达任务，选择已经核验的账号和找客方式，填写来源和目标人数。
 3. 点击「开始获客」后，桌面端领取、验签和解密本轮脚本，通过进程管道传给采集组件。任务详情展示服务端脚本版本和任务编号。
-4. 可在「定时任务」保存规则，手动运行一次，或打开设置中的「自动执行定时任务」。通过「线索」查看累计结果。
+4. 手动执行抖音关键词获客时，先检查搜索页。若抖音要求验证，采集暂停，请本人在 Chrome 官方页面处理。状态解除后再核对账号并开始正式采集。可从[中断日志](http://127.0.0.1:17839/admin/#interruptions)查看中断或验证后恢复的任务，详情关联当次脚本请求。
+5. 可在「定时任务」保存规则，手动运行一次，或打开设置中的「自动执行定时任务」。通过「线索」查看累计结果。
 
 开发时可在 `apps/app` 执行 `pnpm exec vite` 在浏览器查看原稿的示例记录。真实桌面端从本机数据库读取数据。
 
@@ -21,7 +22,7 @@
 | `apps/app/src-tauri` | 本机任务、账号、定时和线索 |
 | `apps/app/runner` | 校验发布签名，管理浏览器、风险停止和本机写库 |
 | [apps/service/scripts/behaviors](apps/service/scripts/behaviors) | 平台登录、身份解析和获客流程的 TypeScript 源码 |
-| [apps/service/scripts/releases/2/programs](apps/service/scripts/releases/2/programs) | 10 份可独立下发的完整 JavaScript 及签名清单 |
+| [apps/service/scripts/releases/3/programs](apps/service/scripts/releases/3/programs) | 10 份可独立下发的完整 JavaScript 及签名清单 |
 | `apps/service` | [授权、脚本签发和网页管理后台](apps/service/README.md) |
 
 ## 启动桌面端
@@ -44,7 +45,7 @@ pnpm dev
 pnpm --dir ../service/scripts/behaviors install --frozen-lockfile
 CI=true pnpm test:plugins
 CI=true pnpm build:web
-CI=true node --test runner/program.test.mjs
+CI=true node --test runner/program.test.mjs runner/diagnostics.test.mjs
 CI=true cargo check --locked --manifest-path src-tauri/Cargo.toml
 ```
 

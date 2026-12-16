@@ -1,0 +1,38 @@
+{
+  "mode": "keyword",
+  "steps": [
+    {
+      "op": "account.verify",
+      "timeoutMs": 300000
+    },
+    {
+      "op": "wait.visible",
+      "selector": "search",
+      "timeoutMs": 6000
+    },
+    {
+      "op": "search.submit",
+      "timeoutMs": 30000
+    },
+    {
+      "op": "works.list",
+      "timeoutMs": 30000
+    },
+    {
+      "op": "work.open",
+      "timeoutMs": 30000
+    },
+    {
+      "op": "comments.read",
+      "timeoutMs": 30000
+    },
+    {
+      "op": "filter.local",
+      "timeoutMs": 30000
+    },
+    {
+      "op": "lead.save",
+      "timeoutMs": 30000
+    }
+  ]
+}

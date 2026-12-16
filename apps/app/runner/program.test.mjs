@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {loadProgram} from './dist/program.js';
 
-const read = name => readFileSync(new URL('../../service/scripts/releases/2/programs/'+name,import.meta.url),'utf8');
+const current = JSON.parse(readFileSync(new URL('../../service/scripts/current.json',import.meta.url),'utf8')).version;
+const read = name => readFileSync(new URL('../../service/scripts/releases/'+current+'/programs/'+name,import.meta.url),'utf8');
 for (const info of JSON.parse(read('index.json'))) {
   test(info.entry + ' loads the approved implementation only', async () => {
     const bundle = {...info,code:read(info.entry+'.js')};

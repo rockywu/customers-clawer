@@ -81,6 +81,19 @@ go build -o target/customers-clawer-control-dev ./cmd/control
 
 [脚本库](http://127.0.0.1:17839/admin/#programs)展示当前版本的 10 个入口。点击「查看代码」可展开依赖、查看函数正文和跳到入口。管理员通过 `GET /api/v2/admin/programs/{sha256}` 查阅代码。对照[客户端请求](http://127.0.0.1:17839/admin/#requests)中的签发摘要可以找回该次下发的代码。已下发只说明服务生成了成功响应，平台登录结果在桌面端查看。
 
+## 获客中断日志
+
+打开[中断日志](http://127.0.0.1:17839/admin/#interruptions)，查看最近接收的 200 条记录。可按任务号、轮次、软件账号、平台或事件代码筛选。详情显示脚本入口和版本、领取时间、接收时间、执行阶段及相对耗时、触发规则、检查结果和读写计数。若对应的脚本领取记录仍在最近 200 条请求内，可直接打开原始请求和代码。旧版只有最终状态的记录标为“旧版补传”。
+
+| 环节 | 实现 |
+| --- | --- |
+| 本地留存 | [任务进程](../app/runner/worker.ts)以白名单记录阶段，SQLite 保留最多 32 个阶段变化。错误堆栈只提取可识别的发布脚本行号。关键词、评论、身份资料、页面文本、URL、Cookie、原始异常与密钥不得写入上报正文 |
+| 上报 | [桌面端](../app/src-tauri/src/jobs.rs)在软件账号在线时每 5 秒最多发送一条待确认记录，涵盖已领取服务端脚本的失败、停止和验证后完成的获客轮次。成功且没有验证信号的任务不上传诊断。账号登录任务和缺少服务端轮次的本地失败不走此接口 |
+| 确认 | `POST /api/v2/acquisitions/{id}/interruptions` 使用原设备、同一软件用户及当前有效获客授权。[服务端](internal/control/interruptions.go)核对任务和轮次，按任务和轮次去重。同一内容重发返回原轮次号，内容冲突返回 409。日志独立于进度、续期和停止确认，不改变任务状态 |
+| 失败恢复 | 收到匹配的轮次回执才标记已上传。未确认至少间隔 30 秒重试，应用重启或同账号重新登录后继续。未获授权时不会尝试用其他账号代传 |
+
+`PLATFORM_VERIFICATION_REQUIRED` 表示检测到平台验证信号，不能仅凭此代码判断具体弹窗。`RISK_UNCONFIRMED` 表示检查时页面结构已经变化或不可读，仍停止采集。`VERIFICATION_RECOVERED` 要求服务端已确认完成、保存数达到目标且存在验证依据。分步记录来自桌面端，不能代替服务端的授权判断。
+
 ## 软件账号和获客接口
 
 所有路径以 `/api/v2` 开头。不接受查询参数。写请求使用 JSON 对象，上限 4096 字节。时间为服务端 Unix 秒，等于截止时间即失效。常规管理接口接受 `Authorization: Bearer <管理员令牌>`，开发网页登录成功后使用独立的 8 小时 Bearer 会话。设备端请求均须携带 `X-Device-Token`。登录后的请求另带 `Authorization: Bearer <sessionToken>`，任务接口和换钥还须提供 `X-Grant-Id`。
@@ -126,7 +139,7 @@ CI=true go test -c -o target/control.test ./internal/control
 macOS 签名完成后执行下列测试，工作目录用于读取真实发布样例。测试仅使用一次性设备和临时数据库，不访问社交平台和模型。
 
 ```sh
-(cd internal/control && CI=true ../../target/control.test -test.timeout=60s -test.run '^Test(DevelopmentAdmin|DevelopmentUser|DevelopmentUserRename|DevelopmentUserNameCollision|PlatformLoginScriptAndRequestHistory|CompletePrograms|CurrentRelease|V2AccessBoundary|V2RenewAndExpiry|V2SignedScriptReleaseSwitch)$')
+(cd internal/control && CI=true ../../target/control.test -test.timeout=60s -test.run '^Test(DevelopmentAdmin|DevelopmentUser|DevelopmentUserRename|DevelopmentUserNameCollision|PlatformLoginScriptAndRequestHistory|InterruptionReceipts|RecoveredVerification|CompletePrograms|CurrentRelease|V2AccessBoundary|V2RenewAndExpiry|V2SignedScriptReleaseSwitch)$')
 ```
 
 可选的管理后台浏览器回归复用 `apps/app` 已安装的 Playwright 和系统 Chrome。只在临时 HTTPS 测试服务中接受测试证书，测试完成后关闭浏览器。

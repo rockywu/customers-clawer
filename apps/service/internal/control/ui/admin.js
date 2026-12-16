@@ -12,7 +12,12 @@ const tabs = {
 		['账号 / 设备', '平台', '任务状态', '已保存', '最近心跳', '任务信息'],
 		'账号、设备或任务',
 	],
-	requests: [
+    interruptions: [
+        '中断日志',
+        ['领取时间', '软件账号 / 设备', '获客脚本', '中断原因', '已读 / 已存', '详情'],
+        '软件账号、任务、平台或错误码',
+    ],
+    requests: [
 		'客户端请求',
 		['时间', '账号 / 设备', '操作与接口', 'HTTP 状态', '脚本下发', '详情'],
 		'接口、平台、请求编号或状态码',
@@ -173,6 +178,54 @@ function action(kind, item) {
 	el.onclick = () => edit(kind, item)
 	return el
 }
+const interruptionDetail = $('#interruption-detail')
+const phaseNames = {
+    script:'领取并校验脚本', browser:'启动 Chrome', official:'打开官方页面', login:'检查登录状态',
+    identity:'核对本人资料', verified:'账号核验通过', manual:'等待人工验证', recheck:'复核搜索页',
+    results:'等待搜索结果', search:'搜索关键词', source:'打开来源', list:'读取作品', comments:'读取评论',
+    live:'读取直播间', save:'保存线索', other:'执行脚本步骤',
+}
+const reasons = {
+    VERIFICATION_RECOVERED:'验证后已完成',
+    PLATFORM_VERIFICATION_REQUIRED:'检测到平台验证信号', RISK_UNCONFIRMED:'未能确认页面验证状态',
+    RECHECK_TIMEOUT:'人工复核超时', PLATFORM_LOGIN_REQUIRED:'平台登录失效', CHANGED:'平台账号或会话变化',
+    SCRIPT_INVALID:'脚本校验失败', SCRIPT_EXPIRED:'脚本授权到期', LEASE_LOST:'续期未获确认',
+    STOP:'任务已停止', PAGE_TIMEOUT:'页面响应超时', TIMEOUT:'任务超时', INSUFFICIENT:'可用线索不足',
+    SELECTOR_AMBIGUOUS:'页面元素不唯一', NAVIGATION:'页面已跳转', STORAGE:'本地保存失败',
+    CLOSED:'浏览器已关闭', NETWORK:'页面网络异常', WORKER_EXIT:'采集进程异常退出',
+    PREVIOUS_EXIT:'上次运行意外中断', HISTORY_UNKNOWN:'旧版未记录错误码', UNEXPECTED:'脚本执行异常',
+    PIPE_FAILED:'脚本传输失败', START_FAILED:'采集进程启动失败', CHROME:'Chrome 启动失败',
+    PLATFORM_RISK_OBSERVATION_TIMEOUT:'验证状态检查超时', LOGIN_TIMEOUT:'平台登录超时',
+}
+const sources = {dialog:'浏览器对话框', frame:'嵌入页面', document:'主页面', text:'页面文字', element:'页面元素'}
+function showInterruption(x, name) {
+    $('#interruption-meta').textContent = [name, x.entry, 'v'+x.version, '接收于 '+time(x.receivedAt,true)].join(' · ')
+    $('#interruption-reason').textContent = (reasons[x.code] || '平台脚本中断') + (x.backfill ? ' · 旧版补传，仅保留最终状态' : '')
+    $('#interruption-evidence').textContent = [
+        '事件代码  '+x.code, x.source && '触发来源  '+sources[x.source], x.rule && '检测规则  '+x.rule,
+        x.inspection && '检查结果  '+x.inspection, x.line && '发布脚本行号  '+x.line,
+        '账号核验  '+(x.verified?'已通过':'未确认')+'    已读取 '+x.reads+'    已保存 '+x.saved,
+    ].filter(Boolean).join('\n')
+    const steps = $('#interruption-steps')
+    steps.replaceChildren()
+    for (const step of x.steps || []) {
+        const row = node('div')
+        row.append(node('code','+'+(step.ms/1000).toFixed(3)+' 秒'),node('span',phaseNames[step.stage] || step.stage))
+        steps.append(row)
+    }
+    if (!steps.childElementCount) steps.textContent = x.backfill ? '旧版没有保存分步日志，无法还原触发时的页面。' : '未取得执行阶段记录。'
+    $('#interruption-ids').textContent = ['任务  '+x.acquisitionId,'轮次  '+x.attemptId,'设备  '+x.deviceId,
+        '接收时的任务状态  '+({failed:'已中断',completed:'已完成',running:'运行中',cancelled:'已取消',stopping:'待确认停止',interrupted:'已中断'}[x.state] || x.state)].join('\n')
+    const request = snapshot.requests.find(r=>r.kind==='acquisition_claim' && r.response?.attemptId===x.attemptId && r.response?.acquisitionId===x.acquisitionId)
+    $('#interruption-request').hidden = !request
+    $('#interruption-request').onclick = request ? ()=>showRequest(request) : null
+    interruptionDetail.showModal()
+}
+$('#interruption-close').onclick = () => interruptionDetail.close()
+interruptionDetail.onclose = () => {
+    $('#interruption-request').onclick=null
+    for (const id of ['meta','reason','evidence','steps','ids']) $('#interruption-'+id).replaceChildren()
+}
 function select(key) {
 	tab = key
 	history.replaceState(null, '', '#' + key)
@@ -229,6 +282,7 @@ function render() {
 			x.sessionId,
 			x.grantId,
 			x.acquisitionId,
+			x.attemptId, x.code, reasons[x.code], x.rule,
 			x.reason,
 			x.actor,
 			actions[x.action],
@@ -324,7 +378,18 @@ function render() {
 				node('code', x.sha256.slice(0, 12) + '…'),
 				view,
 			]
-		} else if (tab === 'requests') {
+		} else if (tab === 'interruptions') {
+            const [platform,operation]=x.entry.split('.')
+            const view=node('button','查看详情')
+            view.onclick=()=>showInterruption(x,names.get(x.userId) || '—')
+            cells=[
+                time(x.startedAt,true),
+                stack(name,node('small',x.deviceId.slice(0,8))),
+                stack(node('b',platformNames[platform]+' · '+operationNames[operation]),node('small','v'+x.version+' · '+x.acquisitionId.slice(0,10))),
+                stack(badge(reasons[x.code] || '平台脚本中断',x.code==='VERIFICATION_RECOVERED'?'good':'warn'),node('code',x.code)),
+                x.reads+' / '+x.saved,view,
+            ]
+        } else if (tab === 'requests') {
 			const view = node('button', '查看详情')
 			view.onclick = () => showRequest(x)
 			cells = [
@@ -366,12 +431,13 @@ function render() {
 					users: '暂无软件账号',
 					sessions: '暂无设备会话',
 					tasks: '暂无运行中或待确认停止的任务',
+					interruptions: '暂无获客中断日志',
 					requests: '暂无客户端请求，操作桌面端后刷新。',
 					programs: '当前没有可用的完整脚本。',
 					audit: '暂无操作记录',
 				}[tab]
 	$('#count').textContent =
-		(tab === 'audit' ? '最近 100 条中匹配 ' : tab === 'requests' ? '最近 200 条中匹配 ' : '共 ') +
+		(tab === 'audit' ? '最近 100 条中匹配 ' : ['requests','interruptions'].includes(tab) ? '最近 200 条中匹配 ' : '共 ') +
 		rows.length +
 		' 条'
 	$('#page').textContent = page + ' / ' + pages
@@ -401,6 +467,7 @@ function logout(message = '') {
 	snapshot = null
 	dialog.close()
 	requestDetail.close()
+	interruptionDetail.close()
 	programDetail.close()
 	$('#edit').reset()
 	$('#query').value = ''
@@ -572,6 +639,7 @@ setInterval(() => {
 		!document.hidden &&
 		!dialog.open &&
 		!requestDetail.open &&
+		!interruptionDetail.open &&
 		!programDetail.open &&
 		!busy &&
 		!$('#refresh').disabled &&
