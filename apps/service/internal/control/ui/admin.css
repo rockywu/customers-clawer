@@ -574,3 +574,42 @@ dialog::backdrop {
 		padding: 8px 4px;
 	}
 }
+
+#request-detail {
+	width: min(820px, 94vw);
+	max-height: 88vh;
+	padding: 0;
+}
+.request-heading {
+	display: flex;
+	gap: 16px;
+	justify-content: space-between;
+	align-items: flex-start;
+	padding: 20px 24px;
+	border-bottom: 1px solid var(--line);
+}
+.request-heading p {
+	margin-top: 6px;
+	color: var(--muted);
+	overflow-wrap: anywhere;
+}
+.request-body {
+	display: grid;
+	gap: 18px;
+	padding: 20px 24px;
+}
+.request-body h3 {
+	margin: 0 0 8px;
+	font-size: 14px;
+}
+.request-body p {
+	color: var(--muted);
+}
+.request-body pre {
+	margin: 8px 0 0;
+	padding: 12px;
+	border-radius: 8px;
+	background: #f4f7fc;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

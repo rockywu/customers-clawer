@@ -55,6 +55,12 @@ go build -o target/customers-clawer-control ./cmd/control
 
 macOS 调试窗口 `local-admin/main.swift` 加载同一后台页面，限制为固定回环地址并核对本地证书，仅向顶部管理页面提供一次本机管理员凭据。凭据文件为私有配置目录的 `customers-clawer-admin-token`。此窗口仅供本机管理员测试，不能随普通用户的桌面应用分发。管理窗口与桌面端每 5 秒检查一次在线状态，登录续期间隔为 10 分钟。失联或授权失效时桌面端锁定并请求任务停止。
 
+## 客户端请求记录
+
+网页后台的「客户端请求」展示最近 200 条添加或核验平台账号、创建获客任务和领取获客脚本的请求。展开记录可查看方法、路径、请求编号、已校验的 JSON 请求、响应状态及签发信息。签发成功时还可查看加密前的规则、实际 JWS 和 JWE 算法、密文片段、包 SHA-256 及接收公钥指纹。记录保存在服务端数据库，只有管理员可以查看。记录不含认证头、令牌、密码、Cookie、私钥或完整密文。
+
+新增的 `POST /api/v2/platform-accounts/claim` 使用软件会话与获客授权。请求只含 `platform`、`operation`（`add` 或 `verify`）、`nonce` 和 `schema: 2`。服务端从 [account-login.json](scripts/account-login.json) 读取固定版本的登录规则，按会话公钥加密并签名。客户端验签、解密后使用规则指定的打开网页时限和身份核验时限。官方地址由客户端校验，平台登录和资料仍在本机。网页后台的「已下发」表示服务端已生成成功响应，平台是否完成登录在电脑上查看。
+
 ## 软件账号和获客接口
 
 所有路径以 `/api/v2` 开头。不接受查询参数。写请求使用 JSON 对象，上限 4096 字节。时间为服务端 Unix 秒，等于截止时间即失效。管理接口只接受 `Authorization: Bearer <管理员令牌>`，设备端请求均须携带 `X-Device-Token`。登录后的请求另带 `Authorization: Bearer <sessionToken>`，任务接口和换钥还须提供 `X-Grant-Id`。

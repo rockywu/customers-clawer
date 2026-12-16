@@ -12,6 +12,11 @@ const tabs = {
 		['账号 / 设备', '平台', '任务状态', '已保存', '最近心跳', '任务信息'],
 		'账号、设备或任务',
 	],
+	requests: [
+		'客户端请求',
+		['时间', '账号 / 设备', '操作与接口', 'HTTP 状态', '脚本下发', '详情'],
+		'接口、平台、请求编号或状态码',
+	],
 	audit: [
 		'操作审计',
 		['操作时间', '管理员', '软件账号', '操作', '权限版本', '原因 / 关联任务'],
@@ -41,6 +46,39 @@ let token = '',
 	pending
 const size = 10
 const dialog = $('dialog')
+const requestDetail = $('#request-detail')
+const requestNames = {
+	acquisition_create: '创建获客任务',
+	acquisition_claim: '领取获客脚本',
+}
+function requestName(x) {
+	if (x.kind === 'platform_account')
+		return x.request?.operation === 'verify'
+			? '重新核验账号'
+			: x.request?.operation === 'add'
+				? '添加平台账号'
+				: '领取账号登录脚本'
+	return requestNames[x.kind]
+}
+function showRequest(x) {
+	$('#request-title').textContent = requestName(x)
+	$('#request-meta').textContent = x.method + ' ' + x.path + ' · HTTP ' + x.status + ' · 请求 ' + x.id
+	$('#request-json').textContent = JSON.stringify(x.request, null, 2)
+	$('#response-json').textContent = JSON.stringify(x.response, null, 2)
+	$('#request-script').hidden = !x.script
+	$('#script-json').textContent = x.script ? JSON.stringify(x.script, null, 2) : ''
+	$('#request-encryption').hidden = !x.envelope
+	$('#encryption-json').textContent = x.envelope
+		? JSON.stringify({ ...x.envelope, keyThumbprint: x.keyThumbprint }, null, 2)
+		: ''
+	requestDetail.showModal()
+}
+$('#request-close').onclick = () => requestDetail.close()
+requestDetail.onclose = () => {
+	for (const id of ['request-meta', 'request-json', 'response-json', 'script-json', 'encryption-json']) {
+		$('#' + id).textContent = ''
+	}
+}
 const node = (name, text, cls) => {
 	const el = document.createElement(name)
 	if (text != null) el.textContent = text
@@ -131,7 +169,7 @@ function render() {
 	)
 	$('#refresh span').textContent = '更新于 ' + time(serverTime).slice(-8)
 	const query = $('#query').value.trim().toLowerCase()
-	const rows = snapshot[tab].filter((x) =>
+	const rows = (snapshot[tab] ?? []).filter((x) =>
 		[
 			names.get(x.userId),
 			x.deviceId,
@@ -142,8 +180,15 @@ function render() {
 			x.reason,
 			x.actor,
 			actions[x.action],
+			x.kind && requestName(x),
+			x.path,
+			x.method,
+			x.id,
+			x.request?.platform,
+			x.response?.acquisitionId,
+			x.status,
 			...(x.affectedTasks || []),
-		].some((v) => v?.toLowerCase().includes(query)),
+		].some((v) => v != null && String(v).toLowerCase().includes(query)),
 	)
 	if (tab === 'sessions') rows.sort((a, b) => b.lastSeenAt - a.lastSeenAt)
 	if (tab === 'users') rows.sort((a, b) => a.username.localeCompare(b.username, 'zh-CN'))
@@ -209,6 +254,17 @@ function render() {
 					'租约截止 ' + time(x.leaseUntil, true),
 				),
 			]
+		} else if (tab === 'requests') {
+			const view = node('button', '查看详情')
+			view.onclick = () => showRequest(x)
+			cells = [
+				time(x.time, true),
+				stack(names.get(x.userId) ?? '—', node('small', x.deviceId.slice(0, 8))),
+				stack(node('b', requestName(x)), node('code', x.method + ' ' + x.path)),
+				badge(String(x.status), x.status < 400 ? 'good' : 'warn'),
+				x.envelope ? badge('已下发 v' + x.response.version, 'good') : badge('未下发'),
+				view,
+			]
 		} else {
 			cells = [
 				time(x.time, true),
@@ -240,9 +296,13 @@ function render() {
 					users: '暂无软件账号',
 					sessions: '暂无设备会话',
 					tasks: '暂无运行中或待确认停止的任务',
+					requests: '暂无客户端请求，操作桌面端后刷新。',
 					audit: '暂无操作记录',
 				}[tab]
-	$('#count').textContent = (tab === 'audit' ? '最近 100 条中匹配 ' : '共 ') + rows.length + ' 条'
+	$('#count').textContent =
+		(tab === 'audit' ? '最近 100 条中匹配 ' : tab === 'requests' ? '最近 200 条中匹配 ' : '共 ') +
+		rows.length +
+		' 条'
 	$('#page').textContent = page + ' / ' + pages
 	$('#prev').disabled = page <= 1
 	$('#next').disabled = page >= pages
@@ -268,6 +328,7 @@ function logout(message = '') {
 	token = ''
 	snapshot = null
 	dialog.close()
+	requestDetail.close()
 	$('#edit').reset()
 	$('#query').value = ''
 	$('#signin').reset()
@@ -289,7 +350,7 @@ async function refresh() {
 		$('#notice').textContent = ''
 		$('#entry').hidden = true
 		$('#console').hidden = false
-		if (first) select('users')
+		if (first) select(location.hash === '#requests' ? 'requests' : 'users')
 		else render()
 	} catch (err) {
 		if (n !== version) return
@@ -404,20 +465,24 @@ setInterval(() => {
 		snapshot &&
 		!document.hidden &&
 		!dialog.open &&
+		!requestDetail.open &&
 		!busy &&
 		!$('#refresh').disabled &&
 		!$('details[open]') &&
 		!$('tbody').contains(document.activeElement)
 	)
 		refresh()
-}, window.webkit?.messageHandlers?.clawerLocalAdmin ? 5000 : 30000)
+}, 5000)
 
 // The local macOS console authenticates against its pinned development service.
 const localAdmin = window.webkit?.messageHandlers?.clawerLocalAdmin
 if (localAdmin) {
-	localAdmin.postMessage(null).then(async (credential) => {
-		token = credential
-		await refresh()
-		if (snapshot) select('sessions')
-	}).catch(() => logout('请使用管理员令牌登录。'))
+	localAdmin
+		.postMessage(null)
+		.then(async (credential) => {
+			token = credential
+			await refresh()
+			if (snapshot) select('sessions')
+		})
+		.catch(() => logout('请使用管理员令牌登录。'))
 }

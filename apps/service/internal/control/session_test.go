@@ -73,7 +73,11 @@ func (a actor) do(method, path string, body any, want int) response {
 	if code != want {
 		a.Fatalf("%s %s: got %d (%s), want %d", method, path, code, out.Error, want)
 	}
-	for _, secret := range []string{a.admin, a.device, "RefreshHash", "TokenHash", "PublicKey", "Salt", "account.verify"} {
+	blocked := []string{a.admin, a.device, "RefreshHash", "TokenHash", "PublicKey", "Salt"}
+	if path != "/admin/users" || method != "GET" || a.token != a.admin {
+		blocked = append(blocked, "account.verify")
+	}
+	for _, secret := range blocked {
 		if secret != "" && bytes.Contains(data, []byte(secret)) {
 			a.Fatal("sensitive data in response")
 		}

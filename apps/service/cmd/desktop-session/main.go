@@ -242,6 +242,51 @@ func (c *client) check() error {
 	c.auth = ss
 	return nil
 }
+func (c *client) platformLogin(in command, reply fields) error {
+	if (in.Platform != "douyin" && in.Platform != "kuaishou") || (in.Mode != "add" && in.Mode != "verify") {
+		return invalid
+	}
+	nonce := id()
+	started := time.Now()
+	var response struct {
+		Version   int
+		ExpiresAt int64
+		Envelope  string
+	}
+	if err := c.request("/platform-accounts/claim", fields{"schema": 2, "platform": in.Platform, "operation": in.Mode, "nonce": nonce}, &response); err != nil {
+		return err
+	}
+	signed, err := jose.ParseSignedCompact(response.Envelope, []jose.SignatureAlgorithm{jose.EdDSA})
+	if err != nil {
+		return invalid
+	}
+	ciphertext, err := signed.Verify(c.signer)
+	if err != nil {
+		return invalid
+	}
+	plaintext, err := decrypt(string(ciphertext), c.temp)
+	if err != nil {
+		return err
+	}
+	defer clear(plaintext)
+	var manifest control.PlatformLoginManifest
+	if json.Unmarshal(plaintext, &manifest) != nil || manifest.Binding != c.auth.Binding || manifest.Device != c.auth.DeviceID ||
+		manifest.Kind != "platform_account_login" || manifest.Schema != 2 || manifest.Platform != in.Platform ||
+		manifest.Operation != in.Mode || manifest.Nonce != nonce || manifest.Version != response.Version || manifest.Version < 1 ||
+		manifest.Expires != response.ExpiresAt || manifest.Expires > c.auth.GrantUntil ||
+		manifest.Expires-manifest.Issued > 90 || manifest.Expires <= manifest.Issued || !manifest.Script.Valid() {
+		return invalid
+	}
+	deadline := started.Add(time.Duration(manifest.Expires-manifest.Issued-1) * time.Second)
+	if !deadline.After(time.Now()) {
+		return invalid
+	}
+	reply["scriptVersion"] = manifest.Version
+	reply["leaseMs"] = time.Until(deadline).Milliseconds()
+	reply["scripts"] = manifest.Script
+	return nil
+}
+
 func (c *client) claim(in command, reply fields) error {
 	if c.runs[in.runKey()] != nil {
 		return invalid
@@ -368,6 +413,8 @@ func (c *client) handle(in command, reply fields) error {
 		}
 		reply["scriptVersion"] = release.Version
 		return nil
+	case "platform_login":
+		return c.platformLogin(in, reply)
 	case "claim":
 		return c.claim(in, reply)
 	case "progress", "finish":

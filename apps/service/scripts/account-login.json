@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "platforms": {
+    "douyin": {
+      "steps": [
+        { "op": "account.open_official_login", "timeoutMs": 30000 },
+        { "op": "account.verify", "timeoutMs": 300000 }
+      ]
+    },
+    "kuaishou": {
+      "steps": [
+        { "op": "account.open_official_login", "timeoutMs": 30000 },
+        { "op": "account.verify", "timeoutMs": 300000 }
+      ]
+    }
+  }
+}

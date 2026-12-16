@@ -326,13 +326,10 @@ pub(super) fn launch_authorized(
         let draft: Draft = serde_json::from_str(raw).map_err(|_| STORAGE)?;
         json!({"op":"claim","job":id.to_string(),"platform":platform,"mode":draft.mode,"target":draft.target,"filter":if draft.keywords.is_empty(){"none"}else{"local_any"}})
     } else {
-        json!({"op":"check"})
+        json!({"op":"platform_login","platform":platform,"mode":if owner.is_some(){"verify"}else{"add"}})
     };
     let sent = Instant::now();
     let grant = session::send(&transport, operation).and_then(|reply| {
-        if !collecting {
-            return Ok(None);
-        }
         let deadline = lease_left(&reply, sent)?;
         let version = reply["scriptVersion"]
             .as_i64()
@@ -351,10 +348,7 @@ pub(super) fn launch_authorized(
             ],
         )
         .map_err(|_| STORAGE)?;
-        Ok(Some((
-            reply,
-            Instant::now() + Duration::from_millis(deadline),
-        )))
+        Ok((reply, Instant::now() + Duration::from_millis(deadline)))
     });
     let grant = match grant {
         Ok(grant) => grant,
@@ -406,17 +400,20 @@ pub(super) fn launch_authorized(
         return Err("无法启动采集组件，请检查安装包。".into());
     };
     let mut input = child.stdin.take().ok_or(LOCK)?;
-    if let Some((mut grant, deadline)) = grant {
+    {
+        let (mut grant, deadline) = grant;
         let scripts = grant["scripts"].take();
-        let frame = json!({"op":"start","scriptVersion":grant["scriptVersion"],
+        let frame = json!({"op":if collecting{"start"}else{"authorize"},"scriptVersion":grant["scriptVersion"],
             "scripts":scripts,"leaseMs":deadline.saturating_duration_since(Instant::now()).as_millis() as u64});
         if serde_json::to_writer(&mut input, &frame).is_err() || input.write_all(b"\n").is_err() {
             drop(input);
             let _ = child.wait();
-            let _ = session::send(
-                &transport,
-                json!({"op":"finish","job":id.to_string(),"platform":platform,"state":"failed","clean":true}),
-            );
+            if collecting {
+                let _ = session::send(
+                    &transport,
+                    json!({"op":"finish","job":id.to_string(),"platform":platform,"state":"failed","clean":true}),
+                );
+            }
             db.execute(
                 "UPDATE jobs SET state='failed',stage='无法传递本次任务脚本' WHERE id=?",
                 [id],

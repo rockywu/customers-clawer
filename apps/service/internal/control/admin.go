@@ -314,5 +314,9 @@ func (s *Server) dashboard(b *bolt.Bucket, now int64) (any, error) {
 		}
 		history = append(history, a)
 	}
-	return map[string]any{"users": users, "sessions": sessions, "tasks": tasks, "audit": history, "serverTime": now}, nil
+	requests, err := listClientRequests(b)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"users": users, "sessions": sessions, "tasks": tasks, "audit": history, "requests": requests, "serverTime": now}, nil
 }

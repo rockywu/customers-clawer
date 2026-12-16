@@ -15,11 +15,13 @@ func TestAdminBrowser(t *testing.T) {
 		t.Skip("requires apps/app Playwright")
 	}
 	c := fixture(t, true)
+	addPlatformLoginFixture(c)
 	admin, da, _ := c.actors()
 	tmp := secret()
 	admin.create("设备测试", tmp)
 	a, _, _ := da.login("设备测试", tmp, secret())
 	a.claim(a.post("/acquisitions", input(), 200).ID, 0, 200)
+	a.post("/platform-accounts/claim", platformLoginRequest{"douyin", "add", newID(), 2}, 200)
 	ctx, cancel := context.WithTimeout(context.Background(), 65*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", "testdata/admin.mjs")

@@ -55,9 +55,15 @@ const messages = createInterface({ input: process.stdin, crlfDelay: Infinity });
 let lease: ReturnType<typeof setTimeout> | undefined;
 let leaseWall = 0;
 let leaseMono = 0;
-let resolveRelease: (frame: ReleaseFrame) => void;
+type LoginFrame = {
+  op: 'authorize';
+  scriptVersion: number;
+  leaseMs: number;
+  scripts: { steps: {op: string; timeoutMs: number}[] };
+};
+let resolveRelease: (frame: ReleaseFrame | LoginFrame) => void;
 let rejectRelease: (reason: Error) => void;
-const releaseReady = new Promise<ReleaseFrame>((resolve, reject) => {
+const releaseReady = new Promise<ReleaseFrame | LoginFrame>((resolve, reject) => {
   resolveRelease = resolve;
   rejectRelease = reject;
 });
@@ -78,12 +84,16 @@ signal.addEventListener('abort', () => rejectRelease(signal.reason), { once: tru
 messages.on('line', (line) => {
   if (line === 'stop') return abort(Error('STOP'));
   try {
-    if (!task || line.length > 16_384 || signal.aborted) throw Error('SCRIPT_INVALID');
+    if (line.length > 16_384 || signal.aborted) throw Error('SCRIPT_INVALID');
     const frame = JSON.parse(line);
-    if (frame.op === 'start' && !received && setLease(frame.leaseMs)) {
+    if (frame.op === 'start' && !received && task && setLease(frame.leaseMs)) {
       received = true;
       resolveRelease(frame);
-    } else if (frame.op === 'lease' && received) setLease(frame.leaseMs);
+    } else if (frame.op === 'authorize' && !received && !task && Number.isSafeInteger(frame.leaseMs) &&
+               frame.leaseMs > 0 && frame.leaseMs <= 90_000) {
+      received = true;
+      resolveRelease(frame);
+    } else if (frame.op === 'lease' && received && task) setLease(frame.leaseMs);
     else throw Error('SCRIPT_INVALID');
   } catch {
     abort(Error('SCRIPT_INVALID'));
@@ -92,7 +102,6 @@ messages.on('line', (line) => {
 messages.on('close', () => {
   if (!finishing) abort(Error('STOP'));
 });
-if (!task) void releaseReady.catch(() => {});
 process.on('SIGTERM', () => abort(Error('STOP')));
 const status = db.prepare(
   "UPDATE jobs SET stage=?, reads=max(reads,?) WHERE id=? AND state='running'",
@@ -101,11 +110,11 @@ function report(stage: string, count = 0) {
   signal.throwIfAborted();
   if (!status.run(stage, count, job).changes) throw Error('STOP');
 }
-async function login(page: Page, timeoutMs = 300_000) {
+async function login(page: Page, timeoutMs = 300_000, openTimeout = 30_000) {
   const probe = new LocalPlatformLoginProbe(platform, page, () => signal.throwIfAborted());
   const deadline = Date.now() + timeoutMs;
   const navigate = () =>
-    page.goto(authorizationUrls[platform], { waitUntil: 'domcontentloaded', timeout: Math.max(1, Math.min(30_000, deadline - Date.now())) });
+    page.goto(authorizationUrls[platform], { waitUntil: 'domcontentloaded', timeout: Math.max(1, Math.min(openTimeout, deadline - Date.now())) });
   try {
     report('正在打开官方页面');
     await navigate();
@@ -155,7 +164,21 @@ async function login(page: Page, timeoutMs = 300_000) {
 }
 async function run() {
   if (task && (task.platform !== platform || task.channel !== 'manual')) throw Error('INVALID_JOB');
-  const release = task ? applyRelease(crawlers[platform].chain(task.mode), await releaseReady) : null;
+  const frame = await releaseReady;
+  const release = task && frame.op === 'start' ? applyRelease(crawlers[platform].chain(task.mode), frame) : null;
+  let loginTimeout = release?.timeout('account.verify');
+  let openTimeout: number | undefined;
+  if (frame.op === 'authorize') {
+    const steps = frame.scripts?.steps;
+    if (!Number.isSafeInteger(frame.scriptVersion) || frame.scriptVersion < 1 || !Array.isArray(steps) ||
+        steps.length !== 2 || steps[0]?.op !== 'account.open_official_login' || steps[1]?.op !== 'account.verify' ||
+        !Number.isInteger(steps[0].timeoutMs) || steps[0].timeoutMs < 1_000 || steps[0].timeoutMs > 30_000 ||
+        !Number.isInteger(steps[1].timeoutMs) || steps[1].timeoutMs < 1_000 || steps[1].timeoutMs > 300_000) {
+      throw Error('SCRIPT_INVALID');
+    }
+    openTimeout = steps[0].timeoutMs;
+    loginTimeout = steps[1].timeoutMs;
+  }
   signal.throwIfAborted();
   const profile = legacy ? join(directory, 'profiles', platform) : join(directory, 'profiles', platform, account);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -178,7 +201,7 @@ async function run() {
   });
   signal.throwIfAborted();
   const page = browser.pages()[0] ?? (await browser.newPage());
-  const { identity, webUserId } = await login(page, release?.timeout('account.verify'));
+  const { identity, webUserId } = await login(page, loginTimeout, openTimeout);
   signal.throwIfAborted();
   if (expectedOwner && expectedOwner !== identity.web_id) throw Error('CHANGED');
   const session = async () => {
@@ -218,7 +241,7 @@ async function run() {
       .get(account, identity.web_id, job);
     if (String(previous?.stage).startsWith('平台要求验证')) {
       await recheckSearch(page, task.source, signal, report, release.chain.search);
-      const fresh = await login(page, release?.timeout('account.verify'));
+      const fresh = await login(page, loginTimeout, openTimeout);
       if (fresh.identity.web_id !== identity.web_id || (await session()) !== initial)
         throw Error('CHANGED');
     }

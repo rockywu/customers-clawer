@@ -135,7 +135,7 @@ func encryptFor(pub *ecdsa.PublicKey, data []byte) (string, error) {
 	return obj.CompactSerialize()
 }
 
-func (c credentials) seal(d device, m Manifest) (string, error) {
+func (c credentials) seal(d device, m any) (string, error) {
 	data, err := json.Marshal(m)
 	if err != nil {
 		return "", err

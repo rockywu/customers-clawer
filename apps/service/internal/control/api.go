@@ -109,6 +109,7 @@ func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server,
 			s.mux.HandleFunc(p, s.adminRoute)
 		}
 		s.mux.HandleFunc("POST "+routes+"/{id}/stop-ack", s.stopAck)
+		s.mux.HandleFunc("POST "+platformLoginPath, s.platformLogin)
 		s.mountUI()
 	}
 	s.mux.HandleFunc("GET "+routes+"/release", s.release)
@@ -128,7 +129,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, problem{426, "https_required"})
 		return
 	}
-	s.mux.ServeHTTP(w, r)
+	s.mux.ServeHTTP(w, traceContext(r))
 }
 
 type operation func(*bolt.Bucket, device, int64) (any, error)
@@ -159,12 +160,7 @@ func readRequest(w http.ResponseWriter, r *http.Request, body any) bool {
 }
 func (s *Server) run(w http.ResponseWriter, r *http.Request, body any, op operation) {
 	if !s.legacy {
-		s.withDevice(w, r, body, func(b *bolt.Bucket, d device, now int64) (any, error) {
-			if _, err := authorize(b, r, &d, now, true); err != nil {
-				return nil, err
-			}
-			return op(b, d, now)
-		})
+		s.runClientRequest(w, r, body, op)
 		return
 	}
 	d, ok := s.authenticate(r)
@@ -355,12 +351,21 @@ func (s *Server) job(w http.ResponseWriter, r *http.Request, body any, fn change
 	})
 }
 
+type claimRequest struct {
+	Nonce  string `json:"nonce"`
+	Schema int    `json:"schema"`
+	Saved  *int   `json:"saved"`
+}
+
+type claimResponse struct {
+	Status
+	Envelope  string `json:"envelope"`
+	StopToken string `json:"stopToken,omitempty"`
+	StopUntil int64  `json:"stopTokenUntil,omitempty"`
+}
+
 func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Nonce  string `json:"nonce"`
-		Schema int    `json:"schema"`
-		Saved  *int   `json:"saved"`
-	}
+	var req claimRequest
 	s.job(w, r, &req, func(b *bolt.Bucket, d device, now int64, rec *record) (any, error) {
 		if !validID(req.Nonce) || req.Schema != d.schema() || (d.auth != nil && (req.Saved == nil || *req.Saved != rec.Saved)) || (d.auth == nil && req.Saved != nil) {
 			return nil, bad
@@ -410,12 +415,11 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		return struct {
-			Status
-			Envelope  string `json:"envelope"`
-			StopToken string `json:"stopToken,omitempty"`
-			StopUntil int64  `json:"stopTokenUntil,omitempty"`
-		}{rec.Status, token, stopToken, rec.StopUntil}, nil
+		if trace := requestTrace(r); trace != nil {
+			trace.Script = m.Scripts
+			trace.KeyThumbprint = d.auth.Thumb
+		}
+		return claimResponse{rec.Status, token, stopToken, rec.StopUntil}, nil
 	})
 }
 
