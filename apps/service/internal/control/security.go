@@ -108,6 +108,7 @@ func (c credentials) authenticate(r *http.Request) (device, bool) {
 }
 
 type Manifest struct {
+	Program *Program `json:"program,omitempty"`
 	*Binding
 	GrantUntil int64   `json:"grantUntil,omitempty"`
 	Saved      int     `json:"saved"`

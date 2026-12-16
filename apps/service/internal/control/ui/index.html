@@ -29,6 +29,7 @@
 				<path d="M12 17v4M7 21h10" />
 			</symbol>
 			<symbol id="tasks" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5" /></symbol>
+			<symbol id="programs" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 3l-4 18" /></symbol>
 			<symbol id="requests" viewBox="0 0 24 24"><path d="M7 4h10v16H7zM10 8h4m-4 4h4m-4 4h4" /></symbol>
 			<symbol id="audit" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2" /></symbol>
 			<symbol id="stop" viewBox="0 0 24 24">
@@ -199,8 +200,13 @@
 					<h3>服务端响应</h3>
 					<pre id="response-json"></pre>
 				</section>
+				<section id="request-program" hidden>
+					<h3>本次下发的完整脚本</h3>
+					<code id="request-program-entry"></code>
+					<button id="view-program" class="primary">查看完整代码</button>
+				</section>
 				<section id="request-script">
-					<h3>加密前的脚本内容</h3>
+					<h3>流程参数与定位规则</h3>
 					<pre id="script-json"></pre>
 				</section>
 				<section id="request-encryption">
@@ -211,6 +217,26 @@
 					</p>
 					<pre id="encryption-json"></pre>
 				</section>
+			</div>
+		</dialog>
+		<dialog id="program-detail" aria-labelledby="program-title">
+			<div class="request-heading">
+				<div>
+					<h2 id="program-title"></h2>
+					<p id="program-meta"></p>
+				</div>
+				<button id="program-close" type="button">关闭</button>
+			</div>
+			<div class="program-body">
+				<div class="program-info">
+					<code id="program-digest"></code>
+					<details><summary id="module-count"></summary><pre id="program-modules"></pre></details>
+				</div>
+				<div class="program-tools">
+					<b>完整 JavaScript</b>
+					<button id="program-entry">定位入口函数</button>
+				</div>
+				<pre id="program-code" tabindex="0"></pre>
 			</div>
 		</dialog>
 	</body>

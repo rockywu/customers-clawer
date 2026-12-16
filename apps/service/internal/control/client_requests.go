@@ -27,6 +27,7 @@ type scriptEnvelopeInfo struct {
 }
 
 type clientRequest struct {
+	Program       *ProgramInfo        `json:"program,omitempty"`
 	ID            string              `json:"id"`
 	Time          int64               `json:"time"`
 	Kind          string              `json:"kind"`
@@ -74,7 +75,7 @@ func beginClientRequest(r *http.Request, body any, d device, now int64) *clientR
 			return nil
 		}
 		kind, path = "acquisition_claim", v2+"/acquisitions/"+id+"/claim"
-		if !validID(in.Nonce) || in.Schema != 2 || in.Saved == nil || *in.Saved < 0 || *in.Saved > 10000 {
+		if !validID(in.Nonce) || (in.Schema != 2 && in.Schema != 3) || in.Saved == nil || *in.Saved < 0 || *in.Saved > 10000 {
 			body = nil
 		}
 	default:
@@ -228,7 +229,7 @@ func (s *Server) runClientRequest(w http.ResponseWriter, r *http.Request, body a
 		}
 	}
 	reply, err := s.update(func(b *bolt.Bucket, now int64) (any, error) {
-		if _, err := authorize(b, r, &d, now, true); err != nil {
+		if _, err := s.authorize(b, r, &d, now, true); err != nil {
 			return nil, err
 		}
 		if trace != nil {
@@ -248,7 +249,7 @@ func (s *Server) runClientRequest(w http.ResponseWriter, r *http.Request, body a
 			errors.As(err, &p)
 			trace.Status = p.status
 			trace.Response = map[string]string{"error": p.code}
-			trace.Script, trace.Envelope, trace.KeyThumbprint = nil, nil, ""
+			trace.Script, trace.Envelope, trace.KeyThumbprint, trace.Program = nil, nil, "", nil
 			if _, writeErr := s.update(func(b *bolt.Bucket, _ int64) (any, error) { return nil, storeClientRequest(b, trace) }); writeErr != nil {
 				log.Print("could not record a failed client request")
 			}

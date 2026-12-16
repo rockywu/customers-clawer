@@ -17,6 +17,7 @@ const tabs = {
 		['时间', '账号 / 设备', '操作与接口', 'HTTP 状态', '脚本下发', '详情'],
 		'接口、平台、请求编号或状态码',
 	],
+	programs: ['脚本库', ['平台', '行为 / 入口', '版本', '代码大小', '依赖模块', '代码 SHA-256', '操作'], '平台、行为、入口或摘要'],
 	audit: [
 		'操作审计',
 		['操作时间', '管理员', '软件账号', '操作', '权限版本', '原因 / 关联任务'],
@@ -39,7 +40,8 @@ const labels = {
 	try_later: '请求频繁，请稍后重试。',
 	not_found: '记录不存在，请刷新后重试。',
 }
-let token = '',
+const sessionKey = 'clawer.admin.session'
+let token = passwordLogin ? sessionStorage.getItem(sessionKey) || '' : '',
 	snapshot,
 	tab = 'users',
 	page = 1,
@@ -62,7 +64,53 @@ function requestName(x) {
 				: '领取账号登录脚本'
 	return requestNames[x.kind]
 }
+const programDetail = $('#program-detail')
+const operationNames = { add: '添加账号', verify: '核验账号', keyword: '关键词获客', peer: '同行获客', live: '直播获客' }
+const platformNames = { douyin: '抖音', kuaishou: '快手' }
+let programRequest = 0
+async function showProgram(info) {
+	const id = ++programRequest
+	const [platform, operation] = info.entry.split('.')
+	$('#program-title').textContent = platformNames[platform] + ' · ' + operationNames[operation] + ' · v' + info.version
+	$('#program-meta').textContent = info.entry + ' · ' + info.bytes.toLocaleString() + ' 字节 · Ed25519 发布签名'
+	$('#program-digest').textContent = 'SHA-256  ' + info.sha256
+	$('#module-count').textContent = '查看 ' + info.modules.length + ' 个打包模块'
+	$('#program-modules').textContent = info.modules.join('\n')
+	$('#program-code').textContent = '正在读取代码…'
+	$('#program-entry').disabled = true
+	programDetail.querySelector('details').open = false
+	programDetail.showModal()
+	try {
+		const program = await api('programs/' + info.sha256)
+		if (id !== programRequest || !programDetail.open) return
+		if (program.sha256 !== info.sha256 || program.entry !== info.entry || program.version !== info.version)
+			throw Error('version mismatch')
+		const code = $('#program-code')
+		code.textContent = program.code
+		code.scrollTop = 0
+		code.scrollLeft = 0
+		$('#program-entry').disabled = false
+		$('#program-entry').onclick = () => {
+			code.scrollTop = code.scrollHeight
+			code.focus()
+		}
+	} catch (err) {
+		if (id !== programRequest) return
+		if (err.code === 'admin_required') logout(err.message)
+		else $('#program-code').textContent = '无法读取此版本的脚本，请检查服务端归档。'
+	}
+}
+$('#program-close').onclick = () => programDetail.close()
+programDetail.onclose = () => {
+	programRequest++
+	$('#program-code').textContent = ''
+	$('#program-modules').textContent = ''
+	$('#program-entry').onclick = null
+}
 function showRequest(x) {
+	$('#request-program').hidden = !x.program
+	$('#request-program-entry').textContent = x.program ? x.program.entry + ' · v' + x.program.version + ' · ' + x.program.bytes.toLocaleString() + ' 字节' : ''
+	$('#view-program').onclick = x.program ? () => showProgram(x.program) : null
 	$('#request-title').textContent = requestName(x)
 	$('#request-meta').textContent = x.method + ' ' + x.path + ' · HTTP ' + x.status + ' · 请求 ' + x.id
 	$('#request-json').textContent = JSON.stringify(x.request, null, 2)
@@ -77,6 +125,7 @@ function showRequest(x) {
 }
 $('#request-close').onclick = () => requestDetail.close()
 requestDetail.onclose = () => {
+	$('#view-program').onclick = null
 	for (const id of ['request-meta', 'request-json', 'response-json', 'script-json', 'encryption-json']) {
 		$('#' + id).textContent = ''
 	}
@@ -126,6 +175,7 @@ function action(kind, item) {
 }
 function select(key) {
 	tab = key
+	history.replaceState(null, '', '#' + key)
 	page = 1
 	$('#query').value = ''
 	for (const btn of $('nav').children) {
@@ -183,6 +233,11 @@ function render() {
 			x.actor,
 			actions[x.action],
 			x.kind && requestName(x),
+			x.program?.entry,
+			x.entry,
+			x.sha256,
+			x.entry && platformNames[x.entry.split('.')[0]],
+			x.entry && operationNames[x.entry.split('.')[1]],
 			x.path,
 			x.method,
 			x.id,
@@ -256,6 +311,19 @@ function render() {
 					'租约截止 ' + time(x.leaseUntil, true),
 				),
 			]
+		} else if (tab === 'programs') {
+			const [platform, operation] = x.entry.split('.')
+			const view = node('button', '查看代码')
+			view.onclick = () => showProgram(x)
+			cells = [
+				node('b', platformNames[platform]),
+				stack(node('b', operationNames[operation]), node('small', x.entry)),
+				badge('v' + x.version, 'good'),
+				(x.bytes / 1024).toFixed(1) + ' KB',
+				String(x.modules.length),
+				node('code', x.sha256.slice(0, 12) + '…'),
+				view,
+			]
 		} else if (tab === 'requests') {
 			const view = node('button', '查看详情')
 			view.onclick = () => showRequest(x)
@@ -264,7 +332,7 @@ function render() {
 				stack(names.get(x.userId) ?? '—', node('small', x.deviceId.slice(0, 8))),
 				stack(node('b', requestName(x)), node('code', x.method + ' ' + x.path)),
 				badge(String(x.status), x.status < 400 ? 'good' : 'warn'),
-				x.envelope ? badge('已下发 v' + x.response.version, 'good') : badge('未下发'),
+				x.envelope ? stack(badge('已下发 v' + x.response.version, 'good'), node('small', x.program ? '完整代码 · ' + x.program.entry : '仅规则')) : badge('未下发'),
 				view,
 			]
 		} else {
@@ -299,6 +367,7 @@ function render() {
 					sessions: '暂无设备会话',
 					tasks: '暂无运行中或待确认停止的任务',
 					requests: '暂无客户端请求，操作桌面端后刷新。',
+					programs: '当前没有可用的完整脚本。',
 					audit: '暂无操作记录',
 				}[tab]
 	$('#count').textContent =
@@ -328,9 +397,11 @@ async function api(path, method = 'GET', body) {
 function logout(message = '') {
 	version++
 	token = ''
+	if (passwordLogin) sessionStorage.removeItem(sessionKey)
 	snapshot = null
 	dialog.close()
 	requestDetail.close()
+	programDetail.close()
 	$('#edit').reset()
 	$('#query').value = ''
 	$('#signin').reset()
@@ -352,12 +423,17 @@ async function refresh() {
 		$('#notice').textContent = ''
 		$('#entry').hidden = true
 		$('#console').hidden = false
-		if (first) select(location.hash === '#requests' ? 'requests' : 'users')
-		else render()
+		if (first) {
+			const key = location.hash.slice(1)
+			select(Object.hasOwn(tabs, key) ? key : 'users')
+		} else render()
 	} catch (err) {
 		if (n !== version) return
-		if (!snapshot || err.code === 'admin_required') logout(err.code ? err.message : '无法连接管理服务。')
-		else $('#notice').textContent = '未能刷新，当前显示上次读取的数据。'
+		if (err.code === 'admin_required') logout(err.message)
+		else if (!snapshot) {
+			$('#entry').hidden = false
+			$('#error').textContent = '无法连接管理服务，请刷新重试。'
+		} else $('#notice').textContent = '未能刷新，当前显示上次读取的数据。'
 	} finally {
 		if (n === version || !token) $('#refresh').disabled = false
 	}
@@ -451,6 +527,7 @@ $('#signin').onsubmit = async (e) => {
 			const password = $('#admin-password').value
 			$('#admin-password').value = ''
 			token = (await api('login', 'POST', { username, password })).token
+			sessionStorage.setItem(sessionKey, token)
 		} else {
 			token = $('#token').value.trim()
 			$('#token').value = ''
@@ -495,6 +572,7 @@ setInterval(() => {
 		!document.hidden &&
 		!dialog.open &&
 		!requestDetail.open &&
+		!programDetail.open &&
 		!busy &&
 		!$('#refresh').disabled &&
 		!$('details[open]') &&
@@ -514,4 +592,10 @@ if (localAdmin && !passwordLogin) {
 			if (snapshot) select('sessions')
 		})
 		.catch(() => logout('请使用管理员令牌登录。'))
+}
+
+
+if (passwordLogin && token) {
+	$('#entry').hidden = true
+	refresh()
 }

@@ -301,7 +301,7 @@ fn perform(
                 params![id, platform.key(), position],
             )
             .map_err(|_| STORE)?;
-            match jobs::launch_authorized(app, current, workers, &id, None, None) {
+            match jobs::launch_authorized(app, current, workers, &id, true, None, None) {
                 Ok(_) => return Ok(json!({"id":id})),
                 Err(error) => {
                     db.execute(
@@ -314,7 +314,7 @@ fn perform(
             }
         }
         Action::Verify { id } => {
-            jobs::launch_authorized(app, current, workers, &id, None, None)?;
+            jobs::launch_authorized(app, current, workers, &id, false, None, None)?;
         }
         Action::UpdateAccount { id, remark, cap } => {
             if remark.chars().count() > 80 || !(1..=10000).contains(&cap) {
@@ -499,7 +499,7 @@ fn start_tasks(
         let result = capacity(db, id).and_then(|left| {
             let mut task = draft.clone();
             task.target = task.target.min(left);
-            jobs::launch_authorized(app, current, workers, id, Some(task), schedule)
+            jobs::launch_authorized(app, current, workers, id, false, Some(task), schedule)
         });
         match result {
             Ok(job) => {
@@ -620,6 +620,7 @@ pub(super) fn dispatch(
                         current,
                         workers,
                         id,
+                        false,
                         Some(task),
                         Some(&schedule.id),
                     )
@@ -661,6 +662,7 @@ fn read_snapshot(current: &Connected, workers: &Workers) -> Result<Value, String
     let mut leads = Vec::new();
     let mut jobs_by_id = HashMap::new();
     let mut latest = HashMap::new();
+    let mut login_stages = HashMap::new();
     let mut last_run = HashMap::new();
     let mut stmt=db.prepare("SELECT id,account_id,config,state,stage,reads,created,script_version,schedule_id,acquisition_id
         FROM jobs WHERE account_id IS NOT NULL ORDER BY id DESC").map_err(|_|STORE)?;
@@ -681,6 +683,9 @@ fn read_snapshot(current: &Connected, workers: &Workers) -> Result<Value, String
         } else {
             raw_state.as_str()
         };
+        if config.is_none() && !latest.contains_key(&account) {
+            login_stages.insert(account.clone(), stage.clone());
+        }
         latest
             .entry(account.clone())
             .or_insert((state.to_owned(), stage.clone()));
@@ -741,7 +746,7 @@ fn read_snapshot(current: &Connected, workers: &Workers) -> Result<Value, String
         };
         let idx = accounts.len();
         accounts.push(json!({"id":id,"platform":platform,"name":name.unwrap_or_else(|| if platform=="douyin"{"待核验抖音账号".into()}else{"待核验快手账号".into()}),
-            "remark":remark,"handle":"","state":state,"verified":verified*1000,"today":today,"cap":cap,"color":idx%7,"removed":removed}));
+            "loginStage":login_stages.get(&id),"remark":remark,"handle":"","state":state,"verified":verified*1000,"today":today,"cap":cap,"color":idx%7,"removed":removed}));
     }
     let mut stmt=db.prepare("SELECT schedule_id,account_id,planned_at,state,reason,job FROM schedule_runs ORDER BY abs(planned_at) DESC LIMIT 300").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;

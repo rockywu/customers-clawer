@@ -39,7 +39,8 @@ type account struct {
 }
 type user struct {
 	account
-	Salt, Hash string
+	Salt, Hash  string
+	Development bool `json:"development,omitempty"`
 }
 type Binding struct {
 	User    string `json:"userId"`
@@ -115,7 +116,7 @@ func (s *Server) enrolled(r *http.Request) (device, bool) {
 }
 
 // Re-read inside the same transaction as the operation, including idempotent retries.
-func authorize(b *bolt.Bucket, r *http.Request, d *device, now int64, grant bool) (session, error) {
+func (s *Server) authorize(b *bolt.Bucket, r *http.Request, d *device, now int64, grant bool) (session, error) {
 	var ss session
 	token := bearer(r)
 	id, _, ok := strings.Cut(token, ".")
@@ -135,7 +136,7 @@ func authorize(b *bolt.Bucket, r *http.Request, d *device, now int64, grant bool
 	if err := load(b, "user/"+ss.User, &u); err != nil {
 		return ss, err
 	}
-	if !u.Enabled || u.Change || u.Version != ss.Version {
+	if (u.Development && s.dev == nil) || !u.Enabled || u.Change || u.Version != ss.Version {
 		return ss, denied
 	}
 	if (grant || len(r.Header.Values("X-Grant-Id")) > 0) && header(r, "X-Grant-Id") != ss.Grant {
@@ -295,7 +296,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash := hashPassword(in.Password, u.Salt)
-	if u.ID == "" || !same(hash, u.Hash) {
+	if u.ID == "" || (u.Development && s.dev == nil) || !same(hash, u.Hash) {
 		respond(w, nil, denied)
 		return
 	}
@@ -363,7 +364,7 @@ func (s *Server) sessionRoute(w http.ResponseWriter, r *http.Request) {
 		body = &struct{}{}
 	}
 	s.withDevice(w, r, body, func(b *bolt.Bucket, d device, now int64) (any, error) {
-		ss, err := authorize(b, r, &d, now, body == &key)
+		ss, err := s.authorize(b, r, &d, now, body == &key)
 		if err != nil {
 			return nil, err
 		}

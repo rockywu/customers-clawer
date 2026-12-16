@@ -1,6 +1,20 @@
 # 完整行为脚本如何保存在服务端
 
-2026-12-16 · 设计草案，待评审。属于[软件登录与获客授权](../auth-plan.md)的脚本设计，现行协议和安装包尚未改变。现状基于 `351e382`。
+## 2026-12-16 本机开发版 v2
+
+| 环节 | 实际入口与边界 |
+| --- | --- |
+| 维护业务代码 | [账号操作](behaviors/runner/account.ts)、[身份探测](behaviors/runner/local-login.ts)、[获客流程](behaviors/runner/collection.ts)和[平台插件](behaviors/plugins/)在服务端维护 |
+| 发布 | [发布工具](behaviors/publish.mjs)按平台及操作编译成独立 ESM，构建时展开所需业务依赖。[发布清单](releases/2/programs/index.json)记录 10 个入口的版本、依赖模块、字节数、摘要及发布签名 |
+| 签发 | [服务端校验与归档](../internal/control/program.go)固定版本清单，校验签名与源码摘要，保存实际签发代码。服务按会话加密签发，后台可从[真实请求](http://127.0.0.1:17839/admin/#requests)查看当次完整实现 |
+| 执行 | [桌面会话组件](../cmd/desktop-session/main.go)验签、解密、核对授权与入口。[任务宿主](../../app/runner/worker.ts)通过[脚本加载器](../../app/runner/program.ts)再次验证发布签名。桌面端保留浏览器、资料隔离、账号一致性、风险停止、租约与本地保存 |
+| 边界 | 当前使用独立的 Node 任务进程，受信脚本可访问 Playwright 页面，未实现下文的强沙箱。只有可信发布者可签署脚本。管理员能查看签发记录，执行结果仍在桌面端。在线编辑、切版和完整执行回执尚未接入 |
+
+[服务端发布步骤](../README.md#修改和发布脚本) · [当前验收记录](../auth-plan.md#七实施与验收记录)
+
+---
+
+下文为基于 `351e382` 的原设计草案。“现有代码”指迁移前的版本。文中源码链接已更新至迁移后位置，建议项以顶部实际实现和验收记录为准。
 
 **建议把已有 TypeScript 业务代码按模块迁到服务端，以一次用户操作为单位发布完整可执行包。** 服务端保存可读源码、依赖关系和当时实际下发的编译产物。桌面端按授权领取一个入口及其全部业务依赖，在用户电脑上操作浏览器。以后修改页面判断、解析函数、执行顺序或新增分支，已有通用能力够用时，只发服务端脚本版本。
 
@@ -11,7 +25,7 @@
 | 路径 | 目前能做什么 | 还缺什么 |
 | --- | --- | --- |
 | [账号配置](account-login.json)、[签发处理](../internal/control/platform_login.go) | 添加和核验共用两步，校验器写死步骤名、顺序和超时 | 无法发布新的身份解析函数或等待分支。只往 JSON 加代码也过不了现有协议校验 |
-| [获客流程](releases/1/flows/keyword.json)、[桌面配置合并](../../app/runner/release.ts) | 按平台和模式下发定位、等待和超时 | 本机先创建平台执行链，再覆盖部分参数。遍历、翻页和业务判断由本机决定 |
+| [获客流程](releases/1/flows/keyword.json)、[桌面配置合并](behaviors/runner/release.ts) | 按平台和模式下发定位、等待和超时 | 本机先创建平台执行链，再覆盖部分参数。遍历、翻页和业务判断由本机决定 |
 | [任务进程](../../app/runner/worker.ts)、[打包脚本](../../app/runner/stage.mjs)、[安装包资源](../../app/src-tauri/tauri.conf.json) | 本机登录、采集和写库，两个平台插件与公共工具随 `runner/dist` 分发 | 即使后台显示完整代码，只要还调用本地业务实现，就无法独立更新。还要排除旧构建目录残留 |
 
 业务标识可以保留。例如桌面端知道用户点了“快手 · 添加账号”，服务端据此选择入口。桌面端不应再预先知道需要执行哪几个函数、这些函数按什么顺序执行或如何解析快手页面。
@@ -51,11 +65,11 @@ behaviors/
 | 现有源码，路径相对 `apps/app` | 迁到服务端的函数或逻辑 | 本机继续保证 |
 | --- | --- | --- |
 | [worker.ts](../../app/runner/worker.ts) 的 `login()` | 打开哪个官方页面、先监听再导航、轮询、缺失身份后何时重读、超时分支 | 启动和关闭本次 Chrome、账号目录隔离、请求范围、取消和时间上限 |
-| [local-login.ts](../../app/runner/local-login.ts)、[identity.ts](../../app/runner/identity.ts) | 快手响应成功判断、字段兼容、访客排除，抖音本人页与响应解析。纯解析优先直接迁，Cookie 读取和页面求值要改写 | 证据来自当前主页面和允许的本人来源，校验会话匹配、原账号一致、证据未失效。脚本不得自报“已核验”直接写库 |
-| [kuaishou-live-owner.ts](../../app/runner/kuaishou-live-owner.ts)、[search-recheck.ts](../../app/runner/search-recheck.ts) | 直播账号映射解析、搜索恢复流程和复核顺序 | 归属不明拒绝执行，遇到平台验证停止并交由本人处理。脚本不能关闭风险保护 |
-| [抖音插件](../../app/plugins/douyin-crawler/src/douyin.ts)、[快手插件](../../app/plugins/kuaishou-crawler/src/kuaishou.ts) | 搜索提交、作品匹配、定位、评论及直播消息解析，按依赖图拆入各入口 | 浏览器操作限定在本次账号、允许的页面和操作范围内 |
-| [collect-chain.ts](../../app/plugins/playwright-tools/src/collect-chain.ts)、[comment-pagination.ts](../../app/plugins/playwright-tools/src/comment-pagination.ts) | 采集循环、选择下一作品、何时翻页或结束、数据筛选 | 租约、来源证据、去重、目标硬上限、事务保存与进度核算 |
-| [平台注册](../../app/runner/platforms.mjs)、[工具导出](../../app/plugins/playwright-tools/src/runtime.ts) | 去掉本机平台执行链注册。按实际依赖分别迁移，停用的业务模块归档为未发布源码 | 只打包实际需要的通用工具。现有公共导出也包含触达逻辑，不能整包保留或整包下发 |
+| [local-login.ts](behaviors/runner/local-login.ts)、[identity.ts](behaviors/runner/identity.ts) | 快手响应成功判断、字段兼容、访客排除，抖音本人页与响应解析。纯解析优先直接迁，Cookie 读取和页面求值要改写 | 证据来自当前主页面和允许的本人来源，校验会话匹配、原账号一致、证据未失效。脚本不得自报“已核验”直接写库 |
+| [kuaishou-live-owner.ts](behaviors/runner/kuaishou-live-owner.ts)、[search-recheck.ts](behaviors/runner/search-recheck.ts) | 直播账号映射解析、搜索恢复流程和复核顺序 | 归属不明拒绝执行，遇到平台验证停止并交由本人处理。脚本不能关闭风险保护 |
+| [抖音插件](behaviors/plugins/douyin-crawler/src/douyin.ts)、[快手插件](behaviors/plugins/kuaishou-crawler/src/kuaishou.ts) | 搜索提交、作品匹配、定位、评论及直播消息解析，按依赖图拆入各入口 | 浏览器操作限定在本次账号、允许的页面和操作范围内 |
+| [collect-chain.ts](behaviors/plugins/playwright-tools/src/collect-chain.ts)、[comment-pagination.ts](behaviors/plugins/playwright-tools/src/comment-pagination.ts) | 采集循环、选择下一作品、何时翻页或结束、数据筛选 | 租约、来源证据、去重、目标硬上限、事务保存与进度核算 |
+| [平台注册](behaviors/runner/platforms.mjs)、[工具导出](behaviors/plugins/playwright-tools/src/runtime.ts) | 去掉本机平台执行链注册。按实际依赖分别迁移，停用的业务模块归档为未发布源码 | 只打包实际需要的通用工具。现有公共导出也包含触达逻辑，不能整包保留或整包下发 |
 
 ### 快手添加账号的具体例子
 

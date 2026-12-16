@@ -142,7 +142,7 @@ func (c *client) request(path string, body fields, out any) error {
 		return unavailable
 	}
 	defer res.Body.Close()
-	dec := json.NewDecoder(io.LimitReader(res.Body, 1024*1024))
+	dec := json.NewDecoder(io.LimitReader(res.Body, 4*1024*1024))
 	if res.StatusCode != 200 {
 		var reason struct{ Error string }
 		if dec.Decode(&reason) != nil {
@@ -253,7 +253,7 @@ func (c *client) platformLogin(in command, reply fields) error {
 		ExpiresAt int64
 		Envelope  string
 	}
-	if err := c.request("/platform-accounts/claim", fields{"schema": 2, "platform": in.Platform, "operation": in.Mode, "nonce": nonce}, &response); err != nil {
+	if err := c.request("/platform-accounts/claim", fields{"schema": 3, "platform": in.Platform, "operation": in.Mode, "nonce": nonce}, &response); err != nil {
 		return err
 	}
 	signed, err := jose.ParseSignedCompact(response.Envelope, []jose.SignatureAlgorithm{jose.EdDSA})
@@ -271,10 +271,10 @@ func (c *client) platformLogin(in command, reply fields) error {
 	defer clear(plaintext)
 	var manifest control.PlatformLoginManifest
 	if json.Unmarshal(plaintext, &manifest) != nil || manifest.Binding != c.auth.Binding || manifest.Device != c.auth.DeviceID ||
-		manifest.Kind != "platform_account_login" || manifest.Schema != 2 || manifest.Platform != in.Platform ||
+		manifest.Kind != "platform_account_login" || manifest.Schema != 3 || manifest.Platform != in.Platform ||
 		manifest.Operation != in.Mode || manifest.Nonce != nonce || manifest.Version != response.Version || manifest.Version < 1 ||
 		manifest.Expires != response.ExpiresAt || manifest.Expires > c.auth.GrantUntil ||
-		manifest.Expires-manifest.Issued > 90 || manifest.Expires <= manifest.Issued || !manifest.Script.Valid() {
+		manifest.Expires-manifest.Issued > 90 || manifest.Expires <= manifest.Issued || len(manifest.Ticket) != 32 || !manifest.Program.Valid(manifest.Version, in.Platform+"."+in.Mode) {
 		return invalid
 	}
 	deadline := started.Add(time.Duration(manifest.Expires-manifest.Issued-1) * time.Second)
@@ -283,7 +283,8 @@ func (c *client) platformLogin(in command, reply fields) error {
 	}
 	reply["scriptVersion"] = manifest.Version
 	reply["leaseMs"] = time.Until(deadline).Milliseconds()
-	reply["scripts"] = manifest.Script
+	reply["scripts"] = manifest.Program
+	reply["ticket"] = manifest.Ticket
 	return nil
 }
 
@@ -291,15 +292,15 @@ func (c *client) claim(in command, reply fields) error {
 	if c.runs[in.runKey()] != nil {
 		return invalid
 	}
-	input := control.Input{RequestID: id(), Platform: in.Platform, Mode: in.Mode, Target: in.Target, Filter: in.Filter}
+	input := control.Input{Schema: 3, RequestID: id(), Platform: in.Platform, Mode: in.Mode, Target: in.Target, Filter: in.Filter}
 	var created control.Status
-	if err := c.request("/acquisitions", fields{"requestId": input.RequestID, "platform": input.Platform, "mode": input.Mode, "target": input.Target, "filter": input.Filter}, &created); err != nil {
+	if err := c.request("/acquisitions", fields{"schema": 3, "requestId": input.RequestID, "platform": input.Platform, "mode": input.Mode, "target": input.Target, "filter": input.Filter}, &created); err != nil {
 		return err
 	}
 	nonce := id()
 	var job receipt
 	start := time.Now()
-	if err := c.request("/acquisitions/"+created.ID+"/claim", fields{"schema": 2, "nonce": nonce, "saved": 0}, &job); err != nil {
+	if err := c.request("/acquisitions/"+created.ID+"/claim", fields{"schema": 3, "nonce": nonce, "saved": 0}, &job); err != nil {
 		return err
 	}
 	signed, err := jose.ParseSignedCompact(job.Envelope, []jose.SignatureAlgorithm{jose.EdDSA})
@@ -317,9 +318,9 @@ func (c *client) claim(in command, reply fields) error {
 	defer clear(data)
 	var m control.Manifest
 	if json.Unmarshal(data, &m) != nil || m.Binding == nil || *m.Binding != c.auth.Binding || m.Device != c.auth.DeviceID ||
-		m.Schema != 2 || m.ID != created.ID || m.ID != job.ID || m.Attempt != job.Attempt || m.Version != created.Version || m.Nonce != nonce ||
+		m.Schema != 3 || m.ID != created.ID || m.ID != job.ID || m.Attempt != job.Attempt || m.Version != created.Version || m.Nonce != nonce ||
 		m.Input != input || m.Saved != 0 || m.Expires != job.Until || m.Expires > c.auth.GrantUntil || m.GrantUntil != c.auth.GrantUntil ||
-		m.Expires-m.Issued > 90 || !m.Scripts.ValidFor(in.Mode) || job.StopToken == "" {
+		m.Expires-m.Issued > 90 || !m.Program.Valid(m.Version, in.Platform+"."+in.Mode) || job.StopToken == "" {
 		return invalid
 	}
 	deadline := start.Add(time.Duration(m.Expires-m.Issued-1) * time.Second)
@@ -328,7 +329,7 @@ func (c *client) claim(in command, reply fields) error {
 	}
 	job.Envelope = ""
 	c.runs[in.runKey()] = &run{job, deadline}
-	reply["scripts"] = m.Scripts
+	reply["scripts"] = m.Program
 	reply["scriptVersion"] = m.Version
 	reply["leaseMs"] = time.Until(deadline).Milliseconds()
 	reply["acquisitionId"] = job.ID
@@ -383,6 +384,7 @@ func (c *client) event(in command, reply fields) error {
 }
 
 type command struct {
+	Ticket, SHA256                                                     string
 	Op, Username, Password, NewPassword, Platform, Mode, Filter, State string
 	Job                                                                string
 	Target, Saved                                                      int
@@ -412,6 +414,16 @@ func (c *client) handle(in command, reply fields) error {
 			return err
 		}
 		reply["scriptVersion"] = release.Version
+		return nil
+	case "account_lease":
+		var lease struct{ LeaseMs int64 }
+		if err := c.request("/platform-accounts/renew", fields{"ticket": in.Ticket, "sha256": in.SHA256}, &lease); err != nil {
+			return err
+		}
+		if lease.LeaseMs <= 1000 || lease.LeaseMs > 90000 {
+			return invalid
+		}
+		reply["leaseMs"] = lease.LeaseMs - 1000
 		return nil
 	case "platform_login":
 		return c.platformLogin(in, reply)

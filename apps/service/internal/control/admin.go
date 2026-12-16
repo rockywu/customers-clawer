@@ -118,6 +118,13 @@ func (s *Server) adminRoute(w http.ResponseWriter, r *http.Request) {
 	var body any
 	var action, reason string
 	switch r.Pattern {
+	case "GET " + v2 + "/admin/programs/{hash}":
+		if !readRequest(w, r, nil) {
+			return
+		}
+		value, err := s.update(func(b *bolt.Bucket, _ int64) (any, error) { return s.adminProgram(b, r) })
+		respond(w, value, err)
+		return
 	case "GET " + v2 + "/admin/users":
 	case "POST " + v2 + "/admin/users":
 		body = &create
@@ -321,5 +328,9 @@ func (s *Server) dashboard(b *bolt.Bucket, now int64) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"users": users, "sessions": sessions, "tasks": tasks, "audit": history, "requests": requests, "serverTime": now}, nil
+	var programs []ProgramInfo
+	if policyErr == nil && !slices.Contains(p.Revoked, p.Version) {
+		programs, _ = s.programIndex(b, p.Version)
+	}
+	return map[string]any{"programs": programs, "users": users, "sessions": sessions, "tasks": tasks, "audit": history, "requests": requests, "serverTime": now}, nil
 }

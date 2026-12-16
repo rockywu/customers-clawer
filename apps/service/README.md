@@ -6,7 +6,7 @@
 
 | 命令 | 监听地址 | 功能 |
 | --- | --- | --- |
-| `cmd/control` | `127.0.0.1:17837` | [任务协议、脚本分类与桌面端接入](scripts/README.md)，不读取 MiniMax 密钥 |
+| `cmd/control` | `127.0.0.1:17837` | [任务授权和完整脚本签发](scripts/behavior-design.md)，不读取 MiniMax 密钥 |
 | `cmd/server` | `127.0.0.1:17836` | 分析与回复草稿，保留原接口 |
 
 ## 启动获客控制服务
@@ -45,14 +45,21 @@ go build -o target/customers-clawer-control ./cmd/control
 
 **本版本网页后台只适配 PC 浏览器。** 页面布局和交互以 PC 验收为准，手机端不在本版范围内。
 
-**本机开发使用账号密码登录。** 按[开发环境规则](../../AGENTS.md)复用固定账号 `admin`。密码保存在 `~/.config/codex/secrets/customers-clawer-dev-admin-password`，单行 UTF-8，权限 0600。完成上面的配置后，单独构建开发程序。macOS 仍需在运行前签名并核验。
+**本机开发使用账号密码登录。** 按[开发环境规则](../../AGENTS.md)复用固定账号 `admin`。密码保存在 `~/.config/codex/secrets/customers-clawer-dev-admin-password`，单行 UTF-8，权限 0600。同时准备同目录的 `customers-clawer-dev-user-password`，用于桌面开发账号 `user`，字母均为小写，权限同上。完成配置后，单独构建开发程序。macOS 仍需在运行前签名并核验。
 
 ```sh
 go build -o target/customers-clawer-control-dev ./cmd/control
 ./target/customers-clawer-control-dev -scripts ./scripts -dev-admin
 ```
 
-打开[网页后台](http://127.0.0.1:17839/admin/)或[客户端请求](http://127.0.0.1:17839/admin/#requests)。此端口只接受本机管理页面和管理 API，不提供设备接口。开发模式的 HTTPS 管理页也使用账号密码表单。服务端核验后签发限时的管理会话，仅在当前页面内存中使用，退出后立即撤销，刷新页面需要重新登录。开发账号与桌面端软件账号无关。开发开关默认关闭，不能与 `-dev-v1` 同用。
+打开[网页后台](http://127.0.0.1:17839/admin/)或[客户端请求](http://127.0.0.1:17839/admin/#requests)。此端口只接受本机管理页面和管理 API，不提供设备接口。开发模式的 HTTPS 管理页也使用账号密码表单。服务端核验后签发限时的管理会话，当前标签页用 `sessionStorage` 保存短期管理令牌。刷新时重新向服务器校验并恢复所在栏目。退出、8 小时到期或服务重启后需要重新登录。开发开关默认关闭，不能与 `-dev-v1` 同用。
+
+| 开发身份 | bbolt 存储 | 用途 |
+| --- | --- | --- |
+| `admin` | 独立桶 `admin-accounts-v1` | 仅网页登录，服务启动时核对已存密码摘要 |
+| `user` | `control-v2` 桶的 `user/` 记录 | 仅桌面软件登录，通过设备与授权校验后领取脚本 |
+
+仅 `-dev-admin` 启动时初始化两个账号。原大写开发用户只迁移一次，保留 ID 和本地资料归属，旧会话撤销。不会覆盖同名普通用户，也不会在每次启动时重置密码或重新启用已停用的账号。两个账号的密码均以加盐摘要保存。平台账号另在 Chrome 官方页面登录。
 
 **常规模式**的管理页面在 [https://127.0.0.1:17837/admin/](https://127.0.0.1:17837/admin/)。管理员令牌和每台设备令牌分别生成，均建议使用 32 字节随机值编码成 64 个小写十六进制字符。对实际输入的令牌字符串求摘要，不含换行。管理员令牌仅由管理员持有，浏览器仅在当前页面内存中使用，退出或重新加载后需要重新输入。开户或重置时通过安全渠道交付初始密码，勿写入操作原因。审计记录最近 100 条可在界面查询，完整记录保存在数据库。
 
@@ -62,15 +69,17 @@ go build -o target/customers-clawer-control-dev ./cmd/control
 
 ## 本地桌面联动
 
-先启动控制服务。桌面端打包时由 `apps/app/runner/stage.mjs` 编译 `cmd/desktop-session`，Rust 通过私有标准输入输出管道交互。该组件固定连接 `https://127.0.0.1:17837`，在上面的私有配置目录中读取 `customers-clawer-desktop.pem`（登记设备的 P-256 PKCS#8 私钥）、`customers-clawer-desktop-token`（无换行的设备凭据）、`customers-clawer-tls.crt`（本机服务器证书，须含 IP SAN 和 serverAuth）及 `customers-clawer-signing.pub`（Ed25519 SPKI PEM）。开发环境可用本地证书，无须安装系统根证书。首次登录需要初始密码和新密码。调试版支持通过 `--login-stdin` 从启动器的私有管道接收一次登录输入，普通启动显示登录页。
+先启动控制服务。桌面端打包时由 `apps/app/runner/stage.mjs` 编译 `cmd/desktop-session`，Rust 通过私有标准输入输出管道交互。该组件固定连接 `https://127.0.0.1:17837`，在上面的私有配置目录中读取 `customers-clawer-desktop.pem`（登记设备的 P-256 PKCS#8 私钥）、`customers-clawer-desktop-token`（无换行的设备凭据）、`customers-clawer-tls.crt`（本机服务器证书，须含 IP SAN 和 serverAuth）及 `customers-clawer-signing.pub`（Ed25519 SPKI PEM）。开发环境可用本地证书，无须安装系统根证书。普通新开户首次登录需要初始密码和新密码。开发账号 `user` 可直接登录。调试版支持通过 `--login-stdin` 从启动器的私有管道接收一次登录输入，普通启动显示登录页。
 
 本机开发统一使用浏览器登录网页后台，不再使用历史 macOS 管理窗口或临时代理。网页和桌面端每 5 秒检查一次在线状态，桌面端登录续期间隔为 10 分钟。失联或授权失效时桌面端锁定并请求任务停止。
 
 ## 客户端请求记录
 
-网页后台的「客户端请求」展示最近 200 条添加或核验平台账号、创建获客任务和领取获客脚本的请求。展开记录可查看方法、路径、请求编号、已校验的 JSON 请求、响应状态及签发信息。签发成功时还可查看加密前的规则、实际 JWS 和 JWE 算法、密文片段、包 SHA-256 及接收公钥指纹。记录保存在服务端数据库，只有管理员可以查看。记录不含认证头、令牌、密码、Cookie、私钥或完整密文。
+网页后台的「客户端请求」展示最近 200 条添加或核验平台账号、创建获客任务和领取获客脚本的请求。展开记录可查看方法、路径、请求编号、已校验的 JSON 请求、响应状态及签发信息。签发成功时还可查看加密前的完整脚本或旧版规则、实际 JWS 和 JWE 算法、密文片段、包 SHA-256 及接收公钥指纹。记录保存在服务端数据库，只有管理员可以查看。记录不含认证头、令牌、密码、Cookie、私钥或完整密文。
 
-新增的 `POST /api/v2/platform-accounts/claim` 使用软件会话与获客授权。请求只含 `platform`、`operation`（`add` 或 `verify`）、`nonce` 和 `schema: 2`。服务端从 [account-login.json](scripts/account-login.json) 读取固定版本的登录规则，按会话公钥加密并签名。客户端验签、解密后使用规则指定的打开网页时限和身份核验时限。官方地址由客户端校验，平台登录和资料仍在本机。网页后台的「已下发」表示服务端已生成成功响应，平台是否完成登录在电脑上查看。
+新版桌面端发送 `POST /api/v2/platform-accounts/claim`，携带设备凭据、软件会话与获客授权。请求正文只含 `platform`、`operation`（`add` 或 `verify`）、`nonce` 和 `schema: 3`。服务端用平台和操作选择完整实现，绑定用户、设备、会话、授权和随机数，以 ECDH-ES 和 A256GCM 加密，再用 Ed25519 签署外层 JWS。桌面端先验签再解密，并独立验证发布签名、摘要、入口与版本。单次租约最长 90 秒，`POST /api/v2/platform-accounts/renew` 携带本次票据和代码摘要续期，总时长不超过 330 秒。旧版 `schema: 2` 继续领取规则。
+
+[脚本库](http://127.0.0.1:17839/admin/#programs)展示当前版本的 10 个入口。点击「查看代码」可展开依赖、查看函数正文和跳到入口。管理员通过 `GET /api/v2/admin/programs/{sha256}` 查阅代码。对照[客户端请求](http://127.0.0.1:17839/admin/#requests)中的签发摘要可以找回该次下发的代码。已下发只说明服务生成了成功响应，平台登录结果在桌面端查看。
 
 ## 软件账号和获客接口
 
@@ -93,17 +102,19 @@ go build -o target/customers-clawer-control-dev ./cmd/control
 
 创建、查询、领取、事件和取消沿用[任务字段说明](scripts/README.md)，路径改为 `/api/v2/acquisitions`，并遵守下列变更。
 
-1. 领取传 `schema: 2`、新 `nonce` 与本机累计 `saved`，首次为 0。仅在未上报事件时可用原 nonce 重试同一轮领取。签名加密包内新增 `userId, sessionId, grantId, accessVersion, keyThumbprint, grantUntil`，客户端须核对全部绑定。领取和心跳的租约最多 90 秒，不超过授权截止时间。
+1. 新版创建和领取均传 `schema: 3`，领取另传新 `nonce` 与本机累计 `saved`，首次为 0。仅在未上报事件时可用原 nonce 重试同一轮领取。签名加密包内新增 `userId, sessionId, grantId, accessVersion, keyThumbprint, grantUntil`，客户端须核对全部绑定。领取和心跳的租约最多 90 秒，不超过授权截止时间。
 2. 进度可另报布尔值 `platformVerified`，仅代表客户端报告。不要上传平台身份、关键词、链接、评论等内容。服务端仅核对软件账号、设备、轮次与已保存数，平台身份和本地去重由桌面端核验。
 3. 授权中断、租约到期或取消后，轮次处于 `stopping`。退出进程后改用 POST `/acquisitions/{id}/stop-ack` 提交 `attemptId, type: "stopped", stopToken`。使用领取响应中的停止凭据和原设备令牌即可，7 天内有效，仅返回确认结果。凭据遗失或过期须由原用户在原设备重新登录，核实停止后使用会话和授权头，省略停止凭据。权限中断确认后为 `interrupted`，手动继续需新 nonce；取消或发布版撤销为 `cancelled`。
 4. 401 表示凭据失效，403 表示权限、授权或首次改密限制，409 表示状态冲突，429 表示限速。停止本轮执行后先核对服务端和本地状态，不能自动重发外部操作。
 
 ## 修改和发布脚本
 
-1. 从 `scripts/releases/1` 复制一份完整目录到新版本，例如 `scripts/releases/2`。只修改新目录中的流程或平台规则，保留已经发布的文件。目录和文件只能由可信发布者写入。
-2. 检查两平台三种模式的文件、定位和超时。以匹配的桌面端版本验证页面效果。服务仅校验结构与允许的操作，不会自动访问抖音或快手。
-3. 在同一目录生成新版 `current.json`，再原子替换原文件，内容例如 `{"version":2,"revoked":[]}`。保留先前需要撤销的版本号。通过带设备、会话和授权的 `GET /api/v2/acquisitions/release` 读回版本号。第一次成功读取或创建任务会固定这版的完整配置快照。同一版本内容变化将返回 `409 version_modified`，配置损坏返回 503。
-4. 需要回滚时把 `version` 切回已验证且未撤销的版本。紧急停用旧版可以设置 `{"version":2,"revoked":[1]}`。接入后的客户端通过下一次心跳或查询收到停止要求，离线客户端最迟在本轮租约失效时停止。普通切版不会自动中断正在执行的任务。
+1. 在 [behaviors](scripts/behaviors) 修改业务代码。在 `scripts/releases/<新版本号>` 复制上一版的 `flows/`、`platforms/` 和 `account-login.json`，把登录配置的 `version` 改为新编号。保留历史目录，勿复制旧 `programs/`。
+2. 在 `scripts/behaviors` 执行 `pnpm install --frozen-lockfile` 和 `CI=true pnpm test:plugins`。用受保护的 `~/.config/codex/secrets/customers-clawer-publisher.pem` 运行 `pnpm publish:local <新版本号>`。发布公钥须匹配 [publisher.pub](internal/control/publisher.pub)。已有文件只允许按字节复现。在线签发密钥不能替代发布密钥。
+3. 审核生成的 10 份 ESM、依赖和 `programs/index.json`，核实各入口和行为。在同一目录原子替换 `scripts/current.json`，填写新版本并保留撤销列表。通过 `GET /api/v2/acquisitions/release` 与后台脚本库读回，实际领取后核对请求摘要。运行时不需要安装源码依赖。
+4. 发布后不可原地修改。回滚时切回已验证、未撤销且包含完整脚本的版本。仅有规则的 v1 无法供新版桌面端执行。紧急停用时把版本加入 `revoked`，已领取的任务在续期失败或租约失效后停止。
+
+脚本运行在本机专用 Node 任务进程中，能使用 Playwright 页面。这是可信代码执行环境，尚无抵御恶意发布者的强沙箱。只有可信发布者可签署代码。网页后台仅查看脚本，不能编辑或发布。
 
 ## 控制接口验证
 
@@ -115,7 +126,7 @@ CI=true go test -c -o target/control.test ./internal/control
 macOS 签名完成后执行下列测试，工作目录用于读取真实发布样例。测试仅使用一次性设备和临时数据库，不访问社交平台和模型。
 
 ```sh
-(cd internal/control && CI=true ../../target/control.test -test.timeout=60s -test.run '^Test(V2.*|RoutesAndEnvelope|IsolationAndLifecycle|CurrentRelease|AllowedWait|ReleaseRestartAndStop|CancelDuringBadRelease)$')
+(cd internal/control && CI=true ../../target/control.test -test.timeout=60s -test.run '^Test(DevelopmentAdmin|DevelopmentUser|DevelopmentUserRename|DevelopmentUserNameCollision|PlatformLoginScriptAndRequestHistory|CompletePrograms|CurrentRelease|V2AccessBoundary|V2RenewAndExpiry|V2SignedScriptReleaseSwitch)$')
 ```
 
 可选的管理后台浏览器回归复用 `apps/app` 已安装的 Playwright 和系统 Chrome。只在临时 HTTPS 测试服务中接受测试证书，测试完成后关闭浏览器。

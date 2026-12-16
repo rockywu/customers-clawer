@@ -14,6 +14,7 @@ import (
 )
 
 type Input struct {
+	Schema    int    `json:"schema,omitempty"`
 	RequestID string `json:"requestId"`
 	Platform  string `json:"platform"`
 	Mode      string `json:"mode"`
@@ -22,7 +23,7 @@ type Input struct {
 }
 
 func (in Input) valid() bool {
-	return validID(in.RequestID) && (in.Platform == "douyin" || in.Platform == "kuaishou") &&
+	return (in.Schema == 0 || in.Schema == 3) && validID(in.RequestID) && (in.Platform == "douyin" || in.Platform == "kuaishou") &&
 		operations[in.Mode] != nil && in.Target >= 1 && in.Target <= 10000 && (in.Filter == "none" || in.Filter == "local_any")
 }
 

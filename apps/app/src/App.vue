@@ -498,7 +498,8 @@ const settings = [
 						<div class="card kpi">
 							<small>平台账号</small><b>{{ visibleAccounts.length }}</b
 							><span v-if="issues.length" style="color: var(--bad)">{{ issues.length }} 个需要处理</span
-							><span v-else>{{ visibleAccounts.length ? '全部正常' : '尚未添加账号' }}</span>
+							><span v-else-if="visibleAccounts.some(a => a.state === 'running' && !a.verified)">正在核验</span>
+							<span v-else>{{ visibleAccounts.length ? '全部正常' : '尚未添加账号' }}</span>
 						</div>
 					</div>
 					<div class="two">
@@ -546,12 +547,14 @@ const settings = [
 												{{
 													a.state === 'captcha'
 														? '平台弹出验证，已暂停该账号今天的定时运行。打开浏览器完成验证后可恢复。'
-														: '平台登录已失效，绑定它的定时任务会被跳过。'
+														: a.state === 'unverified'
+															? a.loginStage || '未核验'
+															: '平台登录已失效，绑定它的定时任务会被跳过。'
 												}}
 											</p>
 										</div>
 										<button class="btn sm" :disabled="!live || busy" @click.stop="verify(a.id)">
-											{{ a.state === 'captcha' ? '去验证' : '重新登录' }}
+											{{ a.state === 'captcha' ? '去验证' : a.state === 'unverified' ? '核验账号' : '重新登录' }}
 										</button>
 									</div>
 									<p v-if="!issues.length" class="empty">没有需要处理的事项</p>
@@ -720,7 +723,7 @@ const settings = [
 									<span v-else>最近核验 {{ a.verified ? ago(a.verified, clock) : '—' }}</span>
 									<span class="right">
 										<button
-											v-if="accountIssue(a) || a.state === 'unverified'"
+											v-if="accountIssue(a)"
 											class="btn sm"
 											:disabled="!live || busy"
 											@click.stop="verify(a.id)"

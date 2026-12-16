@@ -284,6 +284,7 @@ onUnmounted(() => {
 			</header>
 			<div class="scroll">
 				<p v-if="status" role="status" class="bad-text">{{ status }}</p>
+				<p v-if="account.loginStage && account.state !== 'ok'" role="status" class="muted">{{ account.loginStage }}</p>
 				<div v-if="account.state === 'captcha'" class="banner" style="margin: 0" role="status">
 					<p>平台要求验证。请在这个账号专用的浏览器窗口完成验证。今天的定时运行已暂停，完成后恢复。</p>
 					<button class="btn" :disabled="!live || busy" @click="$emit('verify', account.id)">去验证</button>
@@ -386,7 +387,8 @@ onUnmounted(() => {
 					移除账号
 				</button>
 				<div class="right">
-					<button class="btn" disabled>重新核验</button
+					<button class="btn" :disabled="!live || busy || account.removed || account.state === 'running'"
+						@click="$emit('verify', account.id)">重新核验</button
 					><button class="btn primary" @click="$emit('navigate', 'tasks', { new: '1', acc: account.id })">
 						用此账号开始获客
 					</button>

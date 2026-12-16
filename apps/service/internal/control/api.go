@@ -106,11 +106,12 @@ func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server,
 		for _, p := range []string{"GET " + v2 + "/me", "POST " + v2 + "/auth/refresh", "POST " + v2 + "/auth/logout", "POST " + v2 + "/acquisition-grants"} {
 			s.mux.HandleFunc(p, s.sessionRoute)
 		}
-		for _, p := range []string{"GET " + v2 + "/admin/users", "POST " + v2 + "/admin/users", "POST " + v2 + "/admin/users/{id}/reset-password", "PUT " + v2 + "/admin/users/{id}/acquisition-access", "POST " + v2 + "/admin/sessions/{id}/revoke"} {
+		for _, p := range []string{"GET " + v2 + "/admin/programs/{hash}", "GET " + v2 + "/admin/users", "POST " + v2 + "/admin/users", "POST " + v2 + "/admin/users/{id}/reset-password", "PUT " + v2 + "/admin/users/{id}/acquisition-access", "POST " + v2 + "/admin/sessions/{id}/revoke"} {
 			s.mux.HandleFunc(p, s.adminRoute)
 		}
 		s.mux.HandleFunc("POST "+routes+"/{id}/stop-ack", s.stopAck)
 		s.mux.HandleFunc("POST "+platformLoginPath, s.platformLogin)
+		s.mux.HandleFunc("POST "+v2+"/platform-accounts/renew", s.renewLogin)
 		s.mountUI()
 	}
 	s.mux.HandleFunc("GET "+routes+"/release", s.release)
@@ -243,7 +244,7 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	var in Input
 	s.run(w, r, &in, func(b *bolt.Bucket, d device, now int64) (any, error) {
-		if !in.valid() {
+		if !in.valid() || (in.Schema == 3 && d.auth == nil) {
 			return nil, bad
 		}
 		owner := d.id
@@ -264,6 +265,11 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		v, err := s.current(b)
 		if err != nil {
 			return nil, err
+		}
+		if in.Schema == 3 {
+			if _, err := s.program(b, v, in.Platform+"."+in.Mode); err != nil {
+				return nil, err
+			}
 		}
 		rec := record{Status: Status{ID: newID(), Version: v, State: "ready"}, Input: in, Owner: d.id, User: d.userID()}
 		if err = b.Put(key, []byte(rec.ID)); err != nil {
@@ -371,7 +377,11 @@ type claimResponse struct {
 func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 	var req claimRequest
 	s.job(w, r, &req, func(b *bolt.Bucket, d device, now int64, rec *record) (any, error) {
-		if !validID(req.Nonce) || req.Schema != d.schema() || (d.auth != nil && (req.Saved == nil || *req.Saved != rec.Saved)) || (d.auth == nil && req.Saved != nil) {
+		schema := d.schema()
+		if rec.Input.Schema == 3 && d.auth != nil {
+			schema = 3
+		}
+		if !validID(req.Nonce) || req.Schema != schema || (d.auth != nil && (req.Saved == nil || *req.Saved != rec.Saved)) || (d.auth == nil && req.Saved != nil) {
 			return nil, bad
 		}
 		key := []byte("nonce/" + rec.ID + "/" + req.Nonce)
@@ -404,9 +414,16 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		m := Manifest{
-			Schema: d.schema(), ID: rec.ID, Attempt: rec.Attempt, Device: d.id, Nonce: req.Nonce,
+			Schema: schema, ID: rec.ID, Attempt: rec.Attempt, Device: d.id, Nonce: req.Nonce,
 			Issued: rec.Issued, Expires: rec.Until, Version: rec.Version, Saved: rec.Saved,
 			Input: rec.Input, Scripts: rel.scripts(rec.Input),
+		}
+		if schema == 3 {
+			prog, err := s.program(b, rec.Version, rec.Input.Platform+"."+rec.Input.Mode)
+			if err != nil {
+				return nil, err
+			}
+			m.Program = prog
 		}
 		var stopToken string
 		if d.auth != nil {
@@ -421,6 +438,9 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 		}
 		if trace := requestTrace(r); trace != nil {
 			trace.Script = m.Scripts
+			if m.Program != nil {
+				trace.Program = &m.Program.ProgramInfo
+			}
 			trace.KeyThumbprint = d.auth.Thumb
 		}
 		return claimResponse{rec.Status, token, stopToken, rec.StopUntil}, nil
@@ -496,7 +516,7 @@ func (s *Server) stopAck(w http.ResponseWriter, r *http.Request) {
 				return nil, denied
 			}
 		} else {
-			if _, err := authorize(b, r, &d, now, true); err != nil {
+			if _, err := s.authorize(b, r, &d, now, true); err != nil {
 				return nil, err
 			}
 			if rec.User != d.userID() {

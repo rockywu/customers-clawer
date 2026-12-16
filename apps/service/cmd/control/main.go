@@ -61,6 +61,9 @@ func main() {
 			if setupErr != nil {
 				log.Fatal(setupErr)
 			}
+			if err := handler.EnsureDevUser(filepath.Join(secrets, "customers-clawer-dev-user-password")); err != nil {
+				log.Fatal(err)
+			}
 			listener, listenErr := net.Listen("tcp", control.DevAdminAddr)
 			if listenErr != nil {
 				log.Fatal(listenErr)

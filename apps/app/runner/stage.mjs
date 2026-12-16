@@ -7,13 +7,11 @@ import { fileURLToPath } from 'node:url';
 const output = fileURLToPath(new URL('./dist/', import.meta.url));
 const resolve = createRequire(import.meta.url).resolve;
 writeFileSync(join(output, 'package.json'), '{"type":"module","private":true}\n');
+copyFileSync(fileURLToPath(new URL('../../service/internal/control/publisher.pub', import.meta.url)), join(output, 'publisher.pub'));
 const playwright = resolve('playwright/package.json');
 for (const name of [
   'playwright',
   'playwright-core',
-  'playwright-tools',
-  'douyin-crawler',
-  'kuaishou-crawler',
 ]) {
   const manifest =
     name === 'playwright-core'
@@ -22,8 +20,7 @@ for (const name of [
   const dest = join(output, 'node_modules', name);
   mkdirSync(dest, { recursive: true });
   copyFileSync(manifest, join(dest, 'package.json'));
-  const paths = ['playwright', 'playwright-core'].includes(name)
-    ? [
+  const paths = [
         'lib',
         'index.js',
         'index.mjs',
@@ -32,8 +29,7 @@ for (const name of [
         'ThirdPartyNotices.txt',
         'browsers.json',
         'bin',
-      ]
-    : ['dist'];
+      ];
   for (const part of paths) {
     const src = join(dirname(manifest), part);
     if (!existsSync(src)) continue;

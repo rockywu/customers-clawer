@@ -613,3 +613,49 @@ dialog::backdrop {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+
+#program-detail {
+	width: min(1040px, 95vw);
+	max-height: 94vh;
+	padding: 0;
+}
+.program-body {
+	padding: 0 24px 24px;
+}
+.program-info {
+	padding: 16px 0;
+	color: var(--muted);
+}
+.program-info code {
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+.program-info details {
+	margin-top: 12px;
+}
+#program-modules {
+	max-height: 140px;
+	overflow: auto;
+}
+.program-tools {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+#program-code {
+	margin: 6px 0 0;
+	height: min(54vh, 610px);
+	overflow: auto;
+	padding: 18px;
+	color: #e4ebfa;
+	background: #152443;
+	border-radius: 10px;
+	font: 13px/1.65 ui-monospace, monospace;
+	white-space: pre;
+	tab-size: 2;
+}
+#view-program {
+	margin-top: 12px;
+}
+nav { gap: 4px; }
+.bar { gap: 28px; }

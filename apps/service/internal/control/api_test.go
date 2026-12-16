@@ -129,7 +129,7 @@ func (c *client) call(path string, body any, want int) result {
 	c.Helper()
 	return c.request(c.token, path, body, want)
 }
-func input() Input { return Input{newID(), "douyin", "keyword", 3, "local_any"} }
+func input() Input { return Input{0, newID(), "douyin", "keyword", 3, "local_any"} }
 func (c *client) claim(path, nonce string, want int) result {
 	c.Helper()
 	return c.call(path+"/claim", map[string]any{"schema": 1, "nonce": nonce}, want)

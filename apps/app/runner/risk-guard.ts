@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { BrowserContext, CDPSession, Dialog, Frame, Page } from 'playwright';
-import { boundedOperation } from 'playwright-tools/runtime';
+import { boundedOperation } from './bounded-operation.js';
 import {
   captureVerificationSnapshot,
   inspectVerificationSnapshot,

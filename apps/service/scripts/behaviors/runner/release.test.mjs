@@ -4,7 +4,7 @@ import test from 'node:test';
 import { applyRelease } from './dist/release.js';
 import { crawlers } from './dist/platforms.mjs';
 
-const scriptsRoot = new URL('../../service/scripts/releases/1/', import.meta.url);
+const scriptsRoot = new URL('../../releases/1/', import.meta.url);
 const read = async (path) => JSON.parse(await readFile(new URL(path, scriptsRoot), 'utf8'));
 const selector = 'input[data-test-search]';
 

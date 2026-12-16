@@ -19,7 +19,7 @@ struct Active {
     platform: Platform,
     profile: String,
     input: ChildStdin,
-    collecting: bool,
+    account_lease: Option<Value>,
     cancelled: bool,
 }
 #[derive(Default)]
@@ -52,13 +52,17 @@ impl Workers {
         if let Ok(mut active) = self.0.lock() {
             let db = open(&current.store);
             for (id, run) in active.iter_mut() {
-                if !run.collecting || run.cancelled {
+                if run.cancelled {
                     continue;
                 }
                 let sent = Instant::now();
-                let result = db.as_ref().map_err(|_| STORAGE.to_owned())
+                let result = if let Some(lease) = &run.account_lease {
+                    session::send(&current.pipe, lease.clone())
+                } else {
+                    db.as_ref().map_err(|_| STORAGE.to_owned())
                     .and_then(|db| counts(db,*id))
                     .and_then(|(saved,verified)|session::send(&current.pipe,json!({"op":"progress","job":id.to_string(),"platform":run.platform,"saved":saved,"verified":verified})))
+                }
                     .and_then(|reply| write_lease(&mut run.input, &reply, sent));
                 if result.is_err() {
                     let _ = run.input.write_all(b"stop\n");
@@ -270,6 +274,7 @@ pub(super) fn launch_authorized(
     current: &Connected,
     workers: &Workers,
     account_id: &str,
+    adding: bool,
     draft: Option<Draft>,
     schedule_id: Option<&str>,
 ) -> Result<i64, String> {
@@ -294,6 +299,9 @@ pub(super) fn launch_authorized(
         "kuaishou" => Platform::Kuaishou,
         _ => return Err(STORAGE.into()),
     };
+    if adding && (owner.is_some() || draft.is_some()) {
+        return Err("账号状态已变化，请刷新后重试。".into());
+    }
     let config = config(platform, draft)?;
     if config.is_some() && owner.is_none() {
         return Err("请先核验平台账号。".into());
@@ -326,7 +334,7 @@ pub(super) fn launch_authorized(
         let draft: Draft = serde_json::from_str(raw).map_err(|_| STORAGE)?;
         json!({"op":"claim","job":id.to_string(),"platform":platform,"mode":draft.mode,"target":draft.target,"filter":if draft.keywords.is_empty(){"none"}else{"local_any"}})
     } else {
-        json!({"op":"platform_login","platform":platform,"mode":if owner.is_some(){"verify"}else{"add"}})
+        json!({"op":"platform_login","platform":platform,"mode":if adding{"add"}else{"verify"}})
     };
     let sent = Instant::now();
     let grant = session::send(&transport, operation).and_then(|reply| {
@@ -400,12 +408,17 @@ pub(super) fn launch_authorized(
         return Err("无法启动采集组件，请检查安装包。".into());
     };
     let mut input = child.stdin.take().ok_or(LOCK)?;
+    let account_lease = (!collecting).then(|| json!({
+        "op":"account_lease", "ticket":grant.0["ticket"], "sha256":grant.0["scripts"]["sha256"]
+    }));
     {
         let (mut grant, deadline) = grant;
         let scripts = grant["scripts"].take();
         let frame = json!({"op":if collecting{"start"}else{"authorize"},"scriptVersion":grant["scriptVersion"],
-            "scripts":scripts,"leaseMs":deadline.saturating_duration_since(Instant::now()).as_millis() as u64});
-        if serde_json::to_writer(&mut input, &frame).is_err() || input.write_all(b"\n").is_err() {
+            "scripts":scripts,"adding":adding,"leaseMs":deadline.saturating_duration_since(Instant::now()).as_millis() as u64});
+        let mut payload = serde_json::to_vec(&frame).map_err(|_| LOCK)?;
+        payload.push(b'\n');
+        if payload.len() > 2 * 1024 * 1024 || input.write_all(&payload).is_err() {
             drop(input);
             let _ = child.wait();
             if collecting {
@@ -428,7 +441,7 @@ pub(super) fn launch_authorized(
             platform,
             profile: account_id.to_owned(),
             input,
-            collecting,
+            account_lease,
             cancelled: false,
         },
     );

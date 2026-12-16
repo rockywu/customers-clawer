@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	bolt "go.etcd.io/bbolt"
@@ -20,7 +21,7 @@ type platformLoginRequest struct {
 
 func (in platformLoginRequest) valid() bool {
 	return (in.Platform == "douyin" || in.Platform == "kuaishou") &&
-		(in.Operation == "add" || in.Operation == "verify") && validID(in.Nonce) && in.Schema == 2
+		(in.Operation == "add" || in.Operation == "verify") && validID(in.Nonce) && (in.Schema == 2 || in.Schema == 3)
 }
 
 type PlatformLoginPlan struct {
@@ -44,6 +45,8 @@ type platformLoginRelease struct {
 }
 
 type PlatformLoginManifest struct {
+	Program *Program `json:"program,omitempty"`
+	Ticket  string   `json:"ticket,omitempty"`
 	Binding
 	Kind      string            `json:"kind"`
 	Schema    int               `json:"schema"`
@@ -68,6 +71,32 @@ func (s *Server) platformLogin(w http.ResponseWriter, r *http.Request) {
 	s.run(w, r, &in, func(b *bolt.Bucket, d device, now int64) (any, error) {
 		if !in.valid() {
 			return nil, bad
+		}
+		if in.Schema == 3 {
+			p, err := policy(s.dir)
+			if err != nil || slices.Contains(p.Revoked, p.Version) {
+				return nil, unavailable
+			}
+			program, err := s.program(b, p.Version, in.Platform+"."+in.Operation)
+			if err != nil {
+				return nil, err
+			}
+			m := PlatformLoginManifest{Binding: d.auth.Binding, Kind: "platform_account_login", Schema: 3, Device: d.id, Platform: in.Platform,
+				Operation: in.Operation, Nonce: in.Nonce, Version: p.Version, Issued: now, Expires: min(now+leaseSeconds, d.auth.GrantUntil),
+				Program: program, Ticket: newID()}
+			envelope, err := s.seal(d, m)
+			if err != nil {
+				return nil, err
+			}
+			lease := loginLease{d.auth.Binding, d.id, program.SHA256, p.Version, m.Expires, now + 330}
+			if err = save(b, "login-lease/"+m.Ticket, lease); err != nil {
+				return nil, err
+			}
+			if trace := requestTrace(r); trace != nil {
+				trace.Program = &program.ProgramInfo
+				trace.KeyThumbprint = d.auth.Thumb
+			}
+			return platformLoginResponse{p.Version, m.Expires, envelope}, nil
 		}
 		var rel platformLoginRelease
 		if err := readJSON(filepath.Join(s.dir, "account-login.json"), &rel); err != nil ||

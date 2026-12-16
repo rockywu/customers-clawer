@@ -42,6 +42,7 @@ export type Query = Record<string, string | undefined>;
 export type Navigate = (page: Page, query?: Query) => void;
 
 export interface Account {
+	loginStage?: string | null;
 	id: string;
 	platform: Platform;
 	name: string;
@@ -202,5 +203,5 @@ export function progress(task: Task) {
 	return Math.min(100, task.target ? (task.saved / task.target) * 100 : 0) + '%';
 }
 export function accountIssue(account: Account) {
-	return account.state === 'relogin' || account.state === 'captcha';
+	return account.state === 'relogin' || account.state === 'captcha' || account.state === 'unverified';
 }

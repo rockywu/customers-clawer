@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	bolt "go.etcd.io/bbolt"
 )
 
 func TestDevelopmentAdmin(t *testing.T) {
@@ -91,4 +93,85 @@ func TestDevelopmentAdmin(t *testing.T) {
 	request(web, admin+"users", "", second, 200)
 	c.clock = c.clock.Add(8 * time.Hour)
 	request(web, admin+"users", "", second, 403)
+}
+
+func TestDevelopmentUser(t *testing.T) {
+	c := fixture(t, true)
+	path := c.path + "/admin-password"
+	desktop := c.path + "/desktop-password"
+	pw := secret()
+	must(t, os.WriteFile(path, []byte(secret()), 0600))
+	must(t, os.WriteFile(desktop, []byte(pw), 0600))
+	if c.api.EnsureDevUser(desktop) == nil {
+		t.Fatal("development user enabled outside development")
+	}
+	_, err := c.api.EnableDevAdmin(path)
+	must(t, err)
+	must(t, c.api.EnsureDevUser(desktop))
+	must(t, c.api.EnsureDevUser(desktop))
+	admin, dev, _ := c.actors()
+	state := admin.get("/admin/users", 200)
+	if len(state.Users) != 1 || state.Users[0].Name != "user" || state.Users[0].Change || len(state.Audit) != 1 {
+		t.Fatal("wrong account scope")
+	}
+	a, _, _ := dev.login("user", pw, "")
+	a.get("/me", 200)
+	a.get("/admin/users", 403)
+	c.close()
+	c.start()
+	a.get("/me", 401)
+}
+
+func TestDevelopmentUserRename(t *testing.T) {
+	c := fixture(t, true)
+	path, desktop := c.path+"/admin-password", c.path+"/desktop-password"
+	oldPassword, newPassword := secret(), secret()
+	must(t, os.WriteFile(path, []byte(secret()), 0600))
+	must(t, os.WriteFile(desktop, []byte(newPassword), 0600))
+	_, err := c.api.EnableDevAdmin(path)
+	must(t, err)
+	old := user{account: account{ID: newID(), Name: "User", Enabled: true, Version: 1}, Development: true}
+	setPassword(&old, oldPassword)
+	_, err = c.api.update(func(b *bolt.Bucket, _ int64) (any, error) {
+		if err := b.Put([]byte("name/"+old.Name), []byte(old.ID)); err != nil {
+			return nil, err
+		}
+		return nil, save(b, "user/"+old.ID, old)
+	})
+	must(t, err)
+	admin, device, _ := c.actors()
+	before, _, _ := device.login(old.Name, oldPassword, "")
+	must(t, c.api.EnsureDevUser(desktop))
+	before.get("/me", 401)
+	for _, credentials := range [][2]string{{old.Name, newPassword}, {"user", oldPassword}} {
+		_, proof := device.proof()
+		device.post("/auth/login", fields{"username": credentials[0], "password": credentials[1], "proof": proof}, 401)
+	}
+	after, auth, _ := device.login("user", newPassword, "")
+	must(t, c.api.EnsureDevUser(desktop))
+	after.get("/me", 200)
+	state := admin.get("/admin/users", 200)
+	if auth.User != old.ID || len(state.Users) != 1 || state.Users[0].Name != "user" ||
+		state.Users[0].Version != old.Version+1 || len(state.Audit) != 1 || state.Audit[0].Action != "reset" {
+		t.Fatal("migration lost the original user or was applied more than once")
+	}
+}
+
+func TestDevelopmentUserNameCollision(t *testing.T) {
+	c := fixture(t, true)
+	path, desktop := c.path+"/admin-password", c.path+"/desktop-password"
+	must(t, os.WriteFile(path, []byte(secret()), 0600))
+	must(t, os.WriteFile(desktop, []byte(secret()), 0600))
+	admin, device, _ := c.actors()
+	pw := secret()
+	id := admin.create("user", pw)
+	_, err := c.api.EnableDevAdmin(path)
+	must(t, err)
+	if c.api.EnsureDevUser(desktop) == nil {
+		t.Fatal("ordinary user with the same name should block seeding")
+	}
+	_, auth, _ := device.login("user", pw, secret())
+	if auth.User != id {
+		t.Fatal("ordinary account replaced")
+	}
 }

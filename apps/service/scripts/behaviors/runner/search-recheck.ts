@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Page } from 'playwright';
-import { PlatformRiskGuard } from './risk-guard.js';
+import type { Host } from './account.js';
 
 // A separate, read-only check before collection. No challenge interactions or retries.
 export async function recheckSearch(
@@ -9,17 +9,11 @@ export async function recheckSearch(
   signal: AbortSignal,
   report: (stage: string) => void,
   searchSelector: string,
+  guard: ReturnType<Host['observer']>,
 ) {
   const input = page.locator(searchSelector).filter({ visible: true });
   // The initial tab is 综合. Only the collector, after selecting 视频, can require video cards.
   const results = page.locator('#search-result-container');
-  const guard = new PlatformRiskGuard(
-    page.context(),
-    async (reason) => {
-      throw reason;
-    },
-    { mode: 'manual-recheck' },
-  );
   const deadline = Date.now() + 300000;
   let submitted = false;
   let clearSince = 0;
