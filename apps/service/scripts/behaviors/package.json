@@ -6,7 +6,7 @@
   "scripts": {
     "build": "pnpm --recursive --filter './plugins/**' run build && tsc -p runner/tsconfig.json",
     "check:routes": "pnpm build && node runner/check-routes.mjs",
-    "test:plugins": "pnpm check:routes && node --test runner/identity.test.mjs runner/release.test.mjs plugins/kuaishou-crawler/dist/keyword-player.test.js plugins/ai-commenting/dist/lead-intent.test.js && vitest run plugins/ai-commenting/tests/index.test.ts plugins/playwright-tools/tests/hosted-comment-pages.test.ts plugins/playwright-tools/tests/send-intent-gate.test.ts plugins/playwright-tools/tests/comment-verification-continuation.test.ts",
+    "test:plugins": "pnpm check:routes && node --test runner/semantic.test.mjs runner/identity.test.mjs runner/release.test.mjs plugins/kuaishou-crawler/dist/keyword-player.test.js plugins/ai-commenting/dist/lead-intent.test.js && vitest run plugins/ai-commenting/tests/index.test.ts plugins/playwright-tools/tests/hosted-comment-pages.test.ts plugins/playwright-tools/tests/send-intent-gate.test.ts plugins/playwright-tools/tests/comment-verification-continuation.test.ts",
     "publish:local": "pnpm build && node publish.mjs"
   },
   "devDependencies": {

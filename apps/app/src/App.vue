@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
+import LeadSource from './workspace/LeadSource.vue';
 import Avatar from './workspace/Avatar.vue';
 import Icon from './workspace/Icon.vue';
 import TaskRow from './workspace/TaskRow.vue';
@@ -8,6 +9,9 @@ import RunTimeline from './workspace/RunTimeline.vue';
 import WorkspaceDialog from './workspace/WorkspaceDialog.vue';
 import { PREVIEW_DATE, previewData } from './workspace/fixtures';
 import {
+	ARCHIVE,
+	DELIVERY,
+	INTENT,
 	ACCOUNT_STATES,
 	COLORS,
 	MODES,
@@ -96,7 +100,10 @@ async function action<T>(op: string, args: Record<string, unknown> = {}, after?:
 	status.value = '';
 	++generation;
 	try {
-		const result = await invoke<T>('workspace_action', { sessionId: props.sessionId, action: { op, ...args } });
+		const result = await invoke<T>('workspace_action', {
+			sessionId: props.sessionId,
+			action: { op, ...args },
+		});
 		if (!alive) return;
 		after?.(result);
 		await readWorkspace();
@@ -178,17 +185,36 @@ function exportLeads() {
 			lead.name,
 			lead.comment,
 			lead.profile ?? '',
+			lead.entry ?? '',
+			lead.detail?.title ?? '',
+			lead.source ?? '',
+			lead.detail?.contentId ?? '',
+			lead.commentId ?? '',
+			lead.published ?? '',
+			INTENT[lead.detail?.score ?? 0],
+			lead.detail?.demand ?? '',
+			lead.detail?.reason ?? '',
+			lead.detail?.scenario ?? '',
+			lead.detail?.draft ?? '',
+			lead.detail?.delivery ? DELIVERY[lead.detail.delivery] : '',
+			lead.archive ? ARCHIVE[lead.archive] : '',
 			accounts.value[lead.account]?.name ?? '',
 			lead.task,
-			when(lead.at, clock.value),
+			new Date(lead.at).toISOString(),
 		]
 			.map(cells)
 			.join(','),
 	);
 	const url = URL.createObjectURL(
-		new Blob(['\ufeff昵称,线索内容,主页,平台账号,任务,时间\n', rows.join('\n')], {
-			type: 'text/csv;charset=utf-8',
-		}),
+		new Blob(
+			[
+				'\ufeff昵称,原评论,主页,任务来源,作品标题,作品或直播间地址,内容编号,评论编号,评论发布时间,意向,客户需求,判断依据,场景,回复内容,回复状态,归档状态,平台账号,任务,时间\n',
+				rows.join('\n'),
+			],
+			{
+				type: 'text/csv;charset=utf-8',
+			},
+		),
 	);
 	const download = document.createElement('a');
 	download.href = url;
@@ -267,7 +293,10 @@ const calendar = computed(() =>
 );
 const nextRuns = computed(() =>
 	Object.fromEntries(
-		data.schedules.map((item) => [item.id, occurrences(item.rule, +clock.value, midnight(clock.value, 30))[0]]),
+		data.schedules.map((item) => [
+			item.id,
+			occurrences(item.rule, +clock.value, midnight(clock.value, 30))[0],
+		]),
 	),
 );
 const taskFilters = [
@@ -293,9 +322,23 @@ const scheduleTabs = [
 ] as const;
 const scheduleView = computed(() => scheduleTabs.find(([key]) => key === query.value.view)?.[0] || 'list');
 const leadLimit = ref(30);
+const leadSearch = ref('');
+const intent = ref('');
 const filteredLeads = computed(() =>
 	data.leads.filter(
 		(lead) =>
+			(!intent.value || String(lead.detail?.score ?? 0) === intent.value) &&
+			(!leadSearch.value.trim() ||
+				[
+					lead.name,
+					lead.entry,
+					lead.comment,
+					lead.source,
+					lead.commentId,
+					lead.detail?.title,
+					lead.detail?.demand,
+					lead.detail?.scenario,
+				].some((v) => v?.toLowerCase().includes(leadSearch.value.trim().toLowerCase()))) &&
 			(!query.value.account || lead.account === query.value.account) &&
 			(!query.value.task || String(lead.task) === query.value.task) &&
 			(!query.value.date || fromDate(lead.at) === query.value.date),
@@ -308,7 +351,7 @@ function fromDate(timestamp: number) {
 		.join('-');
 }
 const sentinel = ref<HTMLElement>();
-watch([() => query.value.account, () => query.value.task, () => query.value.date], () => {
+watch([intent, leadSearch, () => query.value.account, () => query.value.task, () => query.value.date], () => {
 	leadLimit.value = 30;
 });
 watch(sentinel, (element, _, cleanup) => {
@@ -408,7 +451,9 @@ watch(
 	{ flush: 'pre' },
 );
 const dialogKey = computed(() =>
-	[page.value, query.value.open, query.value.add, query.value.new, query.value.edit, query.value.acc].join('/'),
+	[page.value, query.value.open, query.value.add, query.value.new, query.value.edit, query.value.acc].join(
+		'/',
+	),
 );
 const settings = [
 	{ key: 'autostart', label: '开机自动启动', help: '开机后在后台启动并显示在托盘，不弹出窗口' },
@@ -418,7 +463,11 @@ const settings = [
 		help: '关掉窗口后定时任务继续运行；从托盘菜单选择“退出”才会真正关闭',
 	},
 	{ key: 'autorun', label: '自动执行定时任务', help: '关闭后所有定时规则暂停，到点只记录“已暂停”' },
-	{ key: 'sleepGuard', label: '运行任务时防止电脑休眠', help: '只在有任务运行时生效，任务结束后恢复系统设置' },
+	{
+		key: 'sleepGuard',
+		label: '运行任务时防止电脑休眠',
+		help: '只在有任务运行时生效，任务结束后恢复系统设置',
+	},
 ] as const;
 </script>
 
@@ -498,7 +547,9 @@ const settings = [
 						<div class="card kpi">
 							<small>平台账号</small><b>{{ visibleAccounts.length }}</b
 							><span v-if="issues.length" style="color: var(--bad)">{{ issues.length }} 个需要处理</span
-							><span v-else-if="visibleAccounts.some(a => a.state === 'running' && !a.verified)">正在核验</span>
+							><span v-else-if="visibleAccounts.some((a) => a.state === 'running' && !a.verified)"
+								>正在核验</span
+							>
 							<span v-else>{{ visibleAccounts.length ? '全部正常' : '尚未添加账号' }}</span>
 						</div>
 					</div>
@@ -554,7 +605,9 @@ const settings = [
 											</p>
 										</div>
 										<button class="btn sm" :disabled="!live || busy" @click.stop="verify(a.id)">
-											{{ a.state === 'captcha' ? '去验证' : a.state === 'unverified' ? '核验账号' : '重新登录' }}
+											{{
+												a.state === 'captcha' ? '去验证' : a.state === 'unverified' ? '核验账号' : '重新登录'
+											}}
 										</button>
 									</div>
 									<p v-if="!issues.length" class="empty">没有需要处理的事项</p>
@@ -693,7 +746,9 @@ const settings = [
 											}}{{ a.remark ? (a.handle ? ' · ' : '') + a.remark : '' }}</span
 										>
 									</div>
-									<span class="tag" :class="ACCOUNT_STATES[a.state][1]">{{ ACCOUNT_STATES[a.state][0] }}</span>
+									<span class="tag" :class="ACCOUNT_STATES[a.state][1]">{{
+										ACCOUNT_STATES[a.state][0]
+									}}</span>
 								</div>
 								<div v-for="task in running.filter((item) => item.account === a.id)" :key="task.id">
 									<p class="small muted ellipsis">{{ MODES[task.mode] }} · {{ task.stage }}</p>
@@ -949,7 +1004,18 @@ const settings = [
 				</template>
 
 				<template v-else-if="page === 'leads'">
-					<div class="toolbar">
+					<div class="toolbar" style="flex-wrap: wrap">
+						<input
+							v-model="leadSearch"
+							class="input select-inline"
+							type="search"
+							placeholder="搜索昵称、原评论或作品"
+							aria-label="搜索线索"
+						/>
+						<select class="input select-inline" v-model="intent" aria-label="按意向筛选">
+							<option value="">全部意向</option>
+							<option v-for="(label, i) in INTENT" :value="String(i)" :key="i">{{ label }}</option>
+						</select>
 						<select
 							class="input select-inline"
 							:value="query.account ?? ''"
@@ -985,9 +1051,7 @@ const settings = [
 							aria-label="按日期筛选"
 							@change="patch({ date: ($event.target as HTMLInputElement).value })"
 						/>
-						<span class="muted small"
-							>共 {{ filteredLeads.length }} 人 · 线索只保存在本机，不会自动发送消息</span
-						>
+						<span class="muted small">共 {{ filteredLeads.length }} 条</span>
 						<div class="right">
 							<button class="btn" :disabled="!live || !filteredLeads.length" @click="exportLeads">
 								导出表格
@@ -1000,7 +1064,7 @@ const settings = [
 								<Avatar :name="lead.name" :color="(lead.id + 3) % COLORS.length" />
 								<div style="min-width: 0">
 									<b>{{ lead.name }}</b> <span class="faint small">· {{ when(lead.at, clock) }}</span>
-									<p>{{ lead.comment }}</p>
+									<LeadSource :lead="lead" />
 									<p class="muted small">
 										来自 {{ accounts[lead.account]?.name }} 的任务 #{{ lead.task }} ·
 										{{ PLATFORMS[accounts[lead.account].platform] }}
@@ -1010,7 +1074,12 @@ const settings = [
 							</div>
 						</div>
 						<p v-if="!filteredLeads.length" class="empty">没有符合条件的线索</p>
-						<div v-else-if="leadLimit < filteredLeads.length" ref="sentinel" :key="leadLimit" class="sentinel">
+						<div
+							v-else-if="leadLimit < filteredLeads.length"
+							ref="sentinel"
+							:key="leadLimit"
+							class="sentinel"
+						>
 							正在加载更多…
 						</div>
 						<div v-else class="sentinel">已经到底了</div>
@@ -1042,7 +1111,8 @@ const settings = [
 						<div>
 							<div class="item">
 								<div>
-									<b>同时运行的浏览器窗口</b><small>每个平台账号同时只跑一个任务；超过上限的任务排队等待</small>
+									<b>同时运行的浏览器窗口</b
+									><small>每个平台账号同时只跑一个任务；超过上限的任务排队等待</small>
 								</div>
 								<div class="stepper">
 									<button
@@ -1063,7 +1133,8 @@ const settings = [
 							</div>
 							<div class="item">
 								<div>
-									<b>到点或出问题时发系统通知</b><small>例如：平台要求验证、平台登录失效、定时任务被跳过</small>
+									<b>到点或出问题时发系统通知</b
+									><small>例如：平台要求验证、平台登录失效、定时任务被跳过</small>
 								</div>
 								<button
 									class="switch"

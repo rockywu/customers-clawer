@@ -1,0 +1,17 @@
+{
+  "platform": "douyin",
+  "keyword": {
+    "search": "input[data-e2e=\"searchbar-input\"]",
+    "cards": "#search-result-container :is(a[href*=\"/video/\"], a[href*=\"/note/\"], a[href*=\"modal_id=\"], #waterFallScrollContainer div[id^=\"waterfall_item_\"]):visible",
+    "commentButton": "[data-e2e=\"feed-comment-icon\"], [data-e2e=\"comment-icon\"]"
+  },
+  "peer": {
+    "cards": "[data-e2e=\"user-post-list\"] li",
+    "commentButton": "[data-e2e=\"feed-comment-icon\"], [data-e2e=\"comment-icon\"]"
+  },
+  "live": {
+    "liveRows": "[data-e2e=\"chat-message\"][data-message-id], [data-msg-id]",
+    "liveText": "[data-e2e=\"chat-message-text\"], .webcast-chatroom___content-with-emoji-text",
+    "liveUser": "a[href*=\"/user/\"]"
+  }
+}

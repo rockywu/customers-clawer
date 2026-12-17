@@ -20,11 +20,17 @@ const available = computed(() =>
 );
 const placeholder = computed(() => {
 	const { platform, mode } = fields.value;
-	if (mode === 'keyword') return '例如：小户型装修';
+	if (mode === 'keyword')
+		return fields.value.ai ? '选填，留空时 AI 根据目标客户生成搜索词' : '例如：小户型装修';
 	if (platform === 'douyin')
 		return mode === 'peer' ? 'https://www.douyin.com/user/…' : 'https://live.douyin.com/…';
 	return mode === 'peer' ? 'https://www.kuaishou.com/profile/…' : 'https://live.kuaishou.com/u/…';
 });
+function toggleAI(enabled: boolean) {
+	fields.value.ai = enabled
+		? { target: '', goal: '', keywords: '', forbidden: '', strict: false, send: false, rules: [] }
+		: null;
+}
 function setPlatform(platform: Platform) {
 	if (fields.value.platform === platform) return;
 	fields.value.platform = platform;
@@ -76,7 +82,8 @@ function toggleAccount(id: string) {
 		/></label>
 		<div class="fr">
 			<label class="f"
-				>评论关键词 <small>选填，最多 10 个，命中任意一个即保存</small
+				>评论关键词
+				<small>{{ fields.ai ? '选填，辅助判断语义' : '选填，最多 10 个，命中任意一个即保存' }}</small
 				><input v-model="fields.words" class="input" placeholder="用逗号分隔，例如：价格，怎么联系"
 			/></label>
 			<label class="f"
@@ -89,6 +96,30 @@ function toggleAccount(id: string) {
 					required
 			/></label>
 		</div>
+		<label
+			><input
+				type="checkbox"
+				:checked="!!fields.ai"
+				@change="toggleAI(($event.target as HTMLInputElement).checked)"
+			/>
+			用 AI 筛选目标客户</label
+		>
+		<label v-if="fields.ai" class="f"
+			>目标客户描述
+			<textarea
+				v-model="fields.ai.target"
+				class="input"
+				rows="3"
+				maxlength="1000"
+				required
+				placeholder="例如：想报名短视频培训的初学者，排除同行招生"
+			></textarea>
+			<span class="small"
+				>按作品分批分析，只有符合条件的不同客户计入目标。MiniMax
+				将处理任务描述、作品文字和评论文本，按调用计费。</span
+			>
+		</label>
+		<span class="small muted">保存的客户资料、来源、评论与回复记录会归档到当前账号的服务端。</span>
 	</fieldset>
 	<fieldset>
 		<legend>

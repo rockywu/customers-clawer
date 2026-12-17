@@ -1,21 +1,26 @@
+import { searchTerm } from './search-term.js';
 import { collectChain, type ChainDefinition } from 'playwright-tools/runtime';
 import { applyRelease, type ReleaseFrame } from './release.js';
 import { account, type Host } from './account.js';
 import { observeLiveOwner } from './kuaishou-live-owner.js';
 import { recheckSearch } from './search-recheck.js';
 
+import { identify, type Decision, type Row } from './identify.js';
+import { answer } from './answer.js';
+import { deliver, deliveryQueue } from './delivery.js';
+
 export async function collect(host: Host, chain: ChainDefinition, frame: ReleaseFrame) {
-  const {platform, task, page, signal, report, check} = host;
+  const { platform, task, page, signal, report, check } = host;
   if (!task || task.mode !== chain.mode || platform !== chain.platform) throw Error('INVALID_JOB');
   const release = applyRelease(chain, frame);
   const read = () => account(host, release.timeout('account.verify'), 30_000);
-  const {identity, webUserId} = await read();
+  const { identity, webUserId } = await read();
+  const entry = await searchTerm(host);
   // A manual search can be challenged on its first submission. Keep the
   // preflight separate from collection and re-read the authenticated owner.
   // Older desktop releases do not expose the trigger type.
-  if (platform === 'douyin' && task.mode === 'keyword' &&
-      (host.manualStart ?? host.previousVerification())) {
-    await recheckSearch(page, task.source, signal, report, release.chain.search, host.observer());
+  if (platform === 'douyin' && task.mode === 'keyword' && (host.manualStart ?? host.previousVerification())) {
+    await recheckSearch(page, entry, signal, report, release.chain.search, host.observer());
     const fresh = await read();
     if (fresh.identity.web_id !== identity.web_id) throw Error('CHANGED');
   }
@@ -33,6 +38,8 @@ export async function collect(host: Host, chain: ChainDefinition, frame: Release
     live: '正在读取直播间',
   };
   report(task.mode === 'keyword' ? stages.search : '正在打开来源');
+  const matches = new WeakMap<Row['candidate'], Decision>();
+  const queue = task.ai?.send ? deliveryQueue(task.perVideo) : null;
   const result = await collectChain(
     release.chain,
     {
@@ -42,17 +49,41 @@ export async function collect(host: Host, chain: ChainDefinition, frame: Release
       remaining: host.remaining,
       release: { timeout: release.timeout, waits: release.waits, selectors: release.chain },
     },
-    task.source,
+    entry,
     {
       untilTarget: true,
       actions: 0,
       scans: 0,
       target: task.target,
-      commentKeywords: task.keywords,
+      commentKeywords: task.ai ? [] : task.keywords,
+      selectBatch: task.ai
+        ? async (rows) => {
+            const selected = await identify(host, rows);
+            return selected.map(({ row, decision }) => {
+              matches.set(row.candidate, decision);
+              return row;
+            });
+          }
+        : undefined,
     },
     { items: [], scanned: 0, confirmed: 0, events: [] },
-    host.submit,
+    async (candidate, source) => {
+      const d = matches.get(candidate);
+      if (task.ai && !d) throw Error('AI_INVALID');
+      const receipt = await host.submit(candidate, source, d);
+      if (receipt.added && d) {
+        const row = { candidate, source };
+        const text = await answer(host, row, d);
+        if (text) {
+          await host.draft(candidate, text);
+          queue?.add(row, text);
+        }
+      }
+      return receipt;
+    },
     async (progress) => report(stages[progress.stage ?? ''] ?? '正在采集', progress.readCount),
   );
+  // Navigation for delivery must never invalidate the active collection page.
   if (result.confirmed !== task.target) throw Error('INSUFFICIENT');
+  for (const { row, text } of queue?.pending ?? []) await deliver(host, release.chain, identity.web_id, row, text);
 }

@@ -1,5 +1,11 @@
 {
   "code": [
+    "AI_OFFLINE",
+    "AI_UNKNOWN",
+    "AI_INVALID",
+    "AI_PROVIDER",
+    "REPLY_BLOCKED",
+    "DELIVERY_DUPLICATE",
     "ACCOUNT_EXISTS",
     "CHANGED",
     "CHROME",
@@ -101,6 +107,10 @@
     "comments",
     "live",
     "save",
+    "ai_search",
+    "ai_analyze",
+    "ai_reply",
+    "deliver",
     "stop",
     "cleanup",
     "verified",

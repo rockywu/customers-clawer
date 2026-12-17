@@ -4,24 +4,43 @@ import type { AcquisitionPlatform, AcquisitionMode, Candidate, SourcePath } from
 import { authorizationUrls, type PlatformIdentity } from './identity.js';
 import { LocalPlatformLoginProbe } from './local-login.js';
 
+import type { Settings, Decision } from './identify.js';
 export type Host = {
   platform: AcquisitionPlatform;
   page: Page;
   signal: AbortSignal;
   report(stage: string, count?: number): void;
   commitIdentity(identity: PlatformIdentity, webUserId?: string): Promise<void>;
-  task: {mode: AcquisitionMode; source: string; keywords: string[]; target: number} | null;
+  task: {
+    mode: AcquisitionMode;
+    source: string;
+    keywords: string[];
+    target: number;
+    perVideo: number;
+    ai?: Settings;
+    channel: 'manual' | 'comment_reply' | 'private_message';
+  } | null;
   manualStart?: boolean;
   previousVerification(): boolean;
   check(): Promise<void>;
   startGuard(): void;
   observer(): {
-    observe(): Promise<{present:boolean; revision:number}>;
-    state(): {present:boolean; revision:number};
+    observe(): Promise<{ present: boolean; revision: number }>;
+    state(): { present: boolean; revision: number };
     dispose(): Promise<void>;
   };
   remaining(): number;
-  submit(candidate: Candidate, source: SourcePath): Promise<{event: string; added: boolean}>;
+  eligible(candidate: Candidate): boolean;
+  recordTerm(term: string): void;
+  ai(op: 'search' | 'analyze' | 'reply', input: object): Promise<any>;
+  draft(candidate: Candidate, text: string): Promise<void>;
+  reserve(candidate: Candidate, text: string): Promise<void>;
+  verify(candidate: Candidate, receipt: string): void;
+  submit(
+    candidate: Candidate,
+    source: SourcePath,
+    decision?: Decision,
+  ): Promise<{ event: string; added: boolean }>;
 };
 
 export async function account(host: Host, timeoutMs: number, openTimeout: number) {
@@ -30,11 +49,18 @@ export async function account(host: Host, timeoutMs: number, openTimeout: number
   return observation;
 }
 
-export async function login({page,platform,signal,report}: Host, timeoutMs = 300_000, openTimeout = 30_000) {
+export async function login(
+  { page, platform, signal, report }: Host,
+  timeoutMs = 300_000,
+  openTimeout = 30_000,
+) {
   const probe = new LocalPlatformLoginProbe(platform, page, () => signal.throwIfAborted());
   const deadline = Date.now() + timeoutMs;
   const navigate = () =>
-    page.goto(authorizationUrls[platform], { waitUntil: 'domcontentloaded', timeout: Math.max(1, Math.min(openTimeout, deadline - Date.now())) });
+    page.goto(authorizationUrls[platform], {
+      waitUntil: 'domcontentloaded',
+      timeout: Math.max(1, Math.min(openTimeout, deadline - Date.now())),
+    });
   try {
     report('正在打开官方页面');
     await navigate();
@@ -46,8 +72,7 @@ export async function login({page,platform,signal,report}: Host, timeoutMs = 300
       signal.throwIfAborted();
       if (page.isClosed()) throw Error('CLOSED');
       const account = await probe.read().catch((error) => {
-        if (error instanceof Error && error.message.includes('Execution context was destroyed'))
-          return null;
+        if (error instanceof Error && error.message.includes('Execution context was destroyed')) return null;
         throw error;
       });
       if (account) return account;
@@ -65,9 +90,7 @@ export async function login({page,platform,signal,report}: Host, timeoutMs = 300
           ++missing >= 10 &&
           attempts < 2 &&
           (platform === 'douyin' ||
-            (await page.context().cookies(authorizationUrls[platform])).some(
-              (c) => c.name === 'userId',
-            ))
+            (await page.context().cookies(authorizationUrls[platform])).some((c) => c.name === 'userId'))
         ) {
           attempts++;
           missing = 0;

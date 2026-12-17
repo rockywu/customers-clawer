@@ -244,6 +244,9 @@ pub fn start(app: AppHandle) {
                 } else {
                     let workers = app.state::<jobs::Workers>();
                     workers.heartbeat(current);
+                    if super::archive::sync(current).is_err() {
+                        eprintln!("线索尚未归档，稍后重试。");
+                    }
                     if jobs::upload_interruption(current).is_err() {
                         eprintln!("中断日志尚未确认，稍后重试。");
                     }

@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai;
+mod archive;
 mod jobs;
 mod session;
 mod workspace;
@@ -43,11 +45,16 @@ struct Draft {
     target: u16,
     channel: Channel,
     per_video: u8,
+    #[serde(default)]
+    ai: Option<ai::Settings>,
 }
 
 impl Draft {
     fn valid_source(&self) -> bool {
-        if self.source.is_empty() || self.source.chars().count() > 2048 {
+        if self.source.is_empty() {
+            return self.ai.is_some() && matches!(self.mode, Mode::Keyword);
+        }
+        if self.source.chars().count() > 2048 {
             return false;
         }
         if matches!(self.mode, Mode::Keyword) {
@@ -101,6 +108,12 @@ impl Draft {
         }
         if matches!(self.mode, Mode::Live) && !matches!(self.channel, Channel::Manual) {
             return Err("直播找客仅支持手动触达。".into());
+        }
+        if let Some(ai) = &self.ai {
+            ai.validate()?;
+            if ai.send && matches!(self.channel, Channel::Manual) {
+                return Err("仅采集不能启用发送。".into());
+            }
         }
         if matches!(self.channel, Channel::Manual) {
             self.per_video = 1;
@@ -160,6 +173,9 @@ impl DraftStore {
     }
 
     fn save(&self, mut draft: Draft) -> Result<Draft, String> {
+        if let Some(ai) = &mut draft.ai {
+            ai.send = false;
+        }
         draft.normalize()?;
         let content = serde_json::to_string(&draft).map_err(|_| "无法编码草稿。")?;
         self.open()?
@@ -217,6 +233,22 @@ fn main() {
 mod tests {
     use super::*;
 
+    #[test]
+    fn semantic_task_requires_a_description_and_blocks_live_sending() {
+        let mut draft = keyword(Platform::Douyin, "");
+        assert!(draft.normalize().is_err());
+        draft.ai = Some(ai::Settings::default());
+        assert!(draft.normalize().is_err());
+        draft.ai.as_mut().unwrap().target = "咨询课程的人".into();
+        draft.normalize().unwrap();
+        draft.ai.as_mut().unwrap().send = true;
+        assert!(draft.normalize().is_err());
+        draft.channel = Channel::CommentReply;
+        draft.normalize().unwrap();
+        draft.mode = Mode::Live;
+        draft.source = "https://live.douyin.com/123".into();
+        assert!(draft.normalize().is_err());
+    }
     fn keyword(platform: Platform, source: &str) -> Draft {
         Draft {
             platform,
@@ -226,6 +258,7 @@ mod tests {
             target: 20,
             channel: Channel::Manual,
             per_video: 1,
+            ai: None,
         }
     }
 

@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 const codes: Record<string, string[]> = JSON.parse(readFileSync(new URL('./diagnostic-codes.json', import.meta.url), 'utf8'));
 const safe = (key: string, value?: string) => value && codes[key].includes(value) ? value : undefined;
 const phases: Record<string, string> = {
+  '正在生成找客关键词':'ai_search','正在分析客户需求':'ai_analyze','正在生成回复':'ai_reply',
+  '正在回复评论':'deliver','正在发送私信':'deliver',
   '领取脚本': 'script', '正在启动 Chrome': 'browser', '正在打开官方页面': 'official',
   '请在 Chrome 官方页面登录并确认设备': 'login', '请在 Chrome 官方页面确认设备': 'login',
   '请在 Chrome 的抖音页面扫码登录': 'login', '请返回官方登录页': 'login',

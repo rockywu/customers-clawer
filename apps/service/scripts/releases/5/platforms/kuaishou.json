@@ -1,0 +1,17 @@
+{
+  "platform": "kuaishou",
+  "keyword": {
+    "search": "input[placeholder=\"搜索你感兴趣的内容\"].input",
+    "cards": ".search-content .video-list .cards > .card-container",
+    "commentButton": ".photo-btns .commentPanel"
+  },
+  "peer": {
+    "cards": ".profile-view .cards > .card-container",
+    "commentButton": ".photo-btns .commentPanel"
+  },
+  "live": {
+    "liveRows": "[data-comment-id], [data-feed-id]",
+    "liveText": ".comment-content, .content",
+    "liveUser": "a[href*=\"/profile/\"]"
+  }
+}

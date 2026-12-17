@@ -1,3 +1,5 @@
+import { deliveryLedger } from './delivery-ledger.js';
+import { infer, type AISettings, type Selection } from './semantic.js';
 import { JobTrace } from './diagnostics.js';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -10,9 +12,17 @@ import { PlatformRiskGuard } from './risk-guard.js';
 
 type AcquisitionPlatform = 'douyin' | 'kuaishou';
 type AcquisitionMode = 'keyword' | 'peer' | 'live';
-type Identity = {web_id:string;display_name:string};
-type Candidate = {uid:string;subject:string;name:string;text:string;id:string;published:string};
-type Source = {subject:{profile_url:string};content:{url:string}};
+type Identity = { web_id: string; display_name: string };
+type Candidate = {
+  uid: string;
+  subject: string;
+  name: string;
+  text: string;
+  id: string;
+  published: string | null;
+  item: string;
+};
+type Source = { subject: { profile_url: string }; content: { url: string; title: string; id: string } };
 const [directory, job] = process.argv.slice(2);
 const db = new DatabaseSync(join(directory, 'collection.sqlite'));
 db.exec('PRAGMA busy_timeout = 3000');
@@ -30,6 +40,7 @@ type Config = {
   platform: AcquisitionPlatform;
   mode: AcquisitionMode;
   channel: string;
+  ai?: AISettings;
   source: string;
   target: number;
   keywords: string[];
@@ -55,7 +66,13 @@ const messages = createInterface({ input: process.stdin, crlfDelay: Infinity });
 let lease: ReturnType<typeof setTimeout> | undefined;
 let leaseWall = 0;
 let leaseMono = 0;
-type Frame = { adding: boolean; op: 'authorize'|'start'; scriptVersion: number; leaseMs: number; scripts: Program };
+type Frame = {
+  adding: boolean;
+  op: 'authorize' | 'start';
+  scriptVersion: number;
+  leaseMs: number;
+  scripts: Program;
+};
 let resolveRelease: (frame: Frame) => void;
 let rejectRelease: (reason: Error) => void;
 const releaseReady = new Promise<Frame>((resolve, reject) => {
@@ -64,8 +81,13 @@ const releaseReady = new Promise<Frame>((resolve, reject) => {
 });
 let received = false;
 function setLease(ms: unknown) {
-  if (typeof ms !== 'number' || !Number.isSafeInteger(ms) || ms <= 0 || ms > 90_000 ||
-      (received && (Date.now() >= leaseWall || performance.now() >= leaseMono))) {
+  if (
+    typeof ms !== 'number' ||
+    !Number.isSafeInteger(ms) ||
+    ms <= 0 ||
+    ms > 90_000 ||
+    (received && (Date.now() >= leaseWall || performance.now() >= leaseMono))
+  ) {
     abort(Error('SCRIPT_EXPIRED'));
     return false;
   }
@@ -100,7 +122,8 @@ messages.on('close', () => {
 process.on('SIGTERM', () => abort(Error('STOP')));
 const trace = new JobTrace();
 trace.stage('领取脚本');
-const onEvidence = (source: string, rule: string, inspection?: string) => trace.detection(source, rule, inspection);
+const onEvidence = (source: string, rule: string, inspection?: string) =>
+  trace.detection(source, rule, inspection);
 const status = db.prepare(
   "UPDATE jobs SET stage=?, reads=max(reads,?), diagnostic=? WHERE id=? AND state='running'",
 );
@@ -112,13 +135,23 @@ function report(stage: string, count = 0) {
   if (!status.run(stage, count, task ? trace.encode() : null, job).changes) throw Error('STOP');
 }
 async function run() {
-  if (task && (task.platform !== platform || task.channel !== 'manual')) throw Error('INVALID_JOB');
+  if (
+    task &&
+    (task.platform !== platform ||
+      (task.channel !== 'manual' &&
+        (!task.ai || task.mode === 'live' || !['comment_reply', 'private_message'].includes(task.channel))))
+  )
+    throw Error('INVALID_JOB');
   const frame = await releaseReady;
+  if (task?.ai && (frame.scriptVersion < 4 || !task.ai.target.trim() || (task.ai.send && !manualStart)))
+    throw Error('INVALID_JOB');
   if (frame.adding && (task || expectedOwner)) throw Error('INVALID_JOB');
   const entry = platform + '.' + (task?.mode ?? (frame.adding ? 'add' : 'verify'));
   const execute = await loadProgram(frame.scripts, frame.scriptVersion, entry);
   signal.throwIfAborted();
-  const profile = legacy ? join(directory, 'profiles', platform) : join(directory, 'profiles', platform, account);
+  const profile = legacy
+    ? join(directory, 'profiles', platform)
+    : join(directory, 'profiles', platform, account);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
   report('正在启动 Chrome');
   browser = await chromium
@@ -158,30 +191,49 @@ async function run() {
   async function commitIdentity(identity: Identity, webUserId?: string) {
     authorized();
     const origin = new URL(page.url());
-    if (origin.origin !== 'https://www.' + platform + '.com' || !identity?.web_id || !identity.display_name ||
-        (expectedOwner && expectedOwner !== identity.web_id)) throw Error('CHANGED');
+    if (
+      origin.origin !== 'https://www.' + platform + '.com' ||
+      !identity?.web_id ||
+      !identity.display_name ||
+      (expectedOwner && expectedOwner !== identity.web_id)
+    )
+      throw Error('CHANGED');
     const initial = await session();
     authorized();
-    if (!initial || (platform === 'kuaishou' && initial !== webUserId)) throw Error('PLATFORM_LOGIN_REQUIRED');
+    if (!initial || (platform === 'kuaishou' && initial !== webUserId))
+      throw Error('PLATFORM_LOGIN_REQUIRED');
     if (verified) {
-      if (verified.initial !== initial || verified.identity.web_id !== identity.web_id) throw Error('CHANGED');
+      if (verified.initial !== initial || verified.identity.web_id !== identity.web_id)
+        throw Error('CHANGED');
       return;
     }
     report('已核验账号');
     db.exec('BEGIN IMMEDIATE');
     try {
-      const duplicate = db.prepare('SELECT id FROM platform_accounts WHERE platform=? AND owner=? AND removed=0').get(platform, identity.web_id);
+      const duplicate = db
+        .prepare('SELECT id FROM platform_accounts WHERE platform=? AND owner=? AND removed=0')
+        .get(platform, identity.web_id);
       if (duplicate && duplicate.id !== account) throw Error('ACCOUNT_EXISTS');
-      if (!db.prepare("UPDATE jobs SET owner=?, nickname=?, verified=1 WHERE id=? AND state='running'")
-        .run(identity.web_id, identity.display_name, job).changes) throw Error('STOP');
-      if (!db.prepare('UPDATE platform_accounts SET owner=?,nickname=?,verified_at=unixepoch() WHERE id=? AND removed=0')
-        .run(identity.web_id,identity.display_name,account).changes) throw Error('STOP');
+      if (
+        !db
+          .prepare("UPDATE jobs SET owner=?, nickname=?, verified=1 WHERE id=? AND state='running'")
+          .run(identity.web_id, identity.display_name, job).changes
+      )
+        throw Error('STOP');
+      if (
+        !db
+          .prepare(
+            'UPDATE platform_accounts SET owner=?,nickname=?,verified_at=unixepoch() WHERE id=? AND removed=0',
+          )
+          .run(identity.web_id, identity.display_name, account).changes
+      )
+        throw Error('STOP');
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
       throw error;
     }
-    verified = {identity, webUserId, initial};
+    verified = { identity, webUserId, initial };
   }
   function previousVerification() {
     if (!verified) throw Error('CHANGED');
@@ -197,7 +249,10 @@ async function run() {
   }
   function startGuard() {
     if (!task || !verified || guard) throw Error('INVALID_JOB');
-    guard = new PlatformRiskGuard(page.context(), async reason => abort(reason), {onEvidence, stopOnKuaishouLogin: platform === 'kuaishou'});
+    guard = new PlatformRiskGuard(page.context(), async (reason) => abort(reason), {
+      onEvidence,
+      stopOnKuaishouLogin: platform === 'kuaishou',
+    });
   }
   async function check() {
     authorized();
@@ -206,13 +261,81 @@ async function run() {
     authorized();
   }
   const insert =
-    db.prepare(`INSERT INTO leads(job, subject, name, comment, profile, source, comment_id, published)
-    VALUES (?,?,?,?,?,?,?,?)
+    db.prepare(`INSERT INTO leads(job, subject, name, comment, profile, source, comment_id, published, detail)
+    VALUES (?,?,?,?,?,?,?,?,?)
     ON CONFLICT(job,subject) DO NOTHING`);
   let saved = 0;
-  async function submit(candidate: Candidate, source: Source) {
+  const known = db.prepare('SELECT 1 FROM leads WHERE job=? AND subject=?');
+  function eligible(c: Candidate) {
+    return (
+      !!verified &&
+      !!task &&
+      saved < task.target &&
+      c.uid !== verified.identity.web_id &&
+      c.subject !== verified.identity.web_id &&
+      (!verified.webUserId || c.uid !== verified.webUserId) &&
+      !known.get(job, c.subject)
+    );
+  }
+  async function recheck(beforeGuard = false) {
+    if (beforeGuard) authorized();
+    else await check();
+    if (!verified || (await session()) !== verified.initial) throw Error('CHANGED');
+    authorized();
+    if (
+      !db
+        .prepare("SELECT 1 FROM jobs WHERE id=? AND state='running' AND verified=1 AND owner=?")
+        .get(job, verified.identity.web_id)
+    )
+      throw Error('STOP');
+  }
+  function recordTerm(term: string) {
+    authorized();
+    if (
+      !task?.ai ||
+      task.mode !== 'keyword' ||
+      task.source ||
+      !term.trim() ||
+      term.length > 32 ||
+      /[\r\n\0]/.test(term) ||
+      !db
+        .prepare(
+          "UPDATE jobs SET config=json_set(config,'$.source',?) WHERE id=? AND state='running' AND verified=1 AND json_extract(config,'$.source')=''",
+        )
+        .run(term, job).changes
+    )
+      throw Error('INVALID_JOB');
+  }
+  async function ai(op: 'search' | 'analyze' | 'reply', input: object) {
+    if (!task?.ai || (op === 'reply' && task.channel === 'manual')) throw Error('INVALID_JOB');
+    const beforeGuard = op === 'search' && !guard && task.mode === 'keyword' && !task.source;
+    await recheck(beforeGuard);
+    const result = await infer(op, input, signal);
+    await recheck(beforeGuard);
+    return result;
+  }
+  const { draft, reserve, verify } = deliveryLedger(db, job, platform, task, manualStart, async () => {
+    await recheck();
+    if (!verified) throw Error('CHANGED');
+    return verified.identity.web_id;
+  });
+  async function submit(candidate: Candidate, source: Source, decision?: Selection) {
+    if (
+      task?.ai &&
+      (!decision ||
+        decision.match !== 'yes' ||
+        ![1, 2, 3].includes(decision.score) ||
+        !decision.reason ||
+        !decision.demand ||
+        !Number.isInteger(decision.scenario) ||
+        decision.scenario < 0 ||
+        decision.scenario > task.ai.rules.length)
+    )
+      throw Error('AI_INVALID');
+    if (source.content.id !== candidate.item || !candidate.id || !candidate.subject)
+      throw Error('INVALID_JOB');
     if (!task || !verified || saved >= task.target) throw Error('INVALID_JOB');
-    const {identity, webUserId, initial} = verified;
+    const { identity, webUserId, initial } = verified;
     await check();
     if ((await session()) !== initial) throw Error('CHANGED');
     authorized();
@@ -235,6 +358,19 @@ async function run() {
           source.content.url,
           candidate.id,
           candidate.published,
+          JSON.stringify({
+            title: source.content.title,
+            contentId: source.content.id,
+            observed: Date.now(),
+            ...(decision
+              ? {
+                  score: decision.score,
+                  reason: decision.reason,
+                  demand: decision.demand,
+                  scenario: task?.ai?.rules[decision.scenario - 1]?.condition ?? '',
+                }
+              : {}),
+          }),
         ).changes > 0;
       db.exec('COMMIT');
       if (added) saved++;
@@ -244,16 +380,53 @@ async function run() {
       throw error;
     }
   }
-  await execute(Object.freeze({
-    platform, page, signal, report, commitIdentity, task: task && Object.freeze(task),
-    manualStart, previousVerification, startGuard, check, submit,
-    observer: () => new PlatformRiskGuard(page.context(), async reason => { throw reason; }, {onEvidence, mode:'manual-recheck'}),
-    remaining: () => Math.max(0, Math.min(30_000, deadline - Date.now(), leaseWall - Date.now(), leaseMono - performance.now())),
-  }));
+  await execute(
+    Object.freeze({
+      platform,
+      page,
+      signal,
+      report,
+      commitIdentity,
+      // The signed script gets its own copy. In particular, changing nested
+      // AI settings must never turn a draft into permission to send.
+      task: task && Object.freeze(structuredClone(task)),
+      manualStart,
+      previousVerification,
+      startGuard,
+      check,
+      submit,
+      eligible,
+      recordTerm,
+      ai,
+      draft,
+      reserve,
+      verify,
+      observer: () =>
+        new PlatformRiskGuard(
+          page.context(),
+          async (reason) => {
+            throw reason;
+          },
+          { onEvidence, mode: 'manual-recheck' },
+        ),
+      remaining: () =>
+        Math.max(
+          0,
+          Math.min(30_000, deadline - Date.now(), leaseWall - Date.now(), leaseMono - performance.now()),
+        ),
+    }),
+  );
   authorized();
   if (!verified || (task && saved !== task.target)) throw Error('INSUFFICIENT');
 }
 const errors: Record<string, string> = {
+  AI_OFFLINE: '无法连接本机 AI 服务，请检查 17836 端口和访问令牌',
+  AI_UNKNOWN: 'AI 请求结果未确认，未自动重试，请先核对用量',
+  AI_INVALID: 'AI 配置或分析结果无效，未使用关键词代替筛选',
+  AI_PROVIDER: '模型调用失败或输出不完整，已保留有效线索',
+  REPLY_BLOCKED: '回复内容未通过检查，已保留线索',
+  DELIVERY_DUPLICATE: '该客户已有发送记录或结果未确认，未重复发送',
+  PLATFORM_SEND_RESULT_UNKNOWN: '发送结果未确认，请核实平台记录，勿重复发送',
   CHROME: '无法打开 Chrome，请检查是否已安装或该平台窗口仍被占用',
   CLOSED: '浏览器已关闭',
   LOGIN_TIMEOUT: '登录超时，请重新授权',
@@ -284,12 +457,17 @@ try {
   trace.failure(reason);
   const code = reason instanceof Error ? reason.message : '';
   const network = code.match(/net::(ERR_[A-Z_]+)/)?.[1];
-  const detail = network ? '访问官方页面失败 · ' + network
-    : /Target page, context or browser has been closed|Target closed/.test(code) ? errors.CLOSED
-    : code.includes('strict mode violation') ? '页面元素不唯一，请更新平台脚本'
-    : code.includes('Execution context was destroyed') ? '页面已跳转，请重新核验'
-    : code.includes('SQLITE') ? '无法保存本机任务数据'
-    : lastStage + '时发生异常，请重试';
+  const detail = network
+    ? '访问官方页面失败 · ' + network
+    : /Target page, context or browser has been closed|Target closed/.test(code)
+      ? errors.CLOSED
+      : code.includes('strict mode violation')
+        ? '页面元素不唯一，请更新平台脚本'
+        : code.includes('Execution context was destroyed')
+          ? '页面已跳转，请重新核验'
+          : code.includes('SQLITE')
+            ? '无法保存本机任务数据'
+            : lastStage + '时发生异常，请重试';
   state = code === 'STOP' || code === 'LEASE_LOST' || code === 'SCRIPT_EXPIRED' ? 'stopped' : 'failed';
   message =
     errors[code] ??
@@ -309,11 +487,7 @@ try {
   } finally {
     await closeBrowser();
   }
-  db.prepare("UPDATE jobs SET state=?, stage=? WHERE id=? AND state='running'").run(
-    state,
-    message,
-    job,
-  );
+  db.prepare("UPDATE jobs SET state=?, stage=? WHERE id=? AND state='running'").run(state, message, job);
   db.close();
   clearTimeout(lease);
   messages.close();

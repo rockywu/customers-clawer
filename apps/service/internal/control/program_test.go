@@ -58,6 +58,9 @@ func TestCompletePrograms(t *testing.T) {
 			} else {
 				in := input()
 				in.Schema, in.Mode, in.Platform = 3, op, platform
+				if op == "keyword" {
+					in.Filter = "semantic"
+				}
 				id := a.post("/acquisitions", in, 200).ID
 				a.claim(id, 0, 400)
 				out := a.post("/acquisitions/"+id+"/claim", fields{"schema": 3, "saved": 0, "nonce": newID()}, 200)

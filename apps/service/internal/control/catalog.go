@@ -24,7 +24,7 @@ type Input struct {
 
 func (in Input) valid() bool {
 	return (in.Schema == 0 || in.Schema == 3) && validID(in.RequestID) && (in.Platform == "douyin" || in.Platform == "kuaishou") &&
-		operations[in.Mode] != nil && in.Target >= 1 && in.Target <= 10000 && (in.Filter == "none" || in.Filter == "local_any")
+		operations[in.Mode] != nil && in.Target >= 1 && in.Target <= 10000 && (in.Filter == "none" || in.Filter == "local_any" || (in.Schema == 3 && in.Filter == "semantic"))
 }
 
 type Policy struct {

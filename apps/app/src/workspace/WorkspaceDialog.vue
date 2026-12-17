@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, toRaw } from 'vue';
+import LeadSource from './LeadSource.vue';
+import ReplyRules from './ReplyRules.vue';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
 import RunTimeline from './RunTimeline.vue';
@@ -93,12 +95,22 @@ const taskDraft = ref<Draft>({
 	...(preselected ? { platform: preselected.platform, accounts: [preselected.id] } : {}),
 	channel: preselected ? 'manual' : (props.draft?.channel ?? 'manual'),
 });
+if (taskDraft.value.ai) taskDraft.value.ai.send = false;
+if (!taskDraft.value.ai) taskDraft.value.channel = 'manual';
 const isNewSchedule = props.query.edit === 'new';
 const existing = props.schedules[props.query.edit ?? ''];
 const baseFields = { ...defaultFields };
 if (props.prefill && isNewSchedule) {
 	const { platform, mode, source, words, target, accounts } = props.prefill;
-	Object.assign(baseFields, { platform, mode, source, words, target, accounts: [...accounts] });
+	Object.assign(baseFields, {
+		ai: props.prefill.ai ? { ...structuredClone(toRaw(props.prefill.ai)), send: false } : null,
+		platform,
+		mode,
+		source,
+		words,
+		target,
+		accounts: [...accounts],
+	});
 }
 const tomorrow = new Date(midnight(props.now, 1));
 const localDate = [tomorrow.getFullYear(), tomorrow.getMonth() + 1, tomorrow.getDate()]
@@ -275,7 +287,9 @@ onUnmounted(() => {
 				<Avatar v-bind="account" :size="40" />
 				<h2 id="dialog-title">
 					{{ account.name }}
-					<span v-if="account.handle" class="muted small" style="font-weight: 400">@{{ account.handle }}</span>
+					<span v-if="account.handle" class="muted small" style="font-weight: 400"
+						>@{{ account.handle }}</span
+					>
 				</h2>
 				<span class="tag" :class="ACCOUNT_STATES[account.state][1]">{{
 					ACCOUNT_STATES[account.state][0]
@@ -284,7 +298,9 @@ onUnmounted(() => {
 			</header>
 			<div class="scroll">
 				<p v-if="status" role="status" class="bad-text">{{ status }}</p>
-				<p v-if="account.loginStage && account.state !== 'ok'" role="status" class="muted">{{ account.loginStage }}</p>
+				<p v-if="account.loginStage && account.state !== 'ok'" role="status" class="muted">
+					{{ account.loginStage }}
+				</p>
 				<div v-if="account.state === 'captcha'" class="banner" style="margin: 0" role="status">
 					<p>平台要求验证。请在这个账号专用的浏览器窗口完成验证。今天的定时运行已暂停，完成后恢复。</p>
 					<button class="btn" :disabled="!live || busy" @click="$emit('verify', account.id)">去验证</button>
@@ -387,8 +403,12 @@ onUnmounted(() => {
 					移除账号
 				</button>
 				<div class="right">
-					<button class="btn" :disabled="!live || busy || account.removed || account.state === 'running'"
-						@click="$emit('verify', account.id)">重新核验</button
+					<button
+						class="btn"
+						:disabled="!live || busy || account.removed || account.state === 'running'"
+						@click="$emit('verify', account.id)"
+					>
+						重新核验</button
 					><button class="btn primary" @click="$emit('navigate', 'tasks', { new: '1', acc: account.id })">
 						用此账号开始获客
 					</button>
@@ -409,14 +429,7 @@ onUnmounted(() => {
 					hint="选中多个账号时，每个账号各跑一条任务，进度分开显示。"
 					@add="addAccount"
 				/>
-				<fieldset>
-					<legend>触达方式</legend>
-					<select v-model="taskDraft.channel" class="input" aria-label="触达方式">
-						<option value="manual">仅采集，手动触达</option>
-						<option value="comment_reply">自动回复评论（仅草稿）</option>
-						<option value="private_message">自动私信（仅草稿）</option>
-					</select>
-				</fieldset>
+				<ReplyRules v-model="taskDraft" />
 			</div>
 			<footer>
 				<button class="btn" @click="editAsSchedule">改为定时执行</button>
@@ -428,12 +441,13 @@ onUnmounted(() => {
 							!live ||
 							busy ||
 							!taskDraft.accounts.length ||
-							!taskDraft.source.trim() ||
-							taskDraft.channel !== 'manual'
+							(!taskDraft.source.trim() && !(taskDraft.ai && taskDraft.mode === 'keyword')) ||
+							(!!taskDraft.ai && !taskDraft.ai.target.trim())
 						"
 						@click="startTask"
 					>
-						开始获客{{ taskDraft.accounts.length > 1 ? `（${taskDraft.accounts.length} 个账号）` : '' }}
+						{{ taskDraft.ai?.send ? '开始获客并发送' : '开始获客'
+						}}{{ taskDraft.accounts.length > 1 ? `（${taskDraft.accounts.length} 个账号）` : '' }}
 					</button>
 				</div>
 			</footer>
@@ -472,6 +486,10 @@ onUnmounted(() => {
 							<td class="muted">{{ SOURCE_LABELS[task.mode] }}</td>
 							<td>{{ task.source }}</td>
 						</tr>
+						<tr v-if="task.goal">
+							<td class="muted">目标客户</td>
+							<td>{{ task.goal }}</td>
+						</tr>
 						<tr v-if="task.scriptVersion">
 							<td class="muted">服务端脚本</td>
 							<td>
@@ -491,13 +509,20 @@ onUnmounted(() => {
 				</table>
 				<div>
 					<h3 class="drawer-section-title">本任务线索（{{ task.saved }}）</h3>
+					<button
+						v-if="task.saved > 8"
+						class="text-action"
+						@click="$emit('navigate', 'leads', { task: String(task.id) })"
+					>
+						查看本任务全部线索
+					</button>
 					<div class="card">
 						<div class="list">
 							<div v-for="lead in taskLeads" :key="lead.id" class="lead">
 								<Avatar :name="lead.name" :color="lead.id + 3" />
 								<div>
 									<b>{{ lead.name }}</b>
-									<p>{{ lead.comment }}</p>
+									<LeadSource :lead="lead" />
 								</div>
 								<button class="btn sm" :disabled="!lead.profile" @click="$emit('copyLead', lead)">
 									复制主页

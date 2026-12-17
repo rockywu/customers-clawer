@@ -111,6 +111,8 @@ func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server,
 		}
 		s.mux.HandleFunc("POST "+routes+"/{id}/stop-ack", s.stopAck)
 		s.mux.HandleFunc("POST "+routes+"/{id}/interruptions", s.reportInterruption)
+		s.mux.HandleFunc("POST "+routes+"/{id}/leads", s.leads)
+		s.mux.HandleFunc("GET "+routes+"/{id}/leads/{key}", s.leads)
 		s.mux.HandleFunc("POST "+platformLoginPath, s.platformLogin)
 		s.mux.HandleFunc("POST "+v2+"/platform-accounts/renew", s.renewLogin)
 		s.mountUI()
@@ -141,6 +143,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type operation func(*bolt.Bucket, device, int64) (any, error)
 
 func readRequest(w http.ResponseWriter, r *http.Request, body any) bool {
+	return readLimited(w, r, body, 4096)
+}
+func readLimited(w http.ResponseWriter, r *http.Request, body any, limit int64) bool {
 	if r.URL.RawQuery != "" {
 		respond(w, nil, bad)
 		return false
@@ -151,7 +156,7 @@ func readRequest(w http.ResponseWriter, r *http.Request, body any) bool {
 			respond(w, nil, problem{415, "expected_json"})
 			return false
 		}
-		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 		if err != nil || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) || decode(data, body) != nil {
 			respond(w, nil, bad)
 			return false

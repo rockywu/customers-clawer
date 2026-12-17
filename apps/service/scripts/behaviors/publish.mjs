@@ -47,7 +47,7 @@ export default async function ${platform}_${operation}(host) {
       banner: version > 2 ? {js: '// Customers Clawer v' + version + ' ' + entry} : undefined,
       stdin: {contents, loader:'ts', resolveDir:process.cwd(), sourcefile:entry+'.ts'},
       bundle:true, platform:'node', target:'node22', format:'esm', write:false, metafile:true,
-      alias:{'playwright-tools/runtime':'./plugins/playwright-tools/src/runtime.ts'},
+      alias:{'douyin-crawler':'./plugins/douyin-crawler/src/index.ts','playwright-tools/runtime':'./plugins/playwright-tools/src/runtime.ts'},
     });
     const code = result.outputFiles[0].text;
     const output = Object.values(result.metafile.outputs)[0];

@@ -97,6 +97,7 @@ async function collectChainAttempt(
     target: number;
     untilTarget?: boolean;
     commentKeywords?: string[];
+    selectBatch?: (rows: {candidate:Candidate;source:SourcePath}[])=>Promise<{candidate:Candidate;source:SourcePath}[]>;
     observeCandidate?: (key: string, matched: boolean) => boolean;
     videoCommenting?: VideoCommenting;
     contentTimePolicy?: unknown;
@@ -593,16 +594,26 @@ async function collectChainAttempt(
       sockets.delete(ws);
     });
   };
+  const accepted:typeof queue=[];
   const drain = async () => {
     while (
-      queue.length &&
+      (queue.length || accepted.length) &&
       (continuous || progress.scanned < limits.scans) &&
       progress.confirmed < limits.target &&
       (continuous || progress.events.length < 100) &&
       runtime.remaining() > 1000
     ) {
       await check();
-      const { candidate, source } = queue.shift()!;
+      if (limits.selectBatch && !accepted.length) {
+        // Keep each inference scoped to the exact same work/room.
+        const first=queue[0].source.content.id;
+        let size=1;
+        while(size<20 && size<queue.length && queue[size].source.content.id===first)size++;
+        accepted.push(...await limits.selectBatch(queue.splice(0,size)));
+        await check();
+        if(!accepted.length)continue;
+      }
+      const { candidate, source } = (limits.selectBatch?accepted:queue).shift()!;
       // Navigation may occur during row reads, pending responses or a prior submission.
       if (
         chain.mode === 'live' &&

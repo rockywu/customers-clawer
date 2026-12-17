@@ -59,6 +59,8 @@ pub(super) struct Form {
     mode: Mode,
     source: String,
     words: String,
+    #[serde(default)]
+    ai: Option<super::ai::Settings>,
     target: u16,
     accounts: Vec<String>,
     #[serde(default = "manual")]
@@ -81,6 +83,7 @@ impl Form {
             target: self.target,
             channel: self.channel,
             per_video: 1,
+            ai: self.ai.clone(),
         };
         draft.normalize()?;
         Ok(draft)
@@ -121,6 +124,8 @@ struct ScheduleForm {
     mode: Mode,
     source: String,
     words: String,
+    #[serde(default)]
+    ai: Option<super::ai::Settings>,
     target: u16,
     accounts: Vec<String>,
 }
@@ -132,6 +137,7 @@ impl Schedule {
             mode: f.mode,
             source: f.source.clone(),
             words: f.words.clone(),
+            ai: f.ai.clone(),
             target: f.target,
             accounts: f.accounts.clone(),
             channel: Channel::Manual,
@@ -364,7 +370,10 @@ fn perform(
             form.validate_accounts(&db)?;
             return start_tasks(app, current, workers, &db, &form, None);
         }
-        Action::Draft { form } => {
+        Action::Draft { mut form } => {
+            if let Some(ai) = &mut form.ai {
+                ai.send = false;
+            }
             form.draft()?;
             store_meta(&db, "draft", &form)?;
         }
@@ -489,8 +498,8 @@ fn start_tasks(
     schedule: Option<&str>,
 ) -> Result<Value, String> {
     let draft = form.draft()?;
-    if draft.channel != Channel::Manual {
-        return Err("自动触达方式当前仅支持保存草稿。".into());
+    if draft.channel != Channel::Manual && draft.ai.is_none() {
+        return Err("请先设置 AI 目标客户。".into());
     }
     let mut tasks = Vec::new();
     let mut failures = Vec::new();
@@ -695,12 +704,12 @@ fn read_snapshot(current: &Connected, workers: &Workers) -> Result<Value, String
             let index = tasks.len();
             jobs_by_id.insert(id, (account.clone(), created, index, schedule.clone()));
             tasks.push(json!({"id":id,"account":account,"mode":draft.mode,"source":draft.source,
-                "target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
+                "goal":draft.ai.as_ref().map(|a|&a.target),"target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
                 "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition}));
         }
     }
     let mut stmt = db
-        .prepare("SELECT rowid,job,name,comment,profile FROM leads ORDER BY rowid DESC")
+        .prepare("SELECT rowid,job,name,comment,profile,source,comment_id,published,detail,archive FROM leads ORDER BY rowid DESC")
         .map_err(|_| STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     let today = today_start(now);
@@ -715,9 +724,24 @@ fn read_snapshot(current: &Connected, workers: &Workers) -> Result<Value, String
         if *created >= today {
             *today_by_account.entry(account.clone()).or_default() += 1;
         }
+        let detail: Option<Value> = r
+            .get::<_, Option<String>>(8)
+            .map_err(|_| STORE)?
+            .map(|v| serde_json::from_str(&v))
+            .transpose()
+            .map_err(|_| STORE)?;
+        let observed = detail
+            .as_ref()
+            .and_then(|v| v["observed"].as_i64())
+            .unwrap_or(created * 1000);
+        let archive = r.get::<_, i64>(9).map_err(|_| STORE)?;
         leads.push(json!({"id":r.get::<_,i64>(0).map_err(|_|STORE)?,"name":r.get::<_,String>(2).map_err(|_|STORE)?,
           "comment":r.get::<_,String>(3).map_err(|_|STORE)?,"profile":r.get::<_,String>(4).map_err(|_|STORE)?,
-          "account":account,"task":job,"at":created*1000}));
+          "source":r.get::<_,String>(5).map_err(|_|STORE)?,"commentId":r.get::<_,String>(6).map_err(|_|STORE)?,
+          "published":r.get::<_,Option<String>>(7).map_err(|_|STORE)?,"detail":detail,
+          "archive":match archive{-1=>"saved",-2=>"local",_=>"pending"},
+          "entry":tasks[*index]["source"],"mode":tasks[*index]["mode"],
+          "account":account,"task":job,"at":observed}));
     }
     let mut stmt=db.prepare("SELECT id,platform,nickname,remark,cap,verified_at,removed FROM platform_accounts ORDER BY position,rowid").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;

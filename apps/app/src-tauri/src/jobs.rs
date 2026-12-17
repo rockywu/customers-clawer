@@ -148,6 +148,7 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
       );",
     )
     .map_err(|_| STORAGE)?;
+    super::archive::migrate(&db)?;
     let mut stmt = db.prepare("PRAGMA table_info(jobs)").map_err(|_| STORAGE)?;
     let columns = stmt
         .query_map([], |row| row.get::<_, String>(1))
@@ -353,8 +354,8 @@ fn config(platform: Platform, draft: Option<Draft>) -> Result<Option<String>, St
     let Some(mut draft) = draft else {
         return Ok(None);
     };
-    if draft.platform != platform || !matches!(draft.channel, Channel::Manual) {
-        return Err("只能用当前平台的手动触达方式启动采集。".into());
+    if draft.platform != platform || (draft.channel != Channel::Manual && draft.ai.is_none()) {
+        return Err("请检查平台，生成回复需要启用 AI 筛选。".into());
     }
     draft.normalize()?;
     Ok(Some(
@@ -422,9 +423,11 @@ pub(super) fn launch_authorized(
     let id = db.last_insert_rowid();
     let transport = current.pipe.clone();
     let collecting = config.is_some();
+    let mut semantic = false;
     let operation = if let Some(raw) = &config {
         let draft: Draft = serde_json::from_str(raw).map_err(|_| STORAGE)?;
-        json!({"op":"claim","job":id.to_string(),"platform":platform,"mode":draft.mode,"target":draft.target,"filter":if draft.keywords.is_empty(){"none"}else{"local_any"}})
+        semantic = draft.ai.is_some();
+        json!({"op":"claim","job":id.to_string(),"platform":platform,"mode":draft.mode,"target":draft.target,"filter":if semantic{"semantic"}else if draft.keywords.is_empty(){"none"}else{"local_any"}})
     } else {
         json!({"op":"platform_login","platform":platform,"mode":if adding{"add"}else{"verify"}})
     };
@@ -435,6 +438,9 @@ pub(super) fn launch_authorized(
             .as_i64()
             .filter(|v| *v > 0)
             .ok_or("脚本版本无效。")?;
+        if semantic && version < 4 {
+            return Err("AI 筛选需要 v4 或更新的脚本。".into());
+        }
         if !reply["scripts"].is_object() {
             return Err("服务端未下发本次任务脚本。".into());
         }
@@ -611,6 +617,7 @@ mod tests {
             target: 3,
             channel,
             per_video: 1,
+            ai: None,
         };
         assert!(config(Platform::Kuaishou, Some(draft(Channel::Manual))).is_err());
         assert!(config(Platform::Douyin, Some(draft(Channel::PrivateMessage))).is_err());

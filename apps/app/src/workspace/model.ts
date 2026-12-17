@@ -68,9 +68,20 @@ export interface Task {
 	created: number;
 	schedule: string | null;
 	scriptVersion?: number | null;
+	goal?: string;
 	acquisitionId?: string | null;
 }
+export interface AISettings {
+	target: string;
+	goal: string;
+	keywords: string;
+	forbidden: string;
+	strict: boolean;
+	send: boolean;
+	rules: { condition: string; goal: string; fixed: boolean; examples: string }[];
+}
 export interface TaskFields {
+	ai?: AISettings | null;
 	platform: Platform;
 	mode: Mode;
 	accounts: string[];
@@ -108,7 +119,28 @@ export interface ScheduleRun {
 	state: keyof typeof RUN_STATES;
 	reason: string;
 }
+export const DELIVERY = { draft: '草稿', unknown: '结果待核实，勿重复发送', verified: '已确认发送' };
+export const ARCHIVE = { pending: '待归档', saved: '服务端已保存', local: '仅本机' };
+export const INTENT = ['未评估', '一般需求', '明确咨询', '高意向'];
 export interface Lead {
+	source?: string;
+	commentId?: string;
+	published?: string;
+	entry?: string;
+	mode?: Mode;
+	archive?: keyof typeof ARCHIVE;
+	detail?: {
+		title: string;
+		contentId: string;
+		score?: number;
+		scenario?: string;
+		reason?: string;
+		demand?: string;
+		draft?: string;
+		channel?: string;
+		delivery?: keyof typeof DELIVERY;
+		receipt?: string;
+	} | null;
 	id: number;
 	name: string;
 	comment: string;

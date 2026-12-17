@@ -7,7 +7,7 @@
 | 命令 | 监听地址 | 功能 |
 | --- | --- | --- |
 | `cmd/control` | `127.0.0.1:17837` | [任务授权和完整脚本签发](scripts/behavior-design.md)，不读取 MiniMax 密钥 |
-| `cmd/server` | `127.0.0.1:17836` | 分析与回复草稿，保留原接口 |
+| `cmd/server` | `127.0.0.1:17836` | 生成搜索词、批量识别目标客户、生成回复草稿 |
 
 ## 启动获客控制服务
 
@@ -96,7 +96,7 @@ go build -o target/customers-clawer-control-dev ./cmd/control
 
 ## 软件账号和获客接口
 
-所有路径以 `/api/v2` 开头。不接受查询参数。写请求使用 JSON 对象，上限 4096 字节。时间为服务端 Unix 秒，等于截止时间即失效。常规管理接口接受 `Authorization: Bearer <管理员令牌>`，开发网页登录成功后使用独立的 8 小时 Bearer 会话。设备端请求均须携带 `X-Device-Token`。登录后的请求另带 `Authorization: Bearer <sessionToken>`，任务接口和换钥还须提供 `X-Grant-Id`。
+所有路径以 `/api/v2` 开头。不接受查询参数。写请求使用 JSON 对象，除线索归档外上限 4096 字节。时间为服务端 Unix 秒，等于截止时间即失效。常规管理接口接受 `Authorization: Bearer <管理员令牌>`，开发网页登录成功后使用独立的 8 小时 Bearer 会话。设备端请求均须携带 `X-Device-Token`。登录后的请求另带 `Authorization: Bearer <sessionToken>`，任务接口和换钥还须提供 `X-Grant-Id`。
 
 | 请求 | 输入与结果 |
 | --- | --- |
@@ -116,9 +116,20 @@ go build -o target/customers-clawer-control-dev ./cmd/control
 创建、查询、领取、事件和取消沿用[任务字段说明](scripts/README.md)，路径改为 `/api/v2/acquisitions`，并遵守下列变更。
 
 1. 新版创建和领取均传 `schema: 3`，领取另传新 `nonce` 与本机累计 `saved`，首次为 0。仅在未上报事件时可用原 nonce 重试同一轮领取。签名加密包内新增 `userId, sessionId, grantId, accessVersion, keyThumbprint, grantUntil`，客户端须核对全部绑定。领取和心跳的租约最多 90 秒，不超过授权截止时间。
-2. 进度可另报布尔值 `platformVerified`，仅代表客户端报告。不要上传平台身份、关键词、链接、评论等内容。服务端仅核对软件账号、设备、轮次与已保存数，平台身份和本地去重由桌面端核验。
+2. 进度可另报布尔值 `platformVerified`，仅代表客户端报告。进度事件禁止携带平台身份、关键词、链接、评论等内容。服务端仅核对软件账号、设备、轮次与已保存数，平台身份和本地去重由桌面端核验。
 3. 授权中断、租约到期或取消后，轮次处于 `stopping`。退出进程后改用 POST `/acquisitions/{id}/stop-ack` 提交 `attemptId, type: "stopped", stopToken`。使用领取响应中的停止凭据和原设备令牌即可，7 天内有效，仅返回确认结果。凭据遗失或过期须由原用户在原设备重新登录，核实停止后使用会话和授权头，省略停止凭据。权限中断确认后为 `interrupted`，手动继续需新 nonce；取消或发布版撤销为 `cancelled`。
 4. 401 表示凭据失效，403 表示权限、授权或首次改密限制，409 表示状态冲突，429 表示限速。停止本轮执行后先核对服务端和本地状态，不能自动重发外部操作。
+
+## 线索归档
+
+桌面端在任务进程结束后从本地 SQLite 读取已保存的线索，登录期间每 5 秒最多提交一批。失败后至少间隔 60 秒补传。缺少服务端任务或轮次的历史线索仅保留在本地。该流程独立于 MiniMax 调用和中断日志。
+
+| 接口 | 约束 |
+| --- | --- |
+| `POST /api/v2/acquisitions/{id}/leads` | 上限 512 KiB。提交 `attemptId`、实际搜索词或入口 `entry`、1～20 条 `leads`。核对任务轮次与目标人数，按任务和客户标识去重，内容相同返回批次摘要，有冲突返回 409。桌面会话组件校验摘要并读回首条 |
+| `GET /api/v2/acquisitions/{id}/leads/{key}` | `key` 为客户标识 `subject` 的 SHA-256 十六进制摘要。仅允许原设备、原软件用户持有效会话和获客授权访问，写入同样受此限制 |
+
+[归档记录](internal/control/leads.go)包含客户标识、昵称、主页、作品地址与标题、原评论和时间、任务来源，以及已有的意向评分、需求、理由、场景、回复草稿、发送状态和回执。原文存入控制服务 bbolt 数据库，默认位于 `~/.customers-clawer/control.db`，请保护数据库和备份。只有线索业务接口传输这些记录，管理后台的诊断与进度日志不记录正文。
 
 ## 修改和发布脚本
 
@@ -157,7 +168,7 @@ macOS 签名完成后执行下列测试，工作目录用于读取真实发布�
 | MiniMax 服务端密钥 | `MINIMAX_API_KEY` | `.config/codex/secrets/customers-clawer-minimax` |
 | 本地客户端访问令牌 | `CUSTOMERS_CLAWER_TOKEN` | `.config/codex/secrets/customers-clawer-service-token` |
 
-两项凭据各用独立值，至少 32 字符。两个 POST 接口使用 `Authorization: Bearer <本地客户端访问令牌>` 和 `Content-Type: application/json`。上游固定使用 [MiniMax OpenAI 兼容接口](https://platform.minimax.cn/docs/api-reference/text-openai-api)。服务只生成结果和草稿。桌面端需另行接入。
+两项凭据各用独立值，至少 32 字符。三个 POST 接口使用 `Authorization: Bearer <本地客户端访问令牌>` 和 `Content-Type: application/json`。上游固定使用 [MiniMax OpenAI 兼容接口](https://platform.minimax.cn/docs/api-reference/text-openai-api)。桌面端通过本机任务宿主调用，外部发送由独立行为脚本执行。
 
 ## 请求示例
 
@@ -194,9 +205,11 @@ clawer_post reply '{
 
 ## 接口约定
 
-- `POST /api/analyze` 默认使用 `MiniMax-M3.1-Flash`。一次分析同一作品下的 1～1000 条评论。`id` 为唯一字符串，`candidate` 是正整数，同一人用相同编号。可选 `keywords` 最多 10 项，`replyLimit` 默认 20，范围 1～50。兼容 v3 手动筛选字段，显式传入时使用 `version: 3`、`complete: true`、`channel: "manual"`。
-- 返回 `plan.kind = "lead_selection"`，`plan.selections` 按意向排序，每人最多一条，包含 `commentId` 与 `reason`。无合适人选返回空数组。`intentScores.byCommentId` 按原评论 ID 给出 1 一般相关、2 明确咨询、3 询价或购买意向。
-- `POST /api/reply` 默认使用 `MiniMax-M4`。传入一条 `comment`，通过 `channel` 选择 `comment_reply` 公开回复或 `private_message` 私信，返回 `commentId`、`channel` 和 `text`。
-- 两个接口均需非空 `persona` 对象及 `requestId`，可用 `model` 指定以上任一模型。请求体上限 128 KiB，单次上游超时 90 秒。模型会收到人设、作品文字和评论正文，分析还会附带候选编号、筛选词和数量限制。评论 ID、视频 ID 和 URL 由服务端保留。
+- `POST /api/search` 使用 MiniMax-M3.1-Flash。传入 `requestId, target, instruction`，返回 `term`。仅关键词模式且未填写搜索词时调用。
+- `POST /api/analyze` 传 `version: 4` 启用逐条判断。传入 `requestId, persona.target, instruction, comments`，可附上 `video.title, keywords, scenarios`。每次同一作品 1～20 条，场景按顺序最多 10 个。返回按输入顺序排列的 `decisions`，每条含从 1 开始的 `index`、`match`（yes、no、unsure）、`score`、`scenario`、`demand` 和 `reason`。yes 得 1～3 分，场景号从 1 开始，0 表示未命中。其余判断的分数和场景号均为 0。遗漏、重复、越界会拒绝整批结果。
+- 省略版本或指定 v3 时，`POST /api/analyze` 默认使用 `MiniMax-M3.1-Flash`。一次分析同一作品下的 1～1000 条评论。`id` 为唯一字符串，`candidate` 是正整数，同一人用相同编号。可选 `keywords` 最多 10 项，`replyLimit` 默认 20，范围 1～50。兼容 v3 手动筛选字段，显式传入时使用 `version: 3`、`complete: true`、`channel: "manual"`。
+- v3 返回 `plan.kind = "lead_selection"`，`plan.selections` 按意向排序，每人最多一条，包含 `commentId` 与 `reason`。无合适人选返回空数组。`intentScores.byCommentId` 按原评论 ID 给出 1 一般相关、2 明确咨询、3 询价或购买意向。
+- `POST /api/reply` 默认使用 `MiniMax-M4`。传入一条 `comment`，通过 `channel` 选择 `comment_reply` 公开回复或 `private_message` 私信，返回 `commentId`、`channel` 和 `text`。可用 `instruction` 指定脚本的回复要求。
+- 分析与回复均需非空 `persona` 对象及 `requestId`，可用 `model` 指定以上任一模型。请求体上限 128 KiB，单次上游超时 90 秒。模型会收到人设、作品文字和评论正文，分析还会附带候选编号、筛选词以及场景条件或 v3 数量限制。评论 ID、视频 ID 和 URL 由服务端保留。
 - 同一接口内每次新操作使用新的 `requestId`，允许 1～128 个英文字母、数字和 `._:-`。同一进程保存已完成结果 15 分钟，重放时带有 `X-Idempotent-Replay: true`。同 ID 不同内容返回 409，同 ID 正在处理也返回 409。重启或到期会丢失记录，超时后请先核对上游用量。
 - 400 表示输入无效，401 表示本地令牌无效，413 表示请求过大，415 表示格式错误，429 表示限流或服务繁忙，502 表示上游拒绝或返回内容校验失败，504 表示模型调用结果不明。服务不会自动重试。

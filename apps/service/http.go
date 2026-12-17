@@ -36,6 +36,7 @@ func NewHandler(model *MiniMax, token string) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"status":"ok"}`)
 	})
+	mux.HandleFunc("POST /api/search", s.handle)
 	mux.HandleFunc("POST /api/analyze", s.handle)
 	mux.HandleFunc("POST /api/reply", s.handle)
 	return mux
@@ -67,7 +68,15 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 	var id, model string
 	var work func(context.Context) (any, error)
 	var payload any
-	if r.URL.Path == "/api/analyze" {
+	if r.URL.Path == "/api/search" {
+		var req searchInput
+		if decodeStrict(body, &req) != nil {
+			failure(w, 400, "invalid_json")
+			return
+		}
+		id, payload = req.RequestID, req
+		work = func(ctx context.Context) (any, error) { return s.model.search(ctx, req) }
+	} else if r.URL.Path == "/api/analyze" {
 		var req struct {
 			LeadInput
 			Model string `json:"model"`
@@ -82,7 +91,13 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id, model, payload = req.RequestID, req.Model, req
-		work = func(ctx context.Context) (any, error) { return s.model.Analyze(ctx, model, req.LeadInput) }
+		work = func(ctx context.Context) (any, error) {
+			out, err := s.model.Analyze(ctx, model, req.LeadInput)
+			if req.Version == 4 {
+				return map[string]any{"decisions": out.Decisions}, err
+			}
+			return out, err
+		}
 	} else {
 		var req struct {
 			ReplyInput

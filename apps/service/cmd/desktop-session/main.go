@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -384,6 +385,7 @@ func (c *client) event(in command, reply fields) error {
 }
 
 type command struct {
+	Batch                                                              control.LeadBatch
 	AcquisitionID                                                      string
 	Diagnostic                                                         fields
 	Ticket, SHA256                                                     string
@@ -416,6 +418,37 @@ func (c *client) handle(in command, reply fields) error {
 			return err
 		}
 		reply["scriptVersion"] = release.Version
+		return nil
+	case "archive":
+		raw, err := hex.DecodeString(in.AcquisitionID)
+		if err != nil || len(raw) != 16 || len(in.Batch.Leads) == 0 {
+			return invalid
+		}
+		data, err := json.Marshal(in.Batch)
+		if err != nil {
+			return invalid
+		}
+		var ack struct{ Digest string }
+		path := "/acquisitions/" + in.AcquisitionID + "/leads"
+		if err = c.request(path, fields{"attemptId": in.Batch.Attempt, "entry": in.Batch.Entry, "leads": in.Batch.Leads}, &ack); err != nil {
+			return err
+		}
+		if ack.Digest != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			return invalid
+		}
+		// Read back a committed record, not just the POST payload.
+		first := in.Batch.Leads[0]
+		var saved struct {
+			control.Lead
+			Entry, Attempt string
+		}
+		if err = c.request(path+"/"+fmt.Sprintf("%x", sha256.Sum256([]byte(first.Subject))), nil, &saved); err != nil {
+			return err
+		}
+		if saved.Lead != first || saved.Entry != in.Batch.Entry || saved.Attempt != in.Batch.Attempt {
+			return invalid
+		}
+		reply["archived"] = len(in.Batch.Leads)
 		return nil
 	case "interruption":
 		raw, err := hex.DecodeString(in.AcquisitionID)
@@ -464,6 +497,7 @@ func main() {
 		os.Exit(1)
 	}
 	scan := bufio.NewScanner(os.Stdin)
+	scan.Buffer(make([]byte, 65536), 512<<10)
 	enc := json.NewEncoder(os.Stdout)
 	for scan.Scan() {
 		var in command
