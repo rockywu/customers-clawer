@@ -1,0 +1,1551 @@
+{
+  "version": "1.6.1",
+  "appAsar": "C:/Users/my/AppData/Local/Programs/super-employee/resources/app.asar",
+  "asarSha256": "bf813eced90472c0f9be2703a1c568f78279aea926f6e8eef397ba88798f8539",
+  "reaEvidenceId": "ev_4b5bb7b9e0953ea0aec65f54786ae838246a5f93bef0810e15c01df2d43f4382",
+  "bundle": {
+    "path": "dist/electron/main.js",
+    "sha256": "23ad259b66a1237b0d0bb8ae3bf8f5bcb0f8b978ae9ef79f66049d382ba10749",
+    "archiveByteOffset": 14010365,
+    "size": 1776519,
+    "webpackMainModule": 195
+  },
+  "dependencies": [
+    {
+      "name": "playwright",
+      "version": "1.56.1"
+    },
+    {
+      "name": "playwright-core",
+      "version": "1.56.1"
+    },
+    {
+      "name": "better-sqlite3",
+      "version": "9.6.0"
+    },
+    {
+      "name": "@nut-tree-fork/nut-js",
+      "version": "4.2.6"
+    }
+  ],
+  "registeredNodeTypeCount": 78,
+  "matchedWorkflowNodeTypeCount": 25,
+  "registeredTypes": [
+    "browser.addInitScript",
+    "browser.clear",
+    "browser.click",
+    "browser.close",
+    "browser.closePage",
+    "browser.copyAndPaste",
+    "browser.count",
+    "browser.deleteCookies",
+    "browser.deleteStorage",
+    "browser.download",
+    "browser.dragElement",
+    "browser.elementPress",
+    "browser.evaluate",
+    "browser.fileChooser",
+    "browser.fill",
+    "browser.floatingText",
+    "browser.focus",
+    "browser.getAttribute",
+    "browser.getText",
+    "browser.goto",
+    "browser.handleDialog",
+    "browser.hover",
+    "browser.keyboardInsertText",
+    "browser.keyboardPress",
+    "browser.keyboardType",
+    "browser.launch",
+    "browser.mouseClick",
+    "browser.mouseDown",
+    "browser.mouseDrag",
+    "browser.mouseMove",
+    "browser.mouseUp",
+    "browser.newPage",
+    "browser.pageInfo",
+    "browser.probeElement",
+    "browser.readCookies",
+    "browser.readStorage",
+    "browser.reload",
+    "browser.screenshot",
+    "browser.scrollElement",
+    "browser.scrollPage",
+    "browser.selectOption",
+    "browser.switchPage",
+    "browser.upload",
+    "browser.waitForElement",
+    "browser.waitForNewPage",
+    "browser.wheel",
+    "browser.writeCookies",
+    "browser.writeStorage",
+    "condition",
+    "data.store",
+    "data.table",
+    "delay",
+    "diagnostics.listenRead",
+    "diagnostics.listenStart",
+    "diagnostics.listenStop",
+    "end",
+    "loop.break",
+    "loop.continue",
+    "loop.forEach",
+    "loop.repeat",
+    "loop.while",
+    "network.listenStart",
+    "network.listenStop",
+    "network.listenWait",
+    "network.mockResponse",
+    "network.waitForRequest",
+    "network.waitForResponse",
+    "start",
+    "variable.remove",
+    "variable.write",
+    "workflow.awaitDecision",
+    "workflow.cancelChildren",
+    "workflow.dispatchBatch",
+    "workflow.manualIntervention",
+    "workflow.retryChildren",
+    "workflow.returnResult",
+    "workflow.spawn",
+    "workflow.waitChildren"
+  ],
+  "workflows": [
+    {
+      "name": "01-视频号发布v2.json",
+      "nodes": 31,
+      "edges": 37,
+      "uniqueTypes": 18,
+      "types": [
+        "browser.click",
+        "browser.evaluate",
+        "browser.fill",
+        "browser.focus",
+        "browser.goto",
+        "browser.keyboardPress",
+        "browser.keyboardType",
+        "browser.launch",
+        "browser.probeElement",
+        "browser.upload",
+        "condition",
+        "delay",
+        "end",
+        "loop.forEach",
+        "network.waitForResponse",
+        "start",
+        "variable.write",
+        "workflow.manualIntervention"
+      ]
+    },
+    {
+      "name": "02-快手视频发布v3.json",
+      "nodes": 32,
+      "edges": 37,
+      "uniqueTypes": 17,
+      "types": [
+        "browser.click",
+        "browser.copyAndPaste",
+        "browser.evaluate",
+        "browser.fill",
+        "browser.focus",
+        "browser.goto",
+        "browser.keyboardPress",
+        "browser.keyboardType",
+        "browser.launch",
+        "browser.probeElement",
+        "browser.upload",
+        "condition",
+        "end",
+        "loop.forEach",
+        "start",
+        "variable.write",
+        "workflow.manualIntervention"
+      ]
+    },
+    {
+      "name": "03-小红书视频发布v1.json",
+      "nodes": 35,
+      "edges": 41,
+      "uniqueTypes": 19,
+      "types": [
+        "browser.click",
+        "browser.copyAndPaste",
+        "browser.evaluate",
+        "browser.fill",
+        "browser.focus",
+        "browser.goto",
+        "browser.hover",
+        "browser.keyboardPress",
+        "browser.keyboardType",
+        "browser.launch",
+        "browser.mouseClick",
+        "browser.probeElement",
+        "browser.upload",
+        "condition",
+        "end",
+        "loop.forEach",
+        "start",
+        "variable.write",
+        "workflow.manualIntervention"
+      ]
+    },
+    {
+      "name": "04-抖音视频发布v1.json",
+      "nodes": 34,
+      "edges": 41,
+      "uniqueTypes": 17,
+      "types": [
+        "browser.click",
+        "browser.copyAndPaste",
+        "browser.fill",
+        "browser.floatingText",
+        "browser.focus",
+        "browser.goto",
+        "browser.keyboardPress",
+        "browser.keyboardType",
+        "browser.launch",
+        "browser.probeElement",
+        "browser.upload",
+        "condition",
+        "end",
+        "loop.forEach",
+        "start",
+        "variable.write",
+        "workflow.manualIntervention"
+      ]
+    },
+    {
+      "name": "05-抖音图文发布.json",
+      "nodes": 54,
+      "edges": 64,
+      "uniqueTypes": 22,
+      "types": [
+        "browser.clear",
+        "browser.click",
+        "browser.copyAndPaste",
+        "browser.fill",
+        "browser.floatingText",
+        "browser.focus",
+        "browser.getText",
+        "browser.goto",
+        "browser.hover",
+        "browser.keyboardPress",
+        "browser.keyboardType",
+        "browser.launch",
+        "browser.probeElement",
+        "browser.upload",
+        "condition",
+        "delay",
+        "end",
+        "loop.forEach",
+        "network.waitForResponse",
+        "start",
+        "variable.write",
+        "workflow.manualIntervention"
+      ]
+    },
+    {
+      "name": "06-抖音文章发布.json",
+      "nodes": 45,
+      "edges": 52,
+      "uniqueTypes": 19,
+      "types": [
+        "browser.clear",
+        "browser.click",
+        "browser.copyAndPaste",
+        "browser.fileChooser",
+        "browser.fill",
+        "browser.focus",
+        "browser.goto",
+        "browser.hover",
+        "browser.keyboardPress",
+        "browser.launch",
+        "browser.probeElement",
+        "condition",
+        "delay",
+        "end",
+        "loop.forEach",
+        "network.waitForResponse",
+        "start",
+        "variable.write",
+        "workflow.manualIntervention"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "name": "01-文件读取与IPC入口.js.txt",
+      "description": "工作流文件读取、工作台导入及运行入口。",
+      "sha256": "7a559a5d5d9a6b261bfcd4202f051b6a6d1e83a8a56ecec804b2316b25ca84f0",
+      "segments": [
+        {
+          "label": "Ol / jl：导入规范化与文件大小检查",
+          "line": 6,
+          "bundleByteOffset": 1592254,
+          "archiveByteOffset": 15602619,
+          "bytes": 912,
+          "sha256": "be6529a8781e5551864a0395c5773aa63a8b725474ac6907ec2a4b2f37c0a0f5"
+        },
+        {
+          "label": "Kd / $d / Jd / Hd / Vd / Gd：目录、读取与返回值",
+          "line": 9,
+          "bundleByteOffset": 1737194,
+          "archiveByteOffset": 15747559,
+          "bytes": 837,
+          "sha256": "e6a8c0cdc1c4ed145602f739e037c67c44f50f03e5cadc359d0009b808f4fa40"
+        },
+        {
+          "label": "workflow:list",
+          "line": 12,
+          "bundleByteOffset": 1739355,
+          "archiveByteOffset": 15749720,
+          "bytes": 292,
+          "sha256": "d52cc01cf5b435b605b895373a3c888ef2a718b3cd2918baec43785abb2ebfa7"
+        },
+        {
+          "label": "workflow:step-definitions",
+          "line": 15,
+          "bundleByteOffset": 1739124,
+          "archiveByteOffset": 15749489,
+          "bytes": 230,
+          "sha256": "0b645aaf0f1730ef26b1c03b674d1c8f55527fbe142554dbbfc349d3f4a085e6"
+        },
+        {
+          "label": "workflow:import",
+          "line": 18,
+          "bundleByteOffset": 1750404,
+          "archiveByteOffset": 15760769,
+          "bytes": 862,
+          "sha256": "3b599158cb2c5dda3345892d21a6d32b3c1389a52e679ed0c2ab551712acd7ab"
+        },
+        {
+          "label": "workflow:start",
+          "line": 21,
+          "bundleByteOffset": 1752676,
+          "archiveByteOffset": 15763041,
+          "bytes": 996,
+          "sha256": "0f177de4f8aab18a909c055c5bb04389dba43677a722de8ab3a482189ac04642"
+        },
+        {
+          "label": "workflow:job-submit",
+          "line": 24,
+          "bundleByteOffset": 1756075,
+          "archiveByteOffset": 15766440,
+          "bytes": 523,
+          "sha256": "4a45c7a04b554909f50d1b88ba9577f43154ad1e30c0c4d57e3711fc7d52b3d0"
+        },
+        {
+          "label": "workflow:batch-submit",
+          "line": 27,
+          "bundleByteOffset": 1753673,
+          "archiveByteOffset": 15764038,
+          "bytes": 473,
+          "sha256": "95db7c6d863a419a73f7f146648c3d16b03de846950ace5aee4dbea12c9df281"
+        },
+        {
+          "label": "workflow:cancel",
+          "line": 30,
+          "bundleByteOffset": 1761709,
+          "archiveByteOffset": 15772074,
+          "bytes": 367,
+          "sha256": "e6289dc8a0aefb4ba84ef2f5773b43e7071d3efef3e8126c8f89b3fc73cf0da3"
+        },
+        {
+          "label": "workflow:run-status",
+          "line": 33,
+          "bundleByteOffset": 1762602,
+          "archiveByteOffset": 15772967,
+          "bytes": 357,
+          "sha256": "117e0a12ef53654d9d2fe2f76956cb7c6fde0126b67f4e76bf2a6e99dd871903"
+        }
+      ]
+    },
+    {
+      "name": "02-图校验与条件解析.js.txt",
+      "description": "工作流的图结构、变量模板、条件表达式和节点注册表。",
+      "sha256": "691a10ab99585b015a99cd1f1f5d0cd5aa1a43983bc31077e2c7c1cd50fc3e15",
+      "segments": [
+        {
+          "label": "Qo：节点注册、配置校验和执行接口；包含共用错误类",
+          "line": 6,
+          "bundleByteOffset": 1309595,
+          "archiveByteOffset": 15319960,
+          "bytes": 5534,
+          "sha256": "a88bb89cb06422cff9fb1222be217105b5399a101b62b8537fa3935cd4c161d8"
+        },
+        {
+          "label": "工作流配置和模板值相关函数",
+          "line": 9,
+          "bundleByteOffset": 1339114,
+          "archiveByteOffset": 15349479,
+          "bytes": 268,
+          "sha256": "c5b8b22678ffe48ccf65090e76be461749900188c4de0444b6b1eeb1c73dbda6"
+        },
+        {
+          "label": "图与条件相关辅助函数",
+          "line": 12,
+          "bundleByteOffset": 1339382,
+          "archiveByteOffset": 15349747,
+          "bytes": 343,
+          "sha256": "33716e43bbc6f4a564590ee419da628c0e6bca1c51b83fc30691b0c20176a947"
+        },
+        {
+          "label": "图与条件相关辅助函数",
+          "line": 15,
+          "bundleByteOffset": 1339725,
+          "archiveByteOffset": 15350090,
+          "bytes": 166,
+          "sha256": "7ac1b06f0c29011151d7f693f65620918255c6200fdddd95e92e74538c19d7c7"
+        },
+        {
+          "label": "图与条件相关辅助函数",
+          "line": 18,
+          "bundleByteOffset": 1339891,
+          "archiveByteOffset": 15350256,
+          "bytes": 531,
+          "sha256": "80ee4a397bdceba2c1eb2f055d764ae22da2ee5a561988b37226b2c8d5afa934"
+        },
+        {
+          "label": "图与条件相关辅助函数",
+          "line": 21,
+          "bundleByteOffset": 1340422,
+          "archiveByteOffset": 15350787,
+          "bytes": 332,
+          "sha256": "cf907c53dcf34384ac5f682e1a2976e7f258fb59ec467e507987e23936a52dfd"
+        },
+        {
+          "label": "图与条件相关辅助函数",
+          "line": 24,
+          "bundleByteOffset": 1340754,
+          "archiveByteOffset": 15351119,
+          "bytes": 161,
+          "sha256": "45eced17fab9052d15bdd9ce04112a3e61700a9035d295bf495030054cc24b7b"
+        },
+        {
+          "label": "图与条件相关辅助函数",
+          "line": 27,
+          "bundleByteOffset": 1340915,
+          "archiveByteOffset": 15351280,
+          "bytes": 223,
+          "sha256": "8cf516d57fe96d1d3b1c3f1d83750187abc4e6adcb9001c43c46cd98f3e8328d"
+        },
+        {
+          "label": "图与条件相关辅助函数",
+          "line": 30,
+          "bundleByteOffset": 1341138,
+          "archiveByteOffset": 15351503,
+          "bytes": 358,
+          "sha256": "10233b6d081f8382c1d26b3f29e3dec5fb45ae781683f6a1ddf69b5973c52349"
+        },
+        {
+          "label": "条件表达式规则和解析辅助函数",
+          "line": 33,
+          "bundleByteOffset": 1341496,
+          "archiveByteOffset": 15351861,
+          "bytes": 2182,
+          "sha256": "628fb3cfc6669673b2027508fc9f9119899725011cb60adff98a1e90bf604fb3"
+        },
+        {
+          "label": "Rs：校验条件语法",
+          "line": 36,
+          "bundleByteOffset": 1343678,
+          "archiveByteOffset": 15354043,
+          "bytes": 514,
+          "sha256": "8e71405a4e492f63e8ade8829ef4abe426919b11ec493d9fe9f24069d99fad83"
+        },
+        {
+          "label": "Fs：计算条件",
+          "line": 39,
+          "bundleByteOffset": 1344192,
+          "archiveByteOffset": 15354557,
+          "bytes": 1802,
+          "sha256": "12c8a7b1f56a1025ad379f1d05a56c38c5009743ea4db9354d1269301dfcd711"
+        },
+        {
+          "label": "图与条件相关辅助函数",
+          "line": 42,
+          "bundleByteOffset": 1345994,
+          "archiveByteOffset": 15356359,
+          "bytes": 528,
+          "sha256": "d6bbfc4d768249beb86259d457cf7a6c4043e95e14baf3f592d366403cda67b9"
+        },
+        {
+          "label": "Us：条件预览",
+          "line": 45,
+          "bundleByteOffset": 1346522,
+          "archiveByteOffset": 15356887,
+          "bytes": 770,
+          "sha256": "99e55ec3779f236ce417569ae62dea1cdd2aca80da7b1c5c5dd8f836e04799f8"
+        },
+        {
+          "label": "图与条件相关辅助函数",
+          "line": 48,
+          "bundleByteOffset": 1347292,
+          "archiveByteOffset": 15357657,
+          "bytes": 423,
+          "sha256": "52e0b972380dca8fb3043a8a9bbf5093a972d11233f16a55e70eddefbc7c61d3"
+        },
+        {
+          "label": "Hs：识别 nodes/edges 图",
+          "line": 51,
+          "bundleByteOffset": 1347715,
+          "archiveByteOffset": 15358080,
+          "bytes": 81,
+          "sha256": "9dc276e4a7f52a044089a813c77ae4d75145f2e6a8f1553bd3e4f0b83dadaf48"
+        },
+        {
+          "label": "图与条件相关辅助函数",
+          "line": 54,
+          "bundleByteOffset": 1347796,
+          "archiveByteOffset": 15358161,
+          "bytes": 237,
+          "sha256": "d959573e160f164db8ffaa5c957f796831128088dbdadc5222d6f0770a160a73"
+        },
+        {
+          "label": "Gs：校验工作流图并构建出边表",
+          "line": 57,
+          "bundleByteOffset": 1348033,
+          "archiveByteOffset": 15358398,
+          "bytes": 5832,
+          "sha256": "fa1ab56e2500fa93d12aa6655983b1251b39b1065db20b0e6e96c6a753a002d4"
+        },
+        {
+          "label": "图与条件相关辅助函数",
+          "line": 60,
+          "bundleByteOffset": 1353865,
+          "archiveByteOffset": 15364230,
+          "bytes": 418,
+          "sha256": "f97b086a0c5e212771e44ee80a9e6a286dbcb040bbe104226b54170a0db0bfb8"
+        },
+        {
+          "label": "图与条件相关辅助函数",
+          "line": 63,
+          "bundleByteOffset": 1354283,
+          "archiveByteOffset": 15364648,
+          "bytes": 70,
+          "sha256": "6ab8b57c586430a221d931b865db34a28787e4b07fd94f47614b30f4b51fced5"
+        }
+      ]
+    },
+    {
+      "name": "03-工作流执行引擎.js.txt",
+      "description": "核心引擎 Bc，含图调度、步骤运行、变量和运行控制。",
+      "sha256": "3922c5bd30696c43af4ff05acc66ced73ee7307c323f5ed8ad8b4131d5c7e46b",
+      "segments": [
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 6,
+          "bundleByteOffset": 1407769,
+          "archiveByteOffset": 15418134,
+          "bytes": 16707,
+          "sha256": "9661f069c8f222183f19eeabc6a9d7018259de04211256e45888c2fd14a51148"
+        },
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 9,
+          "bundleByteOffset": 1424476,
+          "archiveByteOffset": 15434841,
+          "bytes": 223,
+          "sha256": "22215b63fa1a7ca767ff0e7638eb6408198cdf53e6af6057566c5fafa55cb6a4"
+        },
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 12,
+          "bundleByteOffset": 1424699,
+          "archiveByteOffset": 15435064,
+          "bytes": 358,
+          "sha256": "392c00c0af0db6b9d9d9741417effb74fc92568dd8bfd2f1f891b36234ea5098"
+        },
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 15,
+          "bundleByteOffset": 1425057,
+          "archiveByteOffset": 15435422,
+          "bytes": 3513,
+          "sha256": "66892ba3da0a73c4c173e7e19638a7bb6e4fc386b6c25510845c8dc43d275901"
+        },
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 18,
+          "bundleByteOffset": 1428570,
+          "archiveByteOffset": 15438935,
+          "bytes": 66,
+          "sha256": "679de088d4e01cf5277258c6bd27865fe3c24f8b4acd45d523685409c82362fb"
+        },
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 21,
+          "bundleByteOffset": 1428636,
+          "archiveByteOffset": 15439001,
+          "bytes": 240,
+          "sha256": "cce0e588f0f4fc991dd94d5b27f4e6a8943881a8fdcaeb8b23a914c5ee8562e9"
+        },
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 24,
+          "bundleByteOffset": 1428876,
+          "archiveByteOffset": 15439241,
+          "bytes": 1286,
+          "sha256": "d6904353ad9b61edf82977f288d02f68128136b26125fd4c7bb59edbc8a014cc"
+        },
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 27,
+          "bundleByteOffset": 1430162,
+          "archiveByteOffset": 15440527,
+          "bytes": 65,
+          "sha256": "664d5d9ec90704bd44f0bc5266d5326d2b07fd8f9a34f86bd416993a8ebf7254"
+        },
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 30,
+          "bundleByteOffset": 1430227,
+          "archiveByteOffset": 15440592,
+          "bytes": 1955,
+          "sha256": "aceab59ee65311393d919430472275a9413aec21889374820684b9fca431d981"
+        },
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 33,
+          "bundleByteOffset": 1432182,
+          "archiveByteOffset": 15442547,
+          "bytes": 718,
+          "sha256": "5e11366f4d99429593dc8c5d81a5783325fc1621e15da6d385e9a815df726787"
+        },
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 36,
+          "bundleByteOffset": 1432900,
+          "archiveByteOffset": 15443265,
+          "bytes": 941,
+          "sha256": "a9444acbac8760457a6287771586ea848fba525907ed313a47f62d86570f757b"
+        },
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 39,
+          "bundleByteOffset": 1433841,
+          "archiveByteOffset": 15444206,
+          "bytes": 107,
+          "sha256": "0e99a30036729ef64ecf50aecbfde7d5101c0251149e1a020d25db91d5264b62"
+        },
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 42,
+          "bundleByteOffset": 1433948,
+          "archiveByteOffset": 15444313,
+          "bytes": 223,
+          "sha256": "5d19b4cfed97d3d012c866743f9f4377e485a1747807d8e93751bece222c4327"
+        },
+        {
+          "label": "引擎的数据、参数与运行辅助函数",
+          "line": 45,
+          "bundleByteOffset": 1434171,
+          "archiveByteOffset": 15444536,
+          "bytes": 358,
+          "sha256": "1ced0dd9b13875a3fdddf671ba2ab137062ef0b7f84ecb17290d16b02d9882ca"
+        },
+        {
+          "label": "Bc：start / executeRun / executeGraph / executeStepWithRetry / validate 等方法",
+          "line": 48,
+          "bundleByteOffset": 1434529,
+          "archiveByteOffset": 15444894,
+          "bytes": 60413,
+          "sha256": "299eb9dc554c432deb41f5e8c2ada32d1f1bbcb952c5e06f1c44da2c9f98e9ed"
+        }
+      ]
+    },
+    {
+      "name": "04-Playwright浏览器适配层.js.txt",
+      "description": "浏览器实例、会话、页面与账号配置的适配代码。",
+      "sha256": "fb034c334f5513371b29c8fcc42cbea344274c789dd58d0306ea4d027d6c0dd7",
+      "segments": [
+        {
+          "label": "Webpack 模块 21：require(\"playwright\")",
+          "line": 6,
+          "bundleByteOffset": 426887,
+          "archiveByteOffset": 14437252,
+          "bytes": 46,
+          "sha256": "ceb2bd2f3d99d80d449d81e6626989b4a5df9d34a473ab31d0febd5fd4e8cc4c"
+        },
+        {
+          "label": "浏览器会话相关辅助函数",
+          "line": 9,
+          "bundleByteOffset": 1315129,
+          "archiveByteOffset": 15325494,
+          "bytes": 223,
+          "sha256": "3127ed30edda6757b2043df52e7b96abf722ddd793129186ca07f2015d797407"
+        },
+        {
+          "label": "浏览器会话相关辅助函数",
+          "line": 12,
+          "bundleByteOffset": 1315352,
+          "archiveByteOffset": 15325717,
+          "bytes": 358,
+          "sha256": "dba7f26fde0b08092cf847af25a95dfbf4c030980abd31e9c5e691d718b6c16a"
+        },
+        {
+          "label": "浏览器会话相关辅助函数",
+          "line": 15,
+          "bundleByteOffset": 1315710,
+          "archiveByteOffset": 15326075,
+          "bytes": 941,
+          "sha256": "d7f9deb194eaeacbee7050cf0cb4c476367528bd1bc4f9ecce01257f0428eb3f"
+        },
+        {
+          "label": "浏览器会话相关辅助函数",
+          "line": 18,
+          "bundleByteOffset": 1316651,
+          "archiveByteOffset": 15327016,
+          "bytes": 107,
+          "sha256": "aa64b0e07294cc65f0365641fde97fe35f39a12be7d319f0c7f2603020fb5a41"
+        },
+        {
+          "label": "浏览器会话相关辅助函数",
+          "line": 21,
+          "bundleByteOffset": 1316758,
+          "archiveByteOffset": 15327123,
+          "bytes": 33,
+          "sha256": "a7893e52d7d5e63bcfaaf5ad83a34e730fc14cb61f0994585e127b4ce8b8209c"
+        },
+        {
+          "label": "浏览器会话相关辅助函数",
+          "line": 24,
+          "bundleByteOffset": 1316791,
+          "archiveByteOffset": 15327156,
+          "bytes": 5708,
+          "sha256": "f0ffca3ec1093074430987588cb5b2bf7727c9cfd9d331c19f7b8cb180cfb89c"
+        },
+        {
+          "label": "浏览器会话相关辅助函数",
+          "line": 27,
+          "bundleByteOffset": 1322499,
+          "archiveByteOffset": 15332864,
+          "bytes": 189,
+          "sha256": "53069cdcfb2278e85d8a49af8c810850f5e24c12a16b936501d725dbf8e17bdb"
+        },
+        {
+          "label": "浏览器会话相关辅助函数",
+          "line": 30,
+          "bundleByteOffset": 1322688,
+          "archiveByteOffset": 15333053,
+          "bytes": 242,
+          "sha256": "4cfe767f3c248081d15957a2b36aff2bfda1e3fedcf4db76551cc387878fe96b"
+        },
+        {
+          "label": "浏览器会话相关辅助函数",
+          "line": 33,
+          "bundleByteOffset": 1322930,
+          "archiveByteOffset": 15333295,
+          "bytes": 99,
+          "sha256": "09d4043b6ea3d5448ad311ac81172ebdc4a6c5662ea665f2f14ec980bcb38d52"
+        },
+        {
+          "label": "浏览器会话相关辅助函数",
+          "line": 36,
+          "bundleByteOffset": 1323029,
+          "archiveByteOffset": 15333394,
+          "bytes": 185,
+          "sha256": "eb18c2470b3069373ef696f625d91ed486d107af370b595edb1abb18af9bb248"
+        },
+        {
+          "label": "浏览器会话相关辅助函数",
+          "line": 39,
+          "bundleByteOffset": 1323214,
+          "archiveByteOffset": 15333579,
+          "bytes": 417,
+          "sha256": "1c32b49867a0bbb5892b8e32b4c4f5a0bc3eb86f5fbfd890a1de16fb4fd0ab16"
+        },
+        {
+          "label": "账号会话管理及模板正则",
+          "line": 42,
+          "bundleByteOffset": 1323631,
+          "archiveByteOffset": 15333996,
+          "bytes": 15483,
+          "sha256": "b51fc6594291293467189776bef7a04a78e3ee9238765a32674f30c1845f2d72"
+        },
+        {
+          "label": "Playwright 配置与适配辅助函数",
+          "line": 45,
+          "bundleByteOffset": 1354353,
+          "archiveByteOffset": 15364718,
+          "bytes": 13,
+          "sha256": "e44b1155da464349e81ab180e460ce391deeb070b9bf824fa7b0464289613e7b"
+        },
+        {
+          "label": "Playwright 配置与适配辅助函数",
+          "line": 48,
+          "bundleByteOffset": 1354366,
+          "archiveByteOffset": 15364731,
+          "bytes": 941,
+          "sha256": "5fcc14ed968db88f429435cd4c5d352001e8d396d8710d136ac051ba4bca04ef"
+        },
+        {
+          "label": "Playwright 配置与适配辅助函数",
+          "line": 51,
+          "bundleByteOffset": 1355307,
+          "archiveByteOffset": 15365672,
+          "bytes": 107,
+          "sha256": "3a0a0ad2b79d9ade416b2136f0be0d550b9ab43cf505f4ed5fdddcbfe53e2cf4"
+        },
+        {
+          "label": "Playwright 配置与适配辅助函数",
+          "line": 54,
+          "bundleByteOffset": 1355414,
+          "archiveByteOffset": 15365779,
+          "bytes": 223,
+          "sha256": "cfe8d7cbf355c5989d139bb10cd3fbc403a800b4dfb4da08c75500b0c0de33b2"
+        },
+        {
+          "label": "Playwright 配置与适配辅助函数",
+          "line": 57,
+          "bundleByteOffset": 1355637,
+          "archiveByteOffset": 15366002,
+          "bytes": 358,
+          "sha256": "cd225c5b74801fbd4990ad75e5234378b6fe165ac8face9bf77a1d78091c2a7c"
+        },
+        {
+          "label": "ac：Playwright 浏览器会话及操作封装",
+          "line": 60,
+          "bundleByteOffset": 1355995,
+          "archiveByteOffset": 15366360,
+          "bytes": 50726,
+          "sha256": "43736b8d7323cd87c66cea8dff41c403cd38baaa7988f48b6216c88660c41213"
+        },
+        {
+          "label": "Playwright 配置与适配辅助函数",
+          "line": 63,
+          "bundleByteOffset": 1406721,
+          "archiveByteOffset": 15417086,
+          "bytes": 941,
+          "sha256": "872aefa9fd51656575df94fc567fa77d217f24819bbff34957dfa18aacb1067f"
+        },
+        {
+          "label": "Playwright 配置与适配辅助函数",
+          "line": 66,
+          "bundleByteOffset": 1407662,
+          "archiveByteOffset": 15418027,
+          "bytes": 107,
+          "sha256": "26df138534d67b4a031fedbcd5f4041b010017b902e5345e7e8873e37279f161"
+        }
+      ]
+    },
+    {
+      "name": "05-全部节点处理函数.js.txt",
+      "description": "原应用注册的节点处理函数，包括这 6 份脚本使用的全部节点类型。",
+      "sha256": "254335a20d8a5235d6de0d9183344bb5c7daf51cbd0532ed778313b7daf8f6ba",
+      "segments": [
+        {
+          "label": "节点共用辅助函数",
+          "line": 6,
+          "bundleByteOffset": 1552813,
+          "archiveByteOffset": 15563178,
+          "bytes": 39441,
+          "sha256": "b42679b5334c022c8b7f8d783bc5b078d91167449b8d40de72c522ecc91a09a3"
+        },
+        {
+          "label": "处理函数和注册表初始化（Ad = new Qo）",
+          "line": 9,
+          "bundleByteOffset": 1612741,
+          "archiveByteOffset": 15623106,
+          "bytes": 682,
+          "sha256": "b97e53350f51f3411b16380c600658a55a25a76adaa91b98c80c91d3bdacaf1c"
+        },
+        {
+          "label": "基础节点：start、end、delay、workflow.manualIntervention、workflow.awaitDecision、loop.forEach、loop.repeat、loop.while、loop.break、loop.continue、data.table、data.store、variable.write、variable.remove、workflow.spawn、workflow.dispatchBatch、workflow.waitChildren、workflow.returnResult、workflow.cancelChildren、workflow.retryChildren、condition",
+          "line": 12,
+          "bundleByteOffset": 1613423,
+          "archiveByteOffset": 15623788,
+          "bytes": 39864,
+          "sha256": "8785358a2ddacb27b226c6703c82533eb8afe75c1241a41b9c11979d10985b5b"
+        },
+        {
+          "label": "browser.launch",
+          "line": 15,
+          "bundleByteOffset": 1653288,
+          "archiveByteOffset": 15663653,
+          "bytes": 4046,
+          "sha256": "8311e799b3f953e7a6c45ec0ede5c53d9e72fb33cbb16d7562501b334d907d92"
+        },
+        {
+          "label": "browser.goto",
+          "line": 18,
+          "bundleByteOffset": 1657335,
+          "archiveByteOffset": 15667700,
+          "bytes": 1048,
+          "sha256": "d7174ca25afacfaad2b97ede9db53c1120ee483579f545a654859be720b06944"
+        },
+        {
+          "label": "browser.reload",
+          "line": 21,
+          "bundleByteOffset": 1658384,
+          "archiveByteOffset": 15668749,
+          "bytes": 903,
+          "sha256": "333051504f4a3ca4516a14623334688ac0dec986d9d70addefa76a2102254169"
+        },
+        {
+          "label": "browser.newPage",
+          "line": 24,
+          "bundleByteOffset": 1659288,
+          "archiveByteOffset": 15669653,
+          "bytes": 965,
+          "sha256": "8046ad366769a63042f098d2f026dced716d714a9f916d2d247f24b9c9fc8967"
+        },
+        {
+          "label": "browser.switchPage",
+          "line": 27,
+          "bundleByteOffset": 1660254,
+          "archiveByteOffset": 15670619,
+          "bytes": 655,
+          "sha256": "522aa9f6733fa26e5bc57e9ec2c1eb679324f704219bdb0b295f30d1b119b05e"
+        },
+        {
+          "label": "browser.waitForNewPage",
+          "line": 30,
+          "bundleByteOffset": 1660910,
+          "archiveByteOffset": 15671275,
+          "bytes": 3115,
+          "sha256": "e1e7bdf735643d1a8446cc9a8fcba6509bf59981af320c9dc45e88cdd78de6de"
+        },
+        {
+          "label": "browser.closePage",
+          "line": 33,
+          "bundleByteOffset": 1664026,
+          "archiveByteOffset": 15674391,
+          "bytes": 1418,
+          "sha256": "0b9786ca5904b76341c6ae0038e9a77c31570152533a42c69da5a2308044101d"
+        },
+        {
+          "label": "browser.download",
+          "line": 36,
+          "bundleByteOffset": 1665445,
+          "archiveByteOffset": 15675810,
+          "bytes": 3420,
+          "sha256": "4500e69ced6bb1bac4ea1e9d53480577b05a902ae89f8ea90ac2c617e3f61793"
+        },
+        {
+          "label": "browser.readCookies",
+          "line": 39,
+          "bundleByteOffset": 1668866,
+          "archiveByteOffset": 15679231,
+          "bytes": 805,
+          "sha256": "a6b27e514bf48c18bfaa47951080d108abd75e13a8e12dd8f5e95288f2095ee6"
+        },
+        {
+          "label": "browser.writeCookies",
+          "line": 42,
+          "bundleByteOffset": 1669672,
+          "archiveByteOffset": 15680037,
+          "bytes": 1375,
+          "sha256": "4dc74826b749bce7819cffe3069f0ff0c4a069389e55bfa6f6d14d2f40760b33"
+        },
+        {
+          "label": "browser.deleteCookies",
+          "line": 45,
+          "bundleByteOffset": 1671048,
+          "archiveByteOffset": 15681413,
+          "bytes": 1460,
+          "sha256": "b509de199afd3169571d771f4d0f150d56ac48c1ee729b7e09c3ff3fbf14dc32"
+        },
+        {
+          "label": "browser.readStorage",
+          "line": 48,
+          "bundleByteOffset": 1672509,
+          "archiveByteOffset": 15682874,
+          "bytes": 1373,
+          "sha256": "5147584158fab5b7b21028794794371a23bb1342505aca50b109a2548b717127"
+        },
+        {
+          "label": "browser.writeStorage",
+          "line": 51,
+          "bundleByteOffset": 1673883,
+          "archiveByteOffset": 15684248,
+          "bytes": 1741,
+          "sha256": "69a74c31de8452fe26f875318a767ca98119bd75c718d6628414fac6930aca8a"
+        },
+        {
+          "label": "browser.deleteStorage",
+          "line": 54,
+          "bundleByteOffset": 1675625,
+          "archiveByteOffset": 15685990,
+          "bytes": 1432,
+          "sha256": "23e3dd8fb415c97d4295927127976f518d255e80f8d1f8a489fc3f01ed4029d6"
+        },
+        {
+          "label": "browser.waitForElement",
+          "line": 57,
+          "bundleByteOffset": 1677058,
+          "archiveByteOffset": 15687423,
+          "bytes": 932,
+          "sha256": "cd311df714d93ffb266f78610d42ea44b588c164f7d606b84babb1da1dff9a4f"
+        },
+        {
+          "label": "browser.probeElement",
+          "line": 60,
+          "bundleByteOffset": 1677991,
+          "archiveByteOffset": 15688356,
+          "bytes": 2675,
+          "sha256": "80627a875ebdf5dc3148d2cdde70e1c6bfa6622d4b3d89536efe08f6dbe856d3"
+        },
+        {
+          "label": "browser.click",
+          "line": 63,
+          "bundleByteOffset": 1680667,
+          "archiveByteOffset": 15691032,
+          "bytes": 1769,
+          "sha256": "4e34223898e414299c76341c369020e2be106f62df1f4e4b8a6bc40f33367309"
+        },
+        {
+          "label": "browser.fill",
+          "line": 66,
+          "bundleByteOffset": 1682437,
+          "archiveByteOffset": 15692802,
+          "bytes": 740,
+          "sha256": "2ab2e8a24fc271bea938a98e0937c105ecad04fbcdae88b267144eca9f1e4659"
+        },
+        {
+          "label": "browser.focus",
+          "line": 69,
+          "bundleByteOffset": 1683178,
+          "archiveByteOffset": 15693543,
+          "bytes": 611,
+          "sha256": "d92318e21c6a766dc53b8e7e8b47a0dcd0a88c3dc9cb7d85f207b65fb9d440e8"
+        },
+        {
+          "label": "browser.clear",
+          "line": 72,
+          "bundleByteOffset": 1683790,
+          "archiveByteOffset": 15694155,
+          "bytes": 616,
+          "sha256": "277cb3652b5b3e859d009b333c8ef84819dda8d0fadcb01b40e4a84d1bbab7e5"
+        },
+        {
+          "label": "browser.wheel",
+          "line": 75,
+          "bundleByteOffset": 1684407,
+          "archiveByteOffset": 15694772,
+          "bytes": 634,
+          "sha256": "ab66d17e902e421e9336e8ce5ca5200dbfbf40b6c97f4381fa3551567c924135"
+        },
+        {
+          "label": "browser.scrollPage",
+          "line": 78,
+          "bundleByteOffset": 1685042,
+          "archiveByteOffset": 15695407,
+          "bytes": 987,
+          "sha256": "4a649128f4e4718f98647873cb814fddf438c2f93a8b12cdfad69d7bdaf02527"
+        },
+        {
+          "label": "browser.scrollElement",
+          "line": 81,
+          "bundleByteOffset": 1686030,
+          "archiveByteOffset": 15696395,
+          "bytes": 1641,
+          "sha256": "283c420b0d5bf1001bbda7b55708531d94c7b8571871ebf06bf6516693f4368b"
+        },
+        {
+          "label": "browser.hover",
+          "line": 84,
+          "bundleByteOffset": 1687672,
+          "archiveByteOffset": 15698037,
+          "bytes": 1017,
+          "sha256": "1c05b7bd11f5f01f52ec436040aa11fabef242ff9320cb6c3e86d93c4247d295"
+        },
+        {
+          "label": "browser.dragElement",
+          "line": 87,
+          "bundleByteOffset": 1688690,
+          "archiveByteOffset": 15699055,
+          "bytes": 1974,
+          "sha256": "cffbe99a1a377c2dc81933bf3500826745ac02fc6e98339ddceceb589f47ce8a"
+        },
+        {
+          "label": "browser.mouseClick",
+          "line": 90,
+          "bundleByteOffset": 1690665,
+          "archiveByteOffset": 15701030,
+          "bytes": 1325,
+          "sha256": "48588e43c646c76db3ddb4adcabe4a8e5b3b70c070390eded78efe7a8043bb78"
+        },
+        {
+          "label": "browser.mouseMove",
+          "line": 93,
+          "bundleByteOffset": 1691991,
+          "archiveByteOffset": 15702356,
+          "bytes": 994,
+          "sha256": "06e62d0e7d24a15df82ef3d2266e80ad3bdf9fd89dba7bae499454a92c85e877"
+        },
+        {
+          "label": "browser.mouseDown",
+          "line": 96,
+          "bundleByteOffset": 1692986,
+          "archiveByteOffset": 15703351,
+          "bytes": 775,
+          "sha256": "0900f85ce0a9a8278aea8bd6fa4f11a3e82bd22d60269f94c7e58214ea7f06c8"
+        },
+        {
+          "label": "browser.mouseUp",
+          "line": 99,
+          "bundleByteOffset": 1693762,
+          "archiveByteOffset": 15704127,
+          "bytes": 770,
+          "sha256": "81665abf8ad8cf0ff9a0b826c797edd58150517ce40a5e89435f7f3b6f1ac13e"
+        },
+        {
+          "label": "browser.mouseDrag",
+          "line": 102,
+          "bundleByteOffset": 1694533,
+          "archiveByteOffset": 15704898,
+          "bytes": 1627,
+          "sha256": "61d9cdcd7bc96b83b1b5f17a9b8b4fa5c432623f1fe6d31735fd510f17cc6a7a"
+        },
+        {
+          "label": "browser.elementPress",
+          "line": 105,
+          "bundleByteOffset": 1696161,
+          "archiveByteOffset": 15706526,
+          "bytes": 821,
+          "sha256": "5e917c8057d52e5ee3c15214ec461d7e175d3927ce2b9e899538aaec47e7efa1"
+        },
+        {
+          "label": "browser.keyboardPress",
+          "line": 108,
+          "bundleByteOffset": 1696983,
+          "archiveByteOffset": 15707348,
+          "bytes": 722,
+          "sha256": "a2188b416b17a1508965f7363b0621094f1ef91469c7197ec02674e1455f7fc0"
+        },
+        {
+          "label": "browser.keyboardType",
+          "line": 111,
+          "bundleByteOffset": 1697706,
+          "archiveByteOffset": 15708071,
+          "bytes": 664,
+          "sha256": "3b152905a0b969b9d07dbadc9066f9ccd10bc92ea357dcd611f17e4e9670e532"
+        },
+        {
+          "label": "browser.keyboardInsertText",
+          "line": 114,
+          "bundleByteOffset": 1698371,
+          "archiveByteOffset": 15708736,
+          "bytes": 632,
+          "sha256": "29c0f263f7a9ad1f5ddf4688e217c2bf32eceae943688486fe6a602fea361ee3"
+        },
+        {
+          "label": "browser.copyAndPaste",
+          "line": 117,
+          "bundleByteOffset": 1699004,
+          "archiveByteOffset": 15709369,
+          "bytes": 4983,
+          "sha256": "02e895968a0a552937d23cc387269c0451deaa804ce6e2e6bbe3e5047abbd708"
+        },
+        {
+          "label": "browser.selectOption",
+          "line": 120,
+          "bundleByteOffset": 1703988,
+          "archiveByteOffset": 15714353,
+          "bytes": 872,
+          "sha256": "42992093e66d1de57312c0318c5093cacb40294fb7b70a421b1ace17ad54c938"
+        },
+        {
+          "label": "browser.upload",
+          "line": 123,
+          "bundleByteOffset": 1704861,
+          "archiveByteOffset": 15715226,
+          "bytes": 2458,
+          "sha256": "1d317f64c7c490065eceb31f4ed306dcb08fae45563192403c9b8213b2525e5c"
+        },
+        {
+          "label": "browser.fileChooser",
+          "line": 126,
+          "bundleByteOffset": 1707320,
+          "archiveByteOffset": 15717685,
+          "bytes": 3795,
+          "sha256": "fed0e3c759f258e653b52a38b2b0b5f3b60472d6df3ce6738519467a6528f65c"
+        },
+        {
+          "label": "browser.handleDialog",
+          "line": 129,
+          "bundleByteOffset": 1711116,
+          "archiveByteOffset": 15721481,
+          "bytes": 3044,
+          "sha256": "82048cbbfc0007c9047e450160f832558907147e0946cc648365685acc45c477"
+        },
+        {
+          "label": "browser.floatingText",
+          "line": 132,
+          "bundleByteOffset": 1714161,
+          "archiveByteOffset": 15724526,
+          "bytes": 3143,
+          "sha256": "bc31ee1c30104f9a14929daffb5a3f85c5402e48ff961811358c529d0ec4c489"
+        },
+        {
+          "label": "browser.getText",
+          "line": 135,
+          "bundleByteOffset": 1717305,
+          "archiveByteOffset": 15727670,
+          "bytes": 691,
+          "sha256": "6ad99777569c2f2e25e1f7b85172e69d7cfc8bdfca4685de277b36bb779cd392"
+        },
+        {
+          "label": "browser.getAttribute",
+          "line": 138,
+          "bundleByteOffset": 1717997,
+          "archiveByteOffset": 15728362,
+          "bytes": 778,
+          "sha256": "d94b0f0af114245b45e0d9b5cd35149be88ad4ff1e532d43d30ee56a948696a1"
+        },
+        {
+          "label": "browser.count",
+          "line": 141,
+          "bundleByteOffset": 1718776,
+          "archiveByteOffset": 15729141,
+          "bytes": 580,
+          "sha256": "1f41bfddde87338c7b9f2147b379e6c01124dbd9dddab58a6fa6e9eb0f2fa099"
+        },
+        {
+          "label": "browser.evaluate",
+          "line": 144,
+          "bundleByteOffset": 1719357,
+          "archiveByteOffset": 15729722,
+          "bytes": 594,
+          "sha256": "f5d50c82e8a7390a00fa77656de528e72f77ebd81c92a091550f56d36600d7e9"
+        },
+        {
+          "label": "browser.addInitScript",
+          "line": 147,
+          "bundleByteOffset": 1719952,
+          "archiveByteOffset": 15730317,
+          "bytes": 601,
+          "sha256": "2f1a7794e0579b28923bac439f854661f09ad13f9fdece5ac2d3af5865ae02aa"
+        },
+        {
+          "label": "diagnostics.listenStart",
+          "line": 150,
+          "bundleByteOffset": 1720554,
+          "archiveByteOffset": 15730919,
+          "bytes": 2211,
+          "sha256": "7ed037eff7d7d50d0b03d0cc6c48f7666a24b408b3c9a78bb1f0e8481a5abf95"
+        },
+        {
+          "label": "diagnostics.listenRead",
+          "line": 153,
+          "bundleByteOffset": 1722766,
+          "archiveByteOffset": 15733131,
+          "bytes": 1698,
+          "sha256": "1d7480fe499b8ddf50fed529da43c1e2ab16f0554b8de95e7ee6b3bb436f65a3"
+        },
+        {
+          "label": "diagnostics.listenStop",
+          "line": 156,
+          "bundleByteOffset": 1724465,
+          "archiveByteOffset": 15734830,
+          "bytes": 1033,
+          "sha256": "3eef0a0b8801ac4cc6ca1db0cb2f409d4410cf162b6eb4bf276d78edb6a1e08a"
+        },
+        {
+          "label": "network.waitForRequest",
+          "line": 159,
+          "bundleByteOffset": 1725499,
+          "archiveByteOffset": 15735864,
+          "bytes": 1012,
+          "sha256": "78b4cfa7db05dd17cd594ba4596c849ca04d1e5cd61299838fdba9f1bfde7754"
+        },
+        {
+          "label": "network.waitForResponse",
+          "line": 162,
+          "bundleByteOffset": 1726512,
+          "archiveByteOffset": 15736877,
+          "bytes": 1104,
+          "sha256": "5164eae3aa493e8fff340ec5aadab17fe2075e3d91ba88b812eaaa8c5bc30145"
+        },
+        {
+          "label": "network.listenStart",
+          "line": 165,
+          "bundleByteOffset": 1727617,
+          "archiveByteOffset": 15737982,
+          "bytes": 1738,
+          "sha256": "98f4dbb91434263484cd9645cf795e24fae8e382abc4a500eeb171527f2aa3bd"
+        },
+        {
+          "label": "network.listenWait",
+          "line": 168,
+          "bundleByteOffset": 1729356,
+          "archiveByteOffset": 15739721,
+          "bytes": 1758,
+          "sha256": "ece1af7eeb745c6a78464e44f20aee624c54484549e5d434d95bfca1b458a5bb"
+        },
+        {
+          "label": "network.listenStop",
+          "line": 171,
+          "bundleByteOffset": 1731115,
+          "archiveByteOffset": 15741480,
+          "bytes": 931,
+          "sha256": "709b3ae74c264526a64aabc592c73451b27522d0b33c944ffbf16dd463738034"
+        },
+        {
+          "label": "network.mockResponse",
+          "line": 174,
+          "bundleByteOffset": 1732047,
+          "archiveByteOffset": 15742412,
+          "bytes": 1553,
+          "sha256": "d014eb30d828efb21481ff6f5206fe8a8acbd3f7ab290fd6f6c206c0e2a6f476"
+        },
+        {
+          "label": "browser.pageInfo",
+          "line": 177,
+          "bundleByteOffset": 1733601,
+          "archiveByteOffset": 15743966,
+          "bytes": 671,
+          "sha256": "139f2203c6ee167d6b0871abaa9d1562558bd1bc29088a7842c3c11527870812"
+        },
+        {
+          "label": "browser.screenshot",
+          "line": 180,
+          "bundleByteOffset": 1734273,
+          "archiveByteOffset": 15744638,
+          "bytes": 832,
+          "sha256": "91bc8e29ecaea83c17107a99adc718ff1c6c5fa48081720a716847cb2a024121"
+        },
+        {
+          "label": "browser.close",
+          "line": 183,
+          "bundleByteOffset": 1735106,
+          "archiveByteOffset": 15745471,
+          "bytes": 417,
+          "sha256": "86ed82d1b90689729850d05c2e71cee0566b6c6bfa1711e2e1173d627735b560"
+        }
+      ]
+    },
+    {
+      "name": "06-发布任务队列与引擎接线.js.txt",
+      "description": "发布任务如何加载 JSON、选择账号和启动同一个引擎。",
+      "sha256": "542172cd9ccc1a432a2f03f709ce4f51ff90649b9f2257745fa75e9d230da73f",
+      "segments": [
+        {
+          "label": "Webpack 模块 193：发布队列共用函数",
+          "line": 6,
+          "bundleByteOffset": 943391,
+          "archiveByteOffset": 14953756,
+          "bytes": 10618,
+          "sha256": "fad44afac3e1e9a3b5ff36fee8941728def7da7a97fc62697f1d06f1a46c3fc1"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 9,
+          "bundleByteOffset": 1494942,
+          "archiveByteOffset": 15505307,
+          "bytes": 223,
+          "sha256": "aad0aa6758443323ed93985779f323fddfd25e9bf4b14eb5b42bfe9de2c1c007"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 12,
+          "bundleByteOffset": 1495165,
+          "archiveByteOffset": 15505530,
+          "bytes": 358,
+          "sha256": "ca3463869eb41f5eb1950ec1b1f011f99309ec258f37e5a520442b76e72f9e03"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 15,
+          "bundleByteOffset": 1495523,
+          "archiveByteOffset": 15505888,
+          "bytes": 81,
+          "sha256": "c352f3a160ca3a798f7602910c27f346ad4737d4197db05dbf908456b0322f4b"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 18,
+          "bundleByteOffset": 1495604,
+          "archiveByteOffset": 15505969,
+          "bytes": 70,
+          "sha256": "d5138485280fc8c8c4b3d46db1e15a20182eb70a48c51b1681a93aaaaf3d1b85"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 21,
+          "bundleByteOffset": 1495674,
+          "archiveByteOffset": 15506039,
+          "bytes": 191,
+          "sha256": "1148407d05dbfad208acd51f220c0d8322a167d4a162b56ed6fb83d03d88626b"
+        },
+        {
+          "label": "Vc：任务队列",
+          "line": 24,
+          "bundleByteOffset": 1495865,
+          "archiveByteOffset": 15506230,
+          "bytes": 7525,
+          "sha256": "c5d8290bc324dca6022931ee0450b58efe42274aad3e200643228d823574c7cc"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 27,
+          "bundleByteOffset": 1503390,
+          "archiveByteOffset": 15513755,
+          "bytes": 223,
+          "sha256": "dcc185578f0031dace47030d61062ab19d21dedfd964b41f8d3bdb5e99c31be1"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 30,
+          "bundleByteOffset": 1503613,
+          "archiveByteOffset": 15513978,
+          "bytes": 358,
+          "sha256": "4742ce8392f9b477a273c9b2d905c196f2edfaee4e5aa4075ee6c9c6c70793a2"
+        },
+        {
+          "label": "su：批量发布管理",
+          "line": 33,
+          "bundleByteOffset": 1503971,
+          "archiveByteOffset": 15514336,
+          "bytes": 12120,
+          "sha256": "25b6d2dfc173db4f020d43e3567150b219c61998716b7aea86dd34b486ac9814"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 36,
+          "bundleByteOffset": 1516091,
+          "archiveByteOffset": 15526456,
+          "bytes": 223,
+          "sha256": "1091831bb3e17486ffb46e0cbc8701d8b518cd8358660cfff65b617ed1bb6cb3"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 39,
+          "bundleByteOffset": 1516314,
+          "archiveByteOffset": 15526679,
+          "bytes": 358,
+          "sha256": "cdae2e7ef72603c56b7bf4b7c514735b802e5a5c89734a246a8288cc261920c1"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 42,
+          "bundleByteOffset": 1516672,
+          "archiveByteOffset": 15527037,
+          "bytes": 941,
+          "sha256": "5e9d7e3488a2b9e10ed222c653e2b5ba97503584ee2559d59c9777fde8984295"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 45,
+          "bundleByteOffset": 1517613,
+          "archiveByteOffset": 15527978,
+          "bytes": 107,
+          "sha256": "905bbded4f1170249089058460709eac5019362185dc0c1388bbd79d48c989da"
+        },
+        {
+          "label": "gu：文章发布管理",
+          "line": 48,
+          "bundleByteOffset": 1517720,
+          "archiveByteOffset": 15528085,
+          "bytes": 11854,
+          "sha256": "6981b193a5a611b6996c481035d01b3f096bed0c2bc4c895bc5606eae921940d"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 51,
+          "bundleByteOffset": 1529574,
+          "archiveByteOffset": 15539939,
+          "bytes": 223,
+          "sha256": "327351499d357b892259e7efd360c683a64b7da066582d7a51468c1a8ef4b7e7"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 54,
+          "bundleByteOffset": 1529797,
+          "archiveByteOffset": 15540162,
+          "bytes": 358,
+          "sha256": "47b09b51c4e36b8ca365b4021246ae5c388d3f4583e699ef737be96b93ad935f"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 57,
+          "bundleByteOffset": 1530155,
+          "archiveByteOffset": 15540520,
+          "bytes": 941,
+          "sha256": "85820ce274bbe9dd30bb02e6300eca3013d918f9c4da9f80cf96d1ae877c9bba"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 60,
+          "bundleByteOffset": 1531096,
+          "archiveByteOffset": 15541461,
+          "bytes": 107,
+          "sha256": "1f7114263a44da735b9d977d1da4a505cb3a94202d78716d46dc2274771c3dd6"
+        },
+        {
+          "label": "Iu：视频发布管理",
+          "line": 63,
+          "bundleByteOffset": 1531203,
+          "archiveByteOffset": 15541568,
+          "bytes": 6820,
+          "sha256": "9c798b9ac12f8f321311c3021c9cdfa070e907ac8588af42958869bf92400695"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 66,
+          "bundleByteOffset": 1538023,
+          "archiveByteOffset": 15548388,
+          "bytes": 223,
+          "sha256": "33323ed2e64cc7a7e4ac474a7c84c3b3bc72c26dc4888cbafbf89d33186043d7"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 69,
+          "bundleByteOffset": 1538246,
+          "archiveByteOffset": 15548611,
+          "bytes": 358,
+          "sha256": "b03331bf5f14b58359fd369adf92ae4faa74554eddb3e487b3b0a62ff5c1e700"
+        },
+        {
+          "label": "Lu：运行数据存储",
+          "line": 72,
+          "bundleByteOffset": 1538604,
+          "archiveByteOffset": 15548969,
+          "bytes": 13161,
+          "sha256": "73d72ad1c651822ba701e1ac2607bccd6dac76ee7cdfeed5b84453908ac64b7b"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 75,
+          "bundleByteOffset": 1551765,
+          "archiveByteOffset": 15562130,
+          "bytes": 941,
+          "sha256": "a37f6f53ea336266cfab953b5866cd4b894134bf059a5ff1f4203534756d3382"
+        },
+        {
+          "label": "发布队列相关辅助函数",
+          "line": 78,
+          "bundleByteOffset": 1552706,
+          "archiveByteOffset": 15563071,
+          "bytes": 107,
+          "sha256": "6e63afd4a16ba9b4839061a906f47a97b5a9e6fc457249931cc9cd04f58ebca8"
+        },
+        {
+          "label": "版本与同步记录、工作流更新占用保护",
+          "line": 81,
+          "bundleByteOffset": 1593166,
+          "archiveByteOffset": 15603531,
+          "bytes": 11833,
+          "sha256": "9596674d5370536babe1754382b390684289e12412243cd25abcd57a1ec466fb"
+        },
+        {
+          "label": "Cd = new Bc(Ad, ...)，其他发布管理器复用 Cd",
+          "line": 84,
+          "bundleByteOffset": 1735524,
+          "archiveByteOffset": 15745889,
+          "bytes": 1670,
+          "sha256": "16f376577d461f1a879a6e4db607274ab3da481eebd8ceea20cfdf6abecb91be"
+        },
+        {
+          "label": "workflow:chasing-video-publish",
+          "line": 87,
+          "bundleByteOffset": 1744204,
+          "archiveByteOffset": 15754569,
+          "bytes": 492,
+          "sha256": "2dc45496d5b82cc343455c5271118d38433ff06dadf14b44f13650b60e334b42"
+        }
+      ]
+    }
+  ]
+}

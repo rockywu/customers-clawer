@@ -1,0 +1,1374 @@
+{
+  "note": "基于安装包 AST 与桌面 6 个 JSON 的静态结构观察。字段出现不代表必填；这是兼容性参考，不是正式 JSON Schema。未收录账号或业务字段值。",
+  "workflowFieldsObserved": {
+    "workflow": {
+      "description": [
+        "string"
+      ],
+      "edges": [
+        "array"
+      ],
+      "id": [
+        "string"
+      ],
+      "inputs": [
+        "array"
+      ],
+      "name": [
+        "string"
+      ],
+      "nodes": [
+        "array"
+      ],
+      "settings": [
+        "object"
+      ],
+      "version": [
+        "number"
+      ]
+    },
+    "inputs": {
+      "defaultValue": [
+        "array",
+        "string"
+      ],
+      "description": [
+        "string"
+      ],
+      "id": [
+        "string"
+      ],
+      "key": [
+        "string"
+      ],
+      "label": [
+        "string"
+      ],
+      "placeholder": [
+        "string"
+      ],
+      "required": [
+        "boolean"
+      ],
+      "type": [
+        "string"
+      ]
+    },
+    "nodes": {
+      "cancelCondition": [
+        "string"
+      ],
+      "cancelConditionEnabled": [
+        "boolean"
+      ],
+      "cancelReason": [
+        "string"
+      ],
+      "config": [
+        "object"
+      ],
+      "delayAfter": [
+        "number"
+      ],
+      "delayAfterMax": [
+        "number"
+      ],
+      "delayAfterMin": [
+        "number"
+      ],
+      "delayAfterMode": [
+        "string"
+      ],
+      "id": [
+        "string"
+      ],
+      "name": [
+        "string"
+      ],
+      "retry": [
+        "number"
+      ],
+      "retryCondition": [
+        "string"
+      ],
+      "retryFallback": [
+        "number"
+      ],
+      "retryMode": [
+        "string"
+      ],
+      "retryWhenFalse": [
+        "number"
+      ],
+      "retryWhenTrue": [
+        "number"
+      ],
+      "timeout": [
+        "number"
+      ],
+      "type": [
+        "string"
+      ],
+      "x": [
+        "number"
+      ],
+      "y": [
+        "number"
+      ]
+    },
+    "edges": {
+      "branch": [
+        "null",
+        "object"
+      ],
+      "endPoint": [
+        "object"
+      ],
+      "id": [
+        "string"
+      ],
+      "labelPosition": [
+        "object"
+      ],
+      "pointsList": [
+        "array"
+      ],
+      "source": [
+        "string"
+      ],
+      "sourceAnchorId": [
+        "string"
+      ],
+      "startPoint": [
+        "object"
+      ],
+      "target": [
+        "string"
+      ],
+      "targetAnchorId": [
+        "string"
+      ]
+    },
+    "branch": {
+      "condition": [
+        "string"
+      ],
+      "conditionEditor": [
+        "object"
+      ],
+      "name": [
+        "string"
+      ],
+      "role": [
+        "string"
+      ]
+    },
+    "settings": {
+      "accountProfileId": [
+        "string"
+      ],
+      "accountRequired": [
+        "boolean"
+      ],
+      "breakpoints": [
+        "array"
+      ],
+      "browserWaitNotice": [
+        "boolean"
+      ],
+      "canvasViewport": [
+        "object"
+      ],
+      "editorDecorations": [
+        "array"
+      ]
+    }
+  },
+  "samples": [
+    {
+      "file": "01-视频号发布v2.json",
+      "nodes": 31,
+      "edges": 37,
+      "accountRequired": false,
+      "inputTypes": [
+        "text",
+        "textarea"
+      ],
+      "nodeTypes": [
+        "browser.click",
+        "browser.evaluate",
+        "browser.fill",
+        "browser.focus",
+        "browser.goto",
+        "browser.keyboardPress",
+        "browser.keyboardType",
+        "browser.launch",
+        "browser.probeElement",
+        "browser.upload",
+        "condition",
+        "delay",
+        "end",
+        "loop.forEach",
+        "network.waitForResponse",
+        "start",
+        "variable.write",
+        "workflow.manualIntervention"
+      ]
+    },
+    {
+      "file": "02-快手视频发布v3.json",
+      "nodes": 32,
+      "edges": 37,
+      "accountRequired": false,
+      "inputTypes": [
+        "text",
+        "textarea"
+      ],
+      "nodeTypes": [
+        "browser.click",
+        "browser.copyAndPaste",
+        "browser.evaluate",
+        "browser.fill",
+        "browser.focus",
+        "browser.goto",
+        "browser.keyboardPress",
+        "browser.keyboardType",
+        "browser.launch",
+        "browser.probeElement",
+        "browser.upload",
+        "condition",
+        "end",
+        "loop.forEach",
+        "start",
+        "variable.write",
+        "workflow.manualIntervention"
+      ]
+    },
+    {
+      "file": "03-小红书视频发布v1.json",
+      "nodes": 35,
+      "edges": 41,
+      "accountRequired": false,
+      "inputTypes": [
+        "text",
+        "textarea"
+      ],
+      "nodeTypes": [
+        "browser.click",
+        "browser.copyAndPaste",
+        "browser.evaluate",
+        "browser.fill",
+        "browser.focus",
+        "browser.goto",
+        "browser.hover",
+        "browser.keyboardPress",
+        "browser.keyboardType",
+        "browser.launch",
+        "browser.mouseClick",
+        "browser.probeElement",
+        "browser.upload",
+        "condition",
+        "end",
+        "loop.forEach",
+        "start",
+        "variable.write",
+        "workflow.manualIntervention"
+      ]
+    },
+    {
+      "file": "04-抖音视频发布v1.json",
+      "nodes": 34,
+      "edges": 41,
+      "accountRequired": false,
+      "inputTypes": [
+        "text",
+        "textarea"
+      ],
+      "nodeTypes": [
+        "browser.click",
+        "browser.copyAndPaste",
+        "browser.fill",
+        "browser.floatingText",
+        "browser.focus",
+        "browser.goto",
+        "browser.keyboardPress",
+        "browser.keyboardType",
+        "browser.launch",
+        "browser.probeElement",
+        "browser.upload",
+        "condition",
+        "end",
+        "loop.forEach",
+        "start",
+        "variable.write",
+        "workflow.manualIntervention"
+      ]
+    },
+    {
+      "file": "05-抖音图文发布.json",
+      "nodes": 54,
+      "edges": 64,
+      "accountRequired": false,
+      "inputTypes": [
+        "json",
+        "text",
+        "textarea"
+      ],
+      "nodeTypes": [
+        "browser.clear",
+        "browser.click",
+        "browser.copyAndPaste",
+        "browser.fill",
+        "browser.floatingText",
+        "browser.focus",
+        "browser.getText",
+        "browser.goto",
+        "browser.hover",
+        "browser.keyboardPress",
+        "browser.keyboardType",
+        "browser.launch",
+        "browser.probeElement",
+        "browser.upload",
+        "condition",
+        "delay",
+        "end",
+        "loop.forEach",
+        "network.waitForResponse",
+        "start",
+        "variable.write",
+        "workflow.manualIntervention"
+      ]
+    },
+    {
+      "file": "06-抖音文章发布.json",
+      "nodes": 45,
+      "edges": 52,
+      "accountRequired": true,
+      "inputTypes": [
+        "text",
+        "textarea"
+      ],
+      "nodeTypes": [
+        "browser.clear",
+        "browser.click",
+        "browser.copyAndPaste",
+        "browser.fileChooser",
+        "browser.fill",
+        "browser.focus",
+        "browser.goto",
+        "browser.hover",
+        "browser.keyboardPress",
+        "browser.launch",
+        "browser.probeElement",
+        "condition",
+        "delay",
+        "end",
+        "loop.forEach",
+        "network.waitForResponse",
+        "start",
+        "variable.write",
+        "workflow.manualIntervention"
+      ]
+    }
+  ],
+  "registeredNodes": [
+    {
+      "type": "start",
+      "usedInSamples": true,
+      "label": "开始",
+      "configFieldsObserved": {},
+      "sampleOccurrences": 6
+    },
+    {
+      "type": "end",
+      "usedInSamples": true,
+      "label": "结束",
+      "configFieldsObserved": {},
+      "sampleOccurrences": 6
+    },
+    {
+      "type": "delay",
+      "usedInSamples": true,
+      "label": "等待",
+      "configFieldsObserved": {
+        "duration": [
+          "number"
+        ],
+        "maxDuration": [
+          "number"
+        ],
+        "minDuration": [
+          "number"
+        ],
+        "mode": [
+          "string"
+        ]
+      },
+      "sampleOccurrences": 3
+    },
+    {
+      "type": "workflow.manualIntervention",
+      "usedInSamples": true,
+      "label": "等待人工处理",
+      "configFieldsObserved": {
+        "instructions": [
+          "string"
+        ],
+        "message": [
+          "string"
+        ],
+        "showBrowserNotice": [
+          "boolean"
+        ],
+        "timeout": [
+          "number"
+        ],
+        "title": [
+          "string"
+        ]
+      },
+      "sampleOccurrences": 11
+    },
+    {
+      "type": "workflow.awaitDecision",
+      "usedInSamples": false,
+      "label": "等待业务判断"
+    },
+    {
+      "type": "loop.forEach",
+      "usedInSamples": true,
+      "label": "For Each 数组遍历",
+      "configFieldsObserved": {
+        "indexVariable": [
+          "string"
+        ],
+        "items": [
+          "string"
+        ],
+        "itemVariable": [
+          "string"
+        ],
+        "maxDuration": [
+          "number"
+        ],
+        "maxIterations": [
+          "number"
+        ]
+      },
+      "sampleOccurrences": 6
+    },
+    {
+      "type": "loop.repeat",
+      "usedInSamples": false,
+      "label": "固定次数循环"
+    },
+    {
+      "type": "loop.while",
+      "usedInSamples": false,
+      "label": "While 条件循环"
+    },
+    {
+      "type": "loop.break",
+      "usedInSamples": false,
+      "label": "Break 跳出循环"
+    },
+    {
+      "type": "loop.continue",
+      "usedInSamples": false,
+      "label": "Continue 下一轮"
+    },
+    {
+      "type": "data.table",
+      "usedInSamples": false,
+      "label": "展示数据表格"
+    },
+    {
+      "type": "data.store",
+      "usedInSamples": false,
+      "label": "存储到本地数据库"
+    },
+    {
+      "type": "variable.write",
+      "usedInSamples": true,
+      "label": "存储变量",
+      "configFieldsObserved": {
+        "itemPath": [
+          "string"
+        ],
+        "limitEnabled": [
+          "boolean"
+        ],
+        "maxStorageCount": [
+          "number"
+        ],
+        "operation": [
+          "string"
+        ],
+        "uniqueKey": [
+          "string"
+        ],
+        "value": [
+          "string"
+        ],
+        "variableName": [
+          "string"
+        ]
+      },
+      "sampleOccurrences": 7
+    },
+    {
+      "type": "variable.remove",
+      "usedInSamples": false,
+      "label": "移除变量"
+    },
+    {
+      "type": "workflow.spawn",
+      "usedInSamples": false,
+      "label": "异步调用脚本"
+    },
+    {
+      "type": "workflow.dispatchBatch",
+      "usedInSamples": false,
+      "label": "批量派发脚本"
+    },
+    {
+      "type": "workflow.waitChildren",
+      "usedInSamples": false,
+      "label": "等待分支任务"
+    },
+    {
+      "type": "workflow.returnResult",
+      "usedInSamples": false,
+      "label": "返回结果"
+    },
+    {
+      "type": "workflow.cancelChildren",
+      "usedInSamples": false,
+      "label": "取消分支任务"
+    },
+    {
+      "type": "workflow.retryChildren",
+      "usedInSamples": false,
+      "label": "重新派发失败任务"
+    },
+    {
+      "type": "condition",
+      "usedInSamples": true,
+      "label": "条件分支",
+      "configFieldsObserved": {},
+      "sampleOccurrences": 39
+    },
+    {
+      "type": "browser.launch",
+      "usedInSamples": true,
+      "label": "启动浏览器",
+      "configFieldsObserved": {
+        "autoAcceptDialogs": [
+          "boolean"
+        ],
+        "browserName": [
+          "string"
+        ],
+        "defaultTimeout": [
+          "number"
+        ],
+        "executablePath": [
+          "string"
+        ],
+        "headless": [
+          "boolean"
+        ],
+        "ignoreHTTPSErrors": [
+          "boolean"
+        ],
+        "navigationTimeout": [
+          "number"
+        ],
+        "storageState": [
+          "string"
+        ],
+        "tracePath": [
+          "string"
+        ],
+        "tracing": [
+          "boolean"
+        ],
+        "userAgent": [
+          "string"
+        ]
+      },
+      "sampleOccurrences": 6
+    },
+    {
+      "type": "browser.goto",
+      "usedInSamples": true,
+      "label": "打开页面",
+      "configFieldsObserved": {
+        "timeout": [
+          "number"
+        ],
+        "url": [
+          "string"
+        ],
+        "waitUntil": [
+          "string"
+        ]
+      },
+      "sampleOccurrences": 6
+    },
+    {
+      "type": "browser.reload",
+      "usedInSamples": false,
+      "label": "刷新页面"
+    },
+    {
+      "type": "browser.newPage",
+      "usedInSamples": false,
+      "label": "新建页面"
+    },
+    {
+      "type": "browser.switchPage",
+      "usedInSamples": false,
+      "label": "切换页面"
+    },
+    {
+      "type": "browser.waitForNewPage",
+      "usedInSamples": false,
+      "label": "等待新页面/弹窗"
+    },
+    {
+      "type": "browser.closePage",
+      "usedInSamples": false,
+      "label": "关闭当前页面"
+    },
+    {
+      "type": "browser.download",
+      "usedInSamples": false,
+      "label": "下载文件"
+    },
+    {
+      "type": "browser.readCookies",
+      "usedInSamples": false,
+      "label": "读取 Cookie"
+    },
+    {
+      "type": "browser.writeCookies",
+      "usedInSamples": false,
+      "label": "写入 Cookie"
+    },
+    {
+      "type": "browser.deleteCookies",
+      "usedInSamples": false,
+      "label": "删除 Cookie"
+    },
+    {
+      "type": "browser.readStorage",
+      "usedInSamples": false,
+      "label": "读取 Storage"
+    },
+    {
+      "type": "browser.writeStorage",
+      "usedInSamples": false,
+      "label": "写入 Storage"
+    },
+    {
+      "type": "browser.deleteStorage",
+      "usedInSamples": false,
+      "label": "删除 Storage"
+    },
+    {
+      "type": "browser.waitForElement",
+      "usedInSamples": false,
+      "label": "等待元素"
+    },
+    {
+      "type": "browser.probeElement",
+      "usedInSamples": true,
+      "label": "探测元素",
+      "configFieldsObserved": {
+        "frameMode": [
+          "string"
+        ],
+        "framePath": [
+          "string"
+        ],
+        "selector": [
+          "string"
+        ],
+        "state": [
+          "string"
+        ],
+        "timeout": [
+          "number"
+        ],
+        "timeoutCondition": [
+          "string"
+        ],
+        "timeoutFallback": [
+          "number"
+        ],
+        "timeoutMode": [
+          "string"
+        ],
+        "timeoutWhenFalse": [
+          "number"
+        ],
+        "timeoutWhenTrue": [
+          "number"
+        ]
+      },
+      "sampleOccurrences": 14
+    },
+    {
+      "type": "browser.click",
+      "usedInSamples": true,
+      "label": "点击元素",
+      "configFieldsObserved": {
+        "clickCount": [
+          "number"
+        ],
+        "clickInterval": [
+          "number"
+        ],
+        "force": [
+          "boolean"
+        ],
+        "frameMode": [
+          "string"
+        ],
+        "framePath": [
+          "string"
+        ],
+        "selector": [
+          "string"
+        ],
+        "timeout": [
+          "number"
+        ]
+      },
+      "sampleOccurrences": 48
+    },
+    {
+      "type": "browser.fill",
+      "usedInSamples": true,
+      "label": "填写内容",
+      "configFieldsObserved": {
+        "frameMode": [
+          "string"
+        ],
+        "framePath": [
+          "string"
+        ],
+        "selector": [
+          "string"
+        ],
+        "timeout": [
+          "number"
+        ],
+        "value": [
+          "string"
+        ]
+      },
+      "sampleOccurrences": 14
+    },
+    {
+      "type": "browser.focus",
+      "usedInSamples": true,
+      "label": "聚焦元素",
+      "configFieldsObserved": {
+        "frameMode": [
+          "string"
+        ],
+        "framePath": [
+          "string"
+        ],
+        "selector": [
+          "string"
+        ],
+        "timeout": [
+          "number"
+        ]
+      },
+      "sampleOccurrences": 9
+    },
+    {
+      "type": "browser.clear",
+      "usedInSamples": true,
+      "label": "清空输入框",
+      "configFieldsObserved": {
+        "frameMode": [
+          "string"
+        ],
+        "framePath": [
+          "string"
+        ],
+        "selector": [
+          "string"
+        ],
+        "timeout": [
+          "number"
+        ]
+      },
+      "sampleOccurrences": 2
+    },
+    {
+      "type": "browser.wheel",
+      "usedInSamples": false,
+      "label": "鼠标滚动"
+    },
+    {
+      "type": "browser.scrollPage",
+      "usedInSamples": false,
+      "label": "页面滚动"
+    },
+    {
+      "type": "browser.scrollElement",
+      "usedInSamples": false,
+      "label": "元素内滚动"
+    },
+    {
+      "type": "browser.hover",
+      "usedInSamples": true,
+      "label": "鼠标移入",
+      "configFieldsObserved": {
+        "force": [
+          "boolean"
+        ],
+        "frameMode": [
+          "string"
+        ],
+        "framePath": [
+          "string"
+        ],
+        "index": [
+          "string"
+        ],
+        "selector": [
+          "string"
+        ],
+        "timeout": [
+          "number"
+        ]
+      },
+      "sampleOccurrences": 7
+    },
+    {
+      "type": "browser.dragElement",
+      "usedInSamples": false,
+      "label": "元素拖拽"
+    },
+    {
+      "type": "browser.mouseClick",
+      "usedInSamples": true,
+      "label": "坐标点击",
+      "configFieldsObserved": {
+        "button": [
+          "string"
+        ],
+        "clickCount": [
+          "number"
+        ],
+        "delay": [
+          "number"
+        ],
+        "x": [
+          "string"
+        ],
+        "y": [
+          "string"
+        ]
+      },
+      "sampleOccurrences": 2
+    },
+    {
+      "type": "browser.mouseMove",
+      "usedInSamples": false,
+      "label": "移动鼠标"
+    },
+    {
+      "type": "browser.mouseDown",
+      "usedInSamples": false,
+      "label": "按下鼠标"
+    },
+    {
+      "type": "browser.mouseUp",
+      "usedInSamples": false,
+      "label": "释放鼠标"
+    },
+    {
+      "type": "browser.mouseDrag",
+      "usedInSamples": false,
+      "label": "坐标拖拽"
+    },
+    {
+      "type": "browser.elementPress",
+      "usedInSamples": false,
+      "label": "元素内按键"
+    },
+    {
+      "type": "browser.keyboardPress",
+      "usedInSamples": true,
+      "label": "全局按键",
+      "configFieldsObserved": {
+        "delay": [
+          "number"
+        ],
+        "key": [
+          "string"
+        ]
+      },
+      "sampleOccurrences": 11
+    },
+    {
+      "type": "browser.keyboardType",
+      "usedInSamples": true,
+      "label": "向焦点逐字输入",
+      "configFieldsObserved": {
+        "delay": [
+          "number"
+        ],
+        "value": [
+          "string"
+        ]
+      },
+      "sampleOccurrences": 5
+    },
+    {
+      "type": "browser.keyboardInsertText",
+      "usedInSamples": false,
+      "label": "向焦点直接输入"
+    },
+    {
+      "type": "browser.copyAndPaste",
+      "usedInSamples": true,
+      "label": "复制并粘贴",
+      "configFieldsObserved": {
+        "frameMode": [
+          "string"
+        ],
+        "framePath": [
+          "string"
+        ],
+        "mode": [
+          "string"
+        ],
+        "selector": [
+          "string"
+        ],
+        "timeout": [
+          "number"
+        ],
+        "value": [
+          "string"
+        ]
+      },
+      "sampleOccurrences": 5
+    },
+    {
+      "type": "browser.selectOption",
+      "usedInSamples": false,
+      "label": "选择下拉项"
+    },
+    {
+      "type": "browser.upload",
+      "usedInSamples": true,
+      "label": "上传文件",
+      "configFieldsObserved": {
+        "autoDownloadRemote": [
+          "boolean"
+        ],
+        "files": [
+          "array",
+          "string"
+        ],
+        "fileUrlField": [
+          "string"
+        ],
+        "frameMode": [
+          "string"
+        ],
+        "framePath": [
+          "string"
+        ],
+        "selector": [
+          "string"
+        ],
+        "timeout": [
+          "number"
+        ]
+      },
+      "sampleOccurrences": 9
+    },
+    {
+      "type": "browser.fileChooser",
+      "usedInSamples": true,
+      "label": "等待文件选择器",
+      "configFieldsObserved": {
+        "actionTimeout": [
+          "number"
+        ],
+        "button": [
+          "string"
+        ],
+        "clickCount": [
+          "number"
+        ],
+        "files": [
+          "string"
+        ],
+        "force": [
+          "boolean"
+        ],
+        "frameMode": [
+          "string"
+        ],
+        "framePath": [
+          "string"
+        ],
+        "selector": [
+          "string"
+        ],
+        "timeout": [
+          "number"
+        ],
+        "triggerMode": [
+          "string"
+        ]
+      },
+      "sampleOccurrences": 1
+    },
+    {
+      "type": "browser.handleDialog",
+      "usedInSamples": false,
+      "label": "处理网页对话框"
+    },
+    {
+      "type": "browser.floatingText",
+      "usedInSamples": true,
+      "label": "悬浮文字",
+      "configFieldsObserved": {
+        "endFrameMode": [
+          "string"
+        ],
+        "endFramePath": [
+          "string"
+        ],
+        "endMode": [
+          "string"
+        ],
+        "endResults": [
+          "array"
+        ],
+        "endSelector": [
+          "string"
+        ],
+        "frameMode": [
+          "string"
+        ],
+        "framePath": [
+          "string"
+        ],
+        "selector": [
+          "string"
+        ],
+        "sourceMode": [
+          "string"
+        ],
+        "text": [
+          "string"
+        ],
+        "waitForEnd": [
+          "boolean"
+        ]
+      },
+      "sampleOccurrences": 2
+    },
+    {
+      "type": "browser.getText",
+      "usedInSamples": true,
+      "label": "获取文本",
+      "configFieldsObserved": {
+        "frameMode": [
+          "string"
+        ],
+        "framePath": [
+          "string"
+        ],
+        "selector": [
+          "string"
+        ],
+        "timeout": [
+          "number"
+        ]
+      },
+      "sampleOccurrences": 1
+    },
+    {
+      "type": "browser.getAttribute",
+      "usedInSamples": false,
+      "label": "获取元素属性"
+    },
+    {
+      "type": "browser.count",
+      "usedInSamples": false,
+      "label": "统计元素数量"
+    },
+    {
+      "type": "browser.evaluate",
+      "usedInSamples": true,
+      "label": "执行页面脚本",
+      "configFieldsObserved": {
+        "script": [
+          "string"
+        ]
+      },
+      "sampleOccurrences": 4
+    },
+    {
+      "type": "browser.addInitScript",
+      "usedInSamples": false,
+      "label": "注册初始化脚本"
+    },
+    {
+      "type": "diagnostics.listenStart",
+      "usedInSamples": false,
+      "label": "开始监听页面诊断"
+    },
+    {
+      "type": "diagnostics.listenRead",
+      "usedInSamples": false,
+      "label": "读取页面诊断"
+    },
+    {
+      "type": "diagnostics.listenStop",
+      "usedInSamples": false,
+      "label": "结束监听页面诊断"
+    },
+    {
+      "type": "network.waitForRequest",
+      "usedInSamples": false,
+      "label": "等待接口请求"
+    },
+    {
+      "type": "network.waitForResponse",
+      "usedInSamples": true,
+      "label": "等待接口响应",
+      "configFieldsObserved": {
+        "includeBody": [
+          "boolean"
+        ],
+        "matchMode": [
+          "string"
+        ],
+        "pattern": [
+          "string"
+        ],
+        "timeout": [
+          "number"
+        ]
+      },
+      "sampleOccurrences": 7
+    },
+    {
+      "type": "network.listenStart",
+      "usedInSamples": false,
+      "label": "开始监听接口"
+    },
+    {
+      "type": "network.listenWait",
+      "usedInSamples": false,
+      "label": "等待监听结果"
+    },
+    {
+      "type": "network.listenStop",
+      "usedInSamples": false,
+      "label": "结束监听接口"
+    },
+    {
+      "type": "network.mockResponse",
+      "usedInSamples": false,
+      "label": "模拟接口响应"
+    },
+    {
+      "type": "browser.pageInfo",
+      "usedInSamples": false,
+      "label": "获取页面信息"
+    },
+    {
+      "type": "browser.screenshot",
+      "usedInSamples": false,
+      "label": "页面截图"
+    },
+    {
+      "type": "browser.close",
+      "usedInSamples": false,
+      "label": "关闭浏览器"
+    }
+  ],
+  "ipcChannels": [
+    "workflow:save",
+    "workflow:step-definitions",
+    "workflow:list",
+    "workflow:sync-list",
+    "workflow:install-online",
+    "workflow:account-list",
+    "workflow:account-create",
+    "workflow:account-update",
+    "workflow:account-authorize",
+    "workflow:matrix-account-authorize",
+    "workflow:chasing-video-publish",
+    "workflow:matrix-account-pending",
+    "workflow:matrix-account-remember-id",
+    "workflow:matrix-account-bound",
+    "workflow:matrix-account-unbound",
+    "workflow:account-check",
+    "workflow:account-delete",
+    "workflow:versions",
+    "workflow:version-load",
+    "workflow:version-diff",
+    "workflow:export",
+    "workflow:import",
+    "workflow:delete",
+    "workflow:start",
+    "workflow:batch-submit",
+    "workflow:batch-list",
+    "workflow:batch-get",
+    "workflow:batch-cancel",
+    "workflow:batch-delete",
+    "workflow:job-submit",
+    "workflow:article-list",
+    "workflow:article-get",
+    "workflow:article-cancel",
+    "workflow:article-delete",
+    "workflow:job-status",
+    "workflow:job-cancel",
+    "workflow:job-step-output",
+    "workflow:job-decision",
+    "workflow:cancel",
+    "workflow:debug-resume",
+    "workflow:run-status",
+    "workflow:condition-preview",
+    "workflow:log-tasks",
+    "workflow:log-page",
+    "workflow:log-delete",
+    "workflow:log-retention-get",
+    "workflow:log-retention-set",
+    "workflow:log-cleanup",
+    "workflow:print-step-output",
+    "workflow:data-view-list",
+    "workflow:data-view-latest",
+    "workflow:data-view-get",
+    "workflow:dataset-list",
+    "workflow:dataset-page",
+    "workflow:dataset-delete",
+    "workflow:dataset-rows-delete",
+    "workflow:matrix-video-preflight",
+    "workflow:matrix-video-check-accounts",
+    "workflow:matrix-video-start",
+    "workflow:matrix-video-status",
+    "workflow:local-video-preflight",
+    "workflow:local-video-check-accounts",
+    "workflow:local-video-start",
+    "workflow:local-video-status"
+  ],
+  "rendererEvents": {
+    "workflow:event": {
+      "payloadFields": [
+        "type",
+        "run",
+        "detail"
+      ],
+      "eventTypesObserved": [
+        "finished",
+        "step-started",
+        "step-error-routed",
+        "step-completed",
+        "step-waiting",
+        "step-wait-finished",
+        "loop-control",
+        "branch-selected",
+        "step-retrying",
+        "child-queued",
+        "batch-dispatched",
+        "child-started",
+        "child-finished",
+        "child-queue-halted",
+        "children-cancelled",
+        "children-retried",
+        "child-settlement-started",
+        "child-queue-settled",
+        "detached-child-queue-settled",
+        "decision-requested",
+        "decision-finished",
+        "manual-intervention-finished",
+        "debug-paused",
+        "debug-resumed"
+      ]
+    },
+    "workflow:job-event": {
+      "payloadFieldsObserved": [
+        "type",
+        "job"
+      ]
+    },
+    "workflow:console-output": {
+      "note": "工作流面板输出事件；详见 IPC 摘录。"
+    }
+  },
+  "onlineCatalogRoutesObserved": [
+    "/sale/workstore",
+    "/script_workflow/index",
+    "/sale/scripts",
+    "/sale/updatePermissions",
+    "/sale/destroy",
+    "/sale/workDownload",
+    "/sale/publish"
+  ],
+  "dependencies": [
+    {
+      "name": "@logicflow/core",
+      "declared": "^2.2.5",
+      "installed": "2.2.5"
+    },
+    {
+      "name": "@nut-tree-fork/nut-js",
+      "declared": "^4.2.6",
+      "installed": "4.2.6"
+    },
+    {
+      "name": "axios",
+      "declared": "^0.26.1",
+      "installed": "0.26.1"
+    },
+    {
+      "name": "electron-better-ipc",
+      "declared": "^2.0.1",
+      "installed": "2.0.1"
+    },
+    {
+      "name": "@electron/remote",
+      "declared": "^2.0.8",
+      "installed": "2.1.0"
+    },
+    {
+      "name": "better-sqlite3",
+      "declared": "9.6.0",
+      "installed": "9.6.0"
+    },
+    {
+      "name": "playwright",
+      "declared": "1.56.1",
+      "installed": "1.56.1"
+    },
+    {
+      "name": "playwright-core",
+      "declared": null,
+      "installed": "1.56.1"
+    },
+    {
+      "name": "vue-codemirror",
+      "declared": "^4.0.6",
+      "installed": "4.0.6"
+    }
+  ]
+}

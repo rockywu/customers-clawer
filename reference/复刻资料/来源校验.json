@@ -1,0 +1,1129 @@
+{
+  "app": "super-employee",
+  "version": "1.6.1",
+  "sourceAsar": "C:/Users/my/AppData/Local/Programs/super-employee/resources/app.asar",
+  "sourceAsarSha256": "bf813eced90472c0f9be2703a1c568f78279aea926f6e8eef397ba88798f8539",
+  "artifactFiles": {
+    "dist/electron/11.js": {
+      "sha256": "37d8b85274e15cdc3c319a4ff9db7f1096d310029eddc7e4e324940eb18fe6b0",
+      "byteStartInAsar": 4320787,
+      "size": 5824339
+    },
+    "dist/electron/main.js": {
+      "sha256": "23ad259b66a1237b0d0bb8ae3bf8f5bcb0f8b978ae9ef79f66049d382ba10749",
+      "byteStartInAsar": 14010365,
+      "size": 1776519
+    }
+  },
+  "sourceSegments": 107,
+  "files": [
+    {
+      "file": "01-脚本库与工作台.js.txt",
+      "sha256": "d7da1d4ec03bee0bcfa72cc34d75e08e84620be45597a010c12ff39213de257b",
+      "segments": [
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 808,
+          "label": "ScriptWorkflow：工作台入口、加载与运行",
+          "line": 4,
+          "byteStartInFile": 923379,
+          "byteStartInAsar": 5244166,
+          "size": 105218,
+          "sha256": "4daef93f8dd51a3fbb83ac85f912fd3fb8da8a6b1ddd39a9214d4dd7ab231046"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1263,
+          "label": "mergeWorkflowScripts：合并本地脚本和线上条目",
+          "line": 7,
+          "byteStartInFile": 2396180,
+          "byteStartInAsar": 6716967,
+          "size": 2463,
+          "sha256": "99521309b74dc46cebaec650e47bed3230a03b0615267a8a3d31af418dc1262b"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1374,
+          "label": "WorkflowScriptLibrary：截图中的脚本库组件",
+          "line": 10,
+          "byteStartInFile": 3620630,
+          "byteStartInAsar": 7941417,
+          "size": 10877,
+          "sha256": "4303a1927015140233e1bc248f32932a61743097510e2c55e8169f37b529e718"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1370,
+          "label": "WorkflowTemplateDialog：工作流模板选择",
+          "line": 13,
+          "byteStartInFile": 3605392,
+          "byteStartInAsar": 7926179,
+          "size": 1340,
+          "sha256": "907673e41bbdb1fa574f5268e6a2c73155da88e0ae934782d5ff86ae841fadb3"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1375,
+          "label": "WorkflowPublishDialog：脚本发布设置",
+          "line": 16,
+          "byteStartInFile": 3631508,
+          "byteStartInAsar": 7952295,
+          "size": 5915,
+          "sha256": "cb9b9f6b51748df9f67f1868c66d07aa2de299ffe4104ae13dfadd6323ee716b"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1917,
+          "label": "脚本选择器样式",
+          "line": 19,
+          "byteStartInFile": 5518083,
+          "byteStartInAsar": 9838870,
+          "size": 7462,
+          "sha256": "8f577057605536141a41d0849862b7d5c771f18b4dcecbfa65d1d8fe6f67bba0"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1925,
+          "label": "脚本工作台样式",
+          "line": 22,
+          "byteStartInFile": 5527960,
+          "byteStartInAsar": 9848747,
+          "size": 13232,
+          "sha256": "55f832780d77975b3555a56babd68ad7881f687c89a375d5bf243afcea845449"
+        }
+      ]
+    },
+    {
+      "file": "02-画布与规则编辑.js.txt",
+      "sha256": "5766833f993316e46cf999b74845690a43dd4a00b6816be40bd5f43d35373dce",
+      "segments": [
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 572,
+          "label": "步骤、连线及 LogicFlow 图的数据转换",
+          "line": 4,
+          "byteStartInFile": 163254,
+          "byteStartInAsar": 4484041,
+          "size": 9376,
+          "sha256": "25c0670d0a0d2381d1b8092bf8a95f47cafb6e332b5ffd7395035708a4e5af80"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 806,
+          "label": "条件表达式和可视化条件的双向转换",
+          "line": 7,
+          "byteStartInFile": 748466,
+          "byteStartInAsar": 5069253,
+          "size": 6471,
+          "sha256": "2e0cce98ed510494cbda70bfe15bd6c617f5c6333d56fa6700f5db53d7aa977d"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1258,
+          "label": "画布辅助规则",
+          "line": 10,
+          "byteStartInFile": 2384479,
+          "byteStartInAsar": 6705266,
+          "size": 2446,
+          "sha256": "232a2d5dc2b911826aae66f2bc0f10562fb834d9d6ffc15eec507a571baee704"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1259,
+          "label": "画布辅助规则",
+          "line": 13,
+          "byteStartInFile": 2386926,
+          "byteStartInAsar": 6707713,
+          "size": 4218,
+          "sha256": "22c0a16692614e2f051bef57f0d40f519e111a7a55b315fc4857414d02568695"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1260,
+          "label": "小地图几何计算",
+          "line": 16,
+          "byteStartInFile": 2391145,
+          "byteStartInAsar": 6711932,
+          "size": 1801,
+          "sha256": "549025bedef19b5c280d3ee460763d929a37f61f89fbd4caa4e533f9edbe51de"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1264,
+          "label": "工作流配置校验和引用检查",
+          "line": 19,
+          "byteStartInFile": 2398644,
+          "byteStartInAsar": 6719431,
+          "size": 5558,
+          "sha256": "11896426399a3c748ec752dafa8b0f6a0c2b1b8a0f30bbd77440d5b8ac356959"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1265,
+          "label": "内置示例模板",
+          "line": 22,
+          "byteStartInFile": 2404203,
+          "byteStartInAsar": 6724990,
+          "size": 4122,
+          "sha256": "0b958cbb1d5cbd6898a33119ec711fa26c1b1b4aab0f602f6647c0c2f84d682c"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1266,
+          "label": "撤销重做及历史快照",
+          "line": 25,
+          "byteStartInFile": 2408326,
+          "byteStartInAsar": 6729113,
+          "size": 1163,
+          "sha256": "dc6b6b768af05ff99fe2b6e651610cd8fbbb13a368ff9e2f633a8df5220927ca"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1354,
+          "label": "节点面板",
+          "line": 28,
+          "byteStartInFile": 3438935,
+          "byteStartInAsar": 7759722,
+          "size": 4228,
+          "sha256": "dc0d943230378a2a3e7de0a02b937d7751ff9b6224b16f621cb0c120ff0cf9cb"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1355,
+          "label": "LogicFlow 工作流画布",
+          "line": 31,
+          "byteStartInFile": 3443164,
+          "byteStartInAsar": 7763951,
+          "size": 57528,
+          "sha256": "b5031c1f6c6efa467c03b2a87dfd1e7193fc231fd992b8b031ee04be9d0302d0"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1356,
+          "label": "工作流小地图",
+          "line": 34,
+          "byteStartInFile": 3500693,
+          "byteStartInAsar": 7821480,
+          "size": 4253,
+          "sha256": "b73be770a0255ee9fb844a43f033fb28ca690b0447d3f1c9431c7816fbc35c34"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1357,
+          "label": "节点属性面板",
+          "line": 37,
+          "byteStartInFile": 3504947,
+          "byteStartInAsar": 7825734,
+          "size": 30063,
+          "sha256": "ff2c7201c251166a5b3fc775da0de360075fb96e98ce29cb42062901a380f01d"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1358,
+          "label": "分支编辑器",
+          "line": 40,
+          "byteStartInFile": 3535011,
+          "byteStartInAsar": 7855798,
+          "size": 9211,
+          "sha256": "7178cae35c0985517e02a67bdcdc669ae1bcdf4189a0ec22280b07547bc062e9"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1359,
+          "label": "条件组编辑器",
+          "line": 43,
+          "byteStartInFile": 3544223,
+          "byteStartInAsar": 7865010,
+          "size": 5004,
+          "sha256": "9903c6183915724ea4a413c6344f2a9e2a1ed45d381abdd9e6ff61781667ebb5"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1360,
+          "label": "条件编辑器",
+          "line": 46,
+          "byteStartInFile": 3549228,
+          "byteStartInAsar": 7870015,
+          "size": 5951,
+          "sha256": "3162d1bed9d2be4039a22ebc24428db99b3a236c29da4a2bb8c1206bf1a92ca6"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1361,
+          "label": "条件预览",
+          "line": 49,
+          "byteStartInFile": 3555180,
+          "byteStartInAsar": 7875967,
+          "size": 4606,
+          "sha256": "278169c6b54d37af0f251e0109d84bee70e7b9ef1f7abb5cb96c829c1e256802"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1362,
+          "label": "循环分支编辑器",
+          "line": 52,
+          "byteStartInFile": 3559787,
+          "byteStartInAsar": 7880574,
+          "size": 1581,
+          "sha256": "80b478d7b675a0e8f22327a26e8c28762e5dbd56637d9463a6a881f7c370bf09"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1363,
+          "label": "数据写入字段",
+          "line": 55,
+          "byteStartInFile": 3561369,
+          "byteStartInAsar": 7882156,
+          "size": 7288,
+          "sha256": "4bb2ff3c57dfd3cdb1d7f2e0dd3ab0a5771ac996ad23c2a62b79d826d6fc4bcb"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1364,
+          "label": "结果表格列",
+          "line": 58,
+          "byteStartInFile": 3568658,
+          "byteStartInAsar": 7889445,
+          "size": 7956,
+          "sha256": "fbf5215dc10635bdb2db265d42bc035830728e47586c668f29b68acf62c239f4"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1365,
+          "label": "异常出口配置",
+          "line": 61,
+          "byteStartInFile": 3576615,
+          "byteStartInAsar": 7897402,
+          "size": 3495,
+          "sha256": "b359d966ea232663240d42818a6bcf8d0148cfdf8b7959dce26c2617ecc01699"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1368,
+          "label": "问题列表",
+          "line": 64,
+          "byteStartInFile": 3595906,
+          "byteStartInAsar": 7916693,
+          "size": 2857,
+          "sha256": "0598b9f5aaa472e5f3087d904712063d9a9bfe843a183a8a72c81f52fe44bfa0"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1371,
+          "label": "搜索节点",
+          "line": 67,
+          "byteStartInFile": 3606733,
+          "byteStartInAsar": 7927520,
+          "size": 2737,
+          "sha256": "faa5c35e924edecd3954e6d8af137d18beab8387c9819ed20155b64a44e1e680"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1262,
+          "label": "节点搜索索引",
+          "line": 70,
+          "byteStartInFile": 2393651,
+          "byteStartInAsar": 6714438,
+          "size": 2528,
+          "sha256": "01a99e0e501c98c7ebd6474d14ab3e06f91ac813c3eb86f35a09df1d0401e7f5"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1275,
+          "label": "节点属性编辑辅助",
+          "line": 73,
+          "byteStartInFile": 2500020,
+          "byteStartInAsar": 6820807,
+          "size": 42953,
+          "sha256": "1e4f4c1960b974f56593d2111cb02a6dcf6798dc34f1c2307bb06cf4d4ed47a0"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1255,
+          "label": "变量引用交互",
+          "line": 76,
+          "byteStartInFile": 2369052,
+          "byteStartInAsar": 6689839,
+          "size": 10498,
+          "sha256": "cb3c2116de49748e513b69359e6e09d58c198655daf52c328763cb6a9b46cf50"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 562,
+          "label": "变量引用组件",
+          "line": 79,
+          "byteStartInFile": 104757,
+          "byteStartInAsar": 4425544,
+          "size": 8776,
+          "sha256": "53bc9b2703c064e3a197565d331fa4cd1c8743b21f342132f3398a8ac8d1a5ea"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 911,
+          "label": "属性面板辅助",
+          "line": 82,
+          "byteStartInFile": 1676800,
+          "byteStartInAsar": 5997587,
+          "size": 2965,
+          "sha256": "abee1c320a5e456dfb78a757cb20a52c56fb54d465a95de992f9147c08fb8a7d"
+        }
+      ]
+    },
+    {
+      "file": "03-输入账号与发布界面.js.txt",
+      "sha256": "4d47ebf0b141d5cf005fbf43960f40fe7f3a7ddf9fc4a1ced049a1fe3a08336c",
+      "segments": [
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 573,
+          "label": "输入字段命名、类型规范化与引用更新",
+          "line": 4,
+          "byteStartInFile": 172631,
+          "byteStartInAsar": 4493418,
+          "size": 7968,
+          "sha256": "9256869d976f593d339c6f8d2c892b9491771e3b40490feb4c479767bdb667c5"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1372,
+          "label": "运行输入定义",
+          "line": 7,
+          "byteStartInFile": 3609471,
+          "byteStartInAsar": 7930258,
+          "size": 9336,
+          "sha256": "70c7a89f2e1796e41e17c90d35acd9fcad661c63463db807a66792588e46f549"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1373,
+          "label": "运行时值编辑器",
+          "line": 10,
+          "byteStartInFile": 3618808,
+          "byteStartInAsar": 7939595,
+          "size": 1821,
+          "sha256": "defc021ba41df20beb3e1c39f562cb8571dcba99dca420684e6fba25f67b4a9d"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 638,
+          "label": "运行后交接对象构建",
+          "line": 13,
+          "byteStartInFile": 439013,
+          "byteStartInAsar": 4759800,
+          "size": 809,
+          "sha256": "e0163d9aa2d43a63f6c598ccdeaddc67316288bed20638dd7d3eea8de38cf5ed"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 645,
+          "label": "账号会话管理界面",
+          "line": 16,
+          "byteStartInFile": 450182,
+          "byteStartInAsar": 4770969,
+          "size": 15340,
+          "sha256": "5dfd5a5285e2719dc6794183e393355f4914a7cfe10ee3a6c406dba3fbd6bbba"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 818,
+          "label": "按素材发起批量发布",
+          "line": 19,
+          "byteStartInFile": 1110825,
+          "byteStartInAsar": 5431612,
+          "size": 40365,
+          "sha256": "a7c7e87e5777d03dee5de95e99e81c951a4da6b0de249f02c40a9ce83809b319"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 819,
+          "label": "批量任务列表",
+          "line": 22,
+          "byteStartInFile": 1151191,
+          "byteStartInAsar": 5471978,
+          "size": 23023,
+          "sha256": "b952a1a8b0cacf3cd2774c7331ee1fc7d0f3ae62a22a0c15c57035f1cddaa7e4"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 985,
+          "label": "发布批次与定时配置规则",
+          "line": 25,
+          "byteStartInFile": 1833421,
+          "byteStartInAsar": 6154208,
+          "size": 10618,
+          "sha256": "47a8118763065a6e15a319f684b9822523a83d77a7c82516ccd62f74c175bafa"
+        }
+      ]
+    },
+    {
+      "file": "04-运行记录与版本界面.js.txt",
+      "sha256": "cdd9f3e01cbb563be775eae15a6a109970c5a9c255157aac41de69825309d55f",
+      "segments": [
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1366,
+          "label": "运行、调试及结果面板",
+          "line": 4,
+          "byteStartInFile": 3580111,
+          "byteStartInAsar": 7900898,
+          "size": 10820,
+          "sha256": "81225ca1d42fbd2b46124f4189b26b88b464acced4a2a6e89d7ae9d6c43c7390"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 648,
+          "label": "历史运行日志",
+          "line": 7,
+          "byteStartInFile": 469350,
+          "byteStartInAsar": 4790137,
+          "size": 12307,
+          "sha256": "a03ed79ec05929fa30ba76c544fa5dc27c8025257ec517de1645af3c9f3f88e2"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1367,
+          "label": "数据结果面板",
+          "line": 10,
+          "byteStartInFile": 3590932,
+          "byteStartInAsar": 7911719,
+          "size": 4973,
+          "sha256": "29d18b70a9abbce34766133bfb73f86895ef52536dd32b52d88fca54e06f7c86"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1261,
+          "label": "结果表格字段规范化",
+          "line": 13,
+          "byteStartInFile": 2392947,
+          "byteStartInAsar": 6713734,
+          "size": 703,
+          "sha256": "656717edf5dd64a40de4ef2da51d4db00c2c629fc5ba3b11bf3c1448750fee4f"
+        },
+        {
+          "artifact": "dist/electron/11.js",
+          "webpackModule": 1369,
+          "label": "历史版本加载和对比",
+          "line": 16,
+          "byteStartInFile": 3598764,
+          "byteStartInAsar": 7919551,
+          "size": 6627,
+          "sha256": "52383629556c5ec207fde386c10923eab84efb6c7a53eef979325c39291acc71"
+        }
+      ]
+    },
+    {
+      "file": "05-主进程桥接与持久化.js.txt",
+      "sha256": "0605f54d094f7b77f29d367b785ed69a5d99e35229e30263b23884b8417cf595",
+      "segments": [
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:save",
+          "line": 4,
+          "byteStartInFile": 1738031,
+          "byteStartInAsar": 15748396,
+          "size": 1092,
+          "sha256": "41b3761860fc02568e66d8fec49cb42ed9ac744acd0954ecb9ecc6092f90626b"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:step-definitions",
+          "line": 7,
+          "byteStartInFile": 1739124,
+          "byteStartInAsar": 15749489,
+          "size": 230,
+          "sha256": "0b645aaf0f1730ef26b1c03b674d1c8f55527fbe142554dbbfc349d3f4a085e6"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:list",
+          "line": 10,
+          "byteStartInFile": 1739355,
+          "byteStartInAsar": 15749720,
+          "size": 292,
+          "sha256": "d52cc01cf5b435b605b895373a3c888ef2a718b3cd2918baec43785abb2ebfa7"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:sync-list",
+          "line": 13,
+          "byteStartInFile": 1739648,
+          "byteStartInAsar": 15750013,
+          "size": 302,
+          "sha256": "b1618b262fda5e25a37af757c73d09e59c5ffd34875d8fadc1c48e9c94221fda"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:install-online",
+          "line": 16,
+          "byteStartInFile": 1739951,
+          "byteStartInAsar": 15750316,
+          "size": 2021,
+          "sha256": "4dc6deca73d0d99278c3ba192789c5f67d2822c51bb2febde18dd2ef86b30d9f"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:account-list",
+          "line": 19,
+          "byteStartInFile": 1741973,
+          "byteStartInAsar": 15752338,
+          "size": 305,
+          "sha256": "9164553d1ac7c9e723c67e3f476db66b9b2a1570d72bf1e82f02433c7c3329a5"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:account-create",
+          "line": 22,
+          "byteStartInFile": 1742279,
+          "byteStartInAsar": 15752644,
+          "size": 484,
+          "sha256": "f9e0a9335c41cc36b085a94017a8300383b5b6e29c262a32648c813f309b1e4a"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:account-update",
+          "line": 25,
+          "byteStartInFile": 1742764,
+          "byteStartInAsar": 15753129,
+          "size": 472,
+          "sha256": "e07189fa76dba5f7589b74a851189cd26c17572b765ab60cdd9576476b2d309f"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:account-authorize",
+          "line": 28,
+          "byteStartInFile": 1743237,
+          "byteStartInAsar": 15753602,
+          "size": 498,
+          "sha256": "f9b0b5bace48c1a906460c3e6fae5ba886d67b259a5fda3e5d25c6a0aa8bf562"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:matrix-account-authorize",
+          "line": 31,
+          "byteStartInFile": 1743736,
+          "byteStartInAsar": 15754101,
+          "size": 467,
+          "sha256": "21bc6a80fa57fe3a24d80160d12b7cfaa4dbb5a8722ddfeafc1db5676a0d6f94"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:chasing-video-publish",
+          "line": 34,
+          "byteStartInFile": 1744204,
+          "byteStartInAsar": 15754569,
+          "size": 492,
+          "sha256": "2dc45496d5b82cc343455c5271118d38433ff06dadf14b44f13650b60e334b42"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:matrix-account-pending",
+          "line": 37,
+          "byteStartInFile": 1745531,
+          "byteStartInAsar": 15755896,
+          "size": 203,
+          "sha256": "0defc7ee70a702226f87bbe6c45fdfcab34894088459253f50dbfb4a0ae8546f"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:matrix-account-remember-id",
+          "line": 40,
+          "byteStartInFile": 1745735,
+          "byteStartInAsar": 15756100,
+          "size": 141,
+          "sha256": "911d6d8fcab061309f8841f6eb114ad2ac1f3301d080c99cecd0fa3fd41931e8"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:matrix-account-bound",
+          "line": 43,
+          "byteStartInFile": 1745877,
+          "byteStartInAsar": 15756242,
+          "size": 134,
+          "sha256": "2a67651c8db550c8c6d9df187e6bdf7a944c5822aa4dec2a30685c1870696438"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:matrix-account-unbound",
+          "line": 46,
+          "byteStartInFile": 1746012,
+          "byteStartInAsar": 15756377,
+          "size": 140,
+          "sha256": "de10e9dc2ffe3b27f60268ce48c85b193f428e9c059eff2e0f6f68c42ee16fcc"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:account-check",
+          "line": 49,
+          "byteStartInFile": 1746153,
+          "byteStartInAsar": 15756518,
+          "size": 507,
+          "sha256": "0e10d6f17285e1bd3eb10545e5fde1f361c7b040baec6bb5663f7629c29a1504"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:account-delete",
+          "line": 52,
+          "byteStartInFile": 1746661,
+          "byteStartInAsar": 15757026,
+          "size": 1027,
+          "sha256": "f932e9232328f76c31fdb787cef3b1a89af6a99852fdc113c7b33dc4bff4f7f3"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:versions",
+          "line": 55,
+          "byteStartInFile": 1747689,
+          "byteStartInAsar": 15758054,
+          "size": 378,
+          "sha256": "a27e9efc5a3b61f9c5642f88f4b7cc85ef14da0234dfff403d8c55b317e9dbca"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:version-load",
+          "line": 58,
+          "byteStartInFile": 1748068,
+          "byteStartInAsar": 15758433,
+          "size": 455,
+          "sha256": "40be39e82385a52959e12a64d236c94e66da40fdb5d3f3c86c81b727fecd6f5e"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:version-diff",
+          "line": 61,
+          "byteStartInFile": 1748524,
+          "byteStartInAsar": 15758889,
+          "size": 612,
+          "sha256": "22ce2ddac4247bf305981a948a12cf449813d2254d3c93a28810191768143b18"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:export",
+          "line": 64,
+          "byteStartInFile": 1749137,
+          "byteStartInAsar": 15759502,
+          "size": 1266,
+          "sha256": "4f3296a831545fde4a00be360945455bc853428abf35acdbc067c7f642822816"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:import",
+          "line": 67,
+          "byteStartInFile": 1750404,
+          "byteStartInAsar": 15760769,
+          "size": 862,
+          "sha256": "3b599158cb2c5dda3345892d21a6d32b3c1389a52e679ed0c2ab551712acd7ab"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:delete",
+          "line": 70,
+          "byteStartInFile": 1751267,
+          "byteStartInAsar": 15761632,
+          "size": 1408,
+          "sha256": "13485295969b8f69ad6707e84545ec05c51c1268cadd0a8998dc4cd41dbc451b"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:start",
+          "line": 73,
+          "byteStartInFile": 1752676,
+          "byteStartInAsar": 15763041,
+          "size": 996,
+          "sha256": "0f177de4f8aab18a909c055c5bb04389dba43677a722de8ab3a482189ac04642"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:batch-submit",
+          "line": 76,
+          "byteStartInFile": 1753673,
+          "byteStartInAsar": 15764038,
+          "size": 473,
+          "sha256": "95db7c6d863a419a73f7f146648c3d16b03de846950ace5aee4dbea12c9df281"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:batch-list",
+          "line": 79,
+          "byteStartInFile": 1754147,
+          "byteStartInAsar": 15764512,
+          "size": 303,
+          "sha256": "083b87c4867f3a5c7d2407451c60637925bf6ec6bb17842ddbab5cfe22557237"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:batch-get",
+          "line": 82,
+          "byteStartInFile": 1754451,
+          "byteStartInAsar": 15764816,
+          "size": 495,
+          "sha256": "d9afcd423a23beebf0597605663ef2d86e8a41a16dcb081b5bb86b7246e34334"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:batch-cancel",
+          "line": 85,
+          "byteStartInFile": 1754947,
+          "byteStartInAsar": 15765312,
+          "size": 520,
+          "sha256": "2e9570040396fc5d3e4171b744a1829cd47bb29119bb3f3ac88cb5589659742a"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:batch-delete",
+          "line": 88,
+          "byteStartInFile": 1755468,
+          "byteStartInAsar": 15765833,
+          "size": 606,
+          "sha256": "6941090968ba4081ac585a9f7763af9ceaed302f33587b52d0faa7cd08059ac4"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:job-submit",
+          "line": 91,
+          "byteStartInFile": 1756075,
+          "byteStartInAsar": 15766440,
+          "size": 523,
+          "sha256": "4a45c7a04b554909f50d1b88ba9577f43154ad1e30c0c4d57e3711fc7d52b3d0"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:article-list",
+          "line": 94,
+          "byteStartInFile": 1756599,
+          "byteStartInAsar": 15766964,
+          "size": 399,
+          "sha256": "80b8efa0572617998b8fbce1f776ec0e41267ce2568f9ce42a139479e73d5299"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:article-get",
+          "line": 97,
+          "byteStartInFile": 1756999,
+          "byteStartInAsar": 15767364,
+          "size": 569,
+          "sha256": "3b6dcfcbe28966b17d441095d7eaf0858b97d5b14c75134bb8e70aeea32342cd"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:article-cancel",
+          "line": 100,
+          "byteStartInFile": 1757569,
+          "byteStartInAsar": 15767934,
+          "size": 584,
+          "sha256": "842b746ce1c00bcb3e778d67a8b55ddc12fc428fd356238a24c1edbde8c69958"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:article-delete",
+          "line": 103,
+          "byteStartInFile": 1758154,
+          "byteStartInAsar": 15768519,
+          "size": 677,
+          "sha256": "ded6777d70878502d175d65735499408de1ef16ddbbdfcba8d85bfa9dff18069"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:job-status",
+          "line": 106,
+          "byteStartInFile": 1758832,
+          "byteStartInAsar": 15769197,
+          "size": 502,
+          "sha256": "2f48b69ae6c9de76ae7ac0215569e4213c0661bbc27aa029b23901892c7d2580"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:job-cancel",
+          "line": 109,
+          "byteStartInFile": 1759335,
+          "byteStartInAsar": 15769700,
+          "size": 581,
+          "sha256": "4fbc67120ee510105eae0d8441058456d754b7792417445d2b8d1d5f041de17d"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:job-step-output",
+          "line": 112,
+          "byteStartInFile": 1759917,
+          "byteStartInAsar": 15770282,
+          "size": 473,
+          "sha256": "9df18eeaee50e8995c8bd017e5fac2f0c1afc0892a3dfa8aee6969a32099309d"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:job-decision",
+          "line": 115,
+          "byteStartInFile": 1760391,
+          "byteStartInAsar": 15770756,
+          "size": 1317,
+          "sha256": "e3dec40d63f53094dba56d4656810ea6d908409f4fc3780d1e5e540068a60843"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:cancel",
+          "line": 118,
+          "byteStartInFile": 1761709,
+          "byteStartInAsar": 15772074,
+          "size": 367,
+          "sha256": "e6289dc8a0aefb4ba84ef2f5773b43e7071d3efef3e8126c8f89b3fc73cf0da3"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:debug-resume",
+          "line": 121,
+          "byteStartInFile": 1762077,
+          "byteStartInAsar": 15772442,
+          "size": 524,
+          "sha256": "67033318ed8bcebad22b2db315b631f1fa2afc0250ccef4ae0ef1e741dc7edbf"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:run-status",
+          "line": 124,
+          "byteStartInFile": 1762602,
+          "byteStartInAsar": 15772967,
+          "size": 357,
+          "sha256": "117e0a12ef53654d9d2fe2f76956cb7c6fde0126b67f4e76bf2a6e99dd871903"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:condition-preview",
+          "line": 127,
+          "byteStartInFile": 1762960,
+          "byteStartInAsar": 15773325,
+          "size": 1038,
+          "sha256": "caafa3ff2c0068879bfd1e16cdd415cb043c5e594a6b80ec9f0fbb18101ba590"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:log-tasks",
+          "line": 130,
+          "byteStartInFile": 1763999,
+          "byteStartInAsar": 15774364,
+          "size": 617,
+          "sha256": "93e2adcdcd3b2a0a36d58866273efb5627b11780485fc18c2d5eae81ef3d5592"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:log-page",
+          "line": 133,
+          "byteStartInFile": 1764617,
+          "byteStartInAsar": 15774982,
+          "size": 610,
+          "sha256": "645a8f9857fb53d1ff19ccb6850c55afed743a62b7d1214789d40d9ba0b90454"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:log-delete",
+          "line": 136,
+          "byteStartInFile": 1765228,
+          "byteStartInAsar": 15775593,
+          "size": 671,
+          "sha256": "af9df9a4398ba46f71d3cbdfefe7ca8a26c4fde93296e97c548266b04e7abf4b"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:log-retention-get",
+          "line": 139,
+          "byteStartInFile": 1765900,
+          "byteStartInAsar": 15776265,
+          "size": 381,
+          "sha256": "7e5683db08723586883660d138580ffff6be267e25c2b9ddb908d4e2be3b8f59"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:log-retention-set",
+          "line": 142,
+          "byteStartInFile": 1766282,
+          "byteStartInAsar": 15776647,
+          "size": 773,
+          "sha256": "f255d6722753e7d48cd0d04911d50e2485f3b63c3698d871f3a6704be78a9598"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:log-cleanup",
+          "line": 145,
+          "byteStartInFile": 1767056,
+          "byteStartInAsar": 15777421,
+          "size": 549,
+          "sha256": "7a4bc9b137a109423afd2b1fe086631c2cd4bd143a3947dc65cbe0acea85fbd7"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:print-step-output",
+          "line": 148,
+          "byteStartInFile": 1767606,
+          "byteStartInAsar": 15777971,
+          "size": 618,
+          "sha256": "4c1b73a50b145ec608a26755739f42b006cbe425da37064a8e315c8a9c94969e"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:data-view-list",
+          "line": 151,
+          "byteStartInFile": 1768225,
+          "byteStartInAsar": 15778590,
+          "size": 449,
+          "sha256": "e8044f6d0317d3714a549c3e2b5feed98be03032822440144497745da0aeeb42"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:data-view-latest",
+          "line": 154,
+          "byteStartInFile": 1768675,
+          "byteStartInAsar": 15779040,
+          "size": 616,
+          "sha256": "a88c593539a873f611f5c53645c1d7df53e28a7ba6012109391dfc1358319693"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:data-view-get",
+          "line": 157,
+          "byteStartInFile": 1769292,
+          "byteStartInAsar": 15779657,
+          "size": 621,
+          "sha256": "ba62443b71c266f402b4145bd037394a134f7caebb1d3664fd69b2b6e1dd73cc"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:dataset-list",
+          "line": 160,
+          "byteStartInFile": 1769914,
+          "byteStartInAsar": 15780279,
+          "size": 313,
+          "sha256": "695512aa817924ca35a2246a3999b47024cd05b64a6f1ae985c8dbb8bd591350"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:dataset-page",
+          "line": 163,
+          "byteStartInFile": 1770228,
+          "byteStartInAsar": 15780593,
+          "size": 556,
+          "sha256": "5a1d4ec8ddc05ae1f4d55cb7a9cfe24abd07ee755b6841704acfe7e6f729b7bd"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:dataset-delete",
+          "line": 166,
+          "byteStartInFile": 1770785,
+          "byteStartInAsar": 15781150,
+          "size": 542,
+          "sha256": "e244b294ca7601ed5c525c58ae7d83fee3b163e98ffc8d0d2c0bb6d61110634c"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "workflow:dataset-rows-delete",
+          "line": 169,
+          "byteStartInFile": 1771328,
+          "byteStartInAsar": 15781693,
+          "size": 610,
+          "sha256": "bb988fbb38ce07ca3add2ce860d4bf30048528bb621b86173303c51f665f0aff"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "矩阵／本地视频任务的动态 IPC 入口",
+          "line": 172,
+          "byteStartInFile": 1744697,
+          "byteStartInAsar": 15755062,
+          "size": 834,
+          "sha256": "4110b45b814ca9311a3a8473565f766896c77e5390048bf2f3940ccdf7e7fbb5"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "运行日志写入、清理和分页读取",
+          "line": 175,
+          "byteStartInFile": 1407769,
+          "byteStartInAsar": 15418134,
+          "size": 16707,
+          "sha256": "9661f069c8f222183f19eeabc6a9d7018259de04211256e45888c2fd14a51148"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "SQLite 工作流结果存储",
+          "line": 178,
+          "byteStartInFile": 1538604,
+          "byteStartInAsar": 15548969,
+          "size": 13161,
+          "sha256": "73d72ad1c651822ba701e1ac2607bccd6dac76ee7cdfeed5b84453908ac64b7b"
+        },
+        {
+          "artifact": "dist/electron/main.js",
+          "webpackModule": 195,
+          "label": "JSON 导入、版本快照和本地同步；不含应用提权执行代码",
+          "line": 181,
+          "byteStartInFile": 1592254,
+          "byteStartInAsar": 15602619,
+          "size": 12745,
+          "sha256": "9cd9a9c68bed847d5848e697d04b92141753685aa1edb6ad7f4a2328b0e481c1"
+        }
+      ]
+    },
+    {
+      "file": "06-节点字段与接口索引.json",
+      "sha256": "cf9489fd1eb5829fbef42d7b2fda056f156d2d8bd4872868011857c79385ef4a"
+    },
+    {
+      "file": "复刻清单.md",
+      "sha256": "12ec00260e617c355b59df35dc044fa11ac764a689cb7d3b754daa718b6d130c"
+    }
+  ]
+}

@@ -1,0 +1,2513 @@
+{
+  "id": "workflow_1794987080617_8475ef",
+  "name": "小红书视频发布",
+  "version": 2,
+  "description": "只包含开始和结束节点，适合从零搭建。",
+  "settings": {
+    "browserWaitNotice": true,
+    "breakpoints": [
+      "browser.probeElement_1795404224340_6777aa"
+    ],
+    "accountProfileId": "",
+    "accountRequired": false,
+    "canvasViewport": {
+      "scaleX": 0.364645223353146,
+      "scaleY": 0.364645223353146,
+      "translateX": 62.50019128272925,
+      "translateY": 83.18342245321003
+    }
+  },
+  "nodes": [
+    {
+      "id": "start_1794987080617_ebbe39",
+      "type": "start",
+      "name": "开始",
+      "config": {},
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": -72,
+      "y": -36,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "end_1794987080617_fecbd2",
+      "type": "end",
+      "name": "结束",
+      "config": {},
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 2052,
+      "y": 1566,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.upload_1790153390237_da4ac8",
+      "type": "browser.upload",
+      "name": "上传文件",
+      "config": {
+        "selector": "div#creator-publish-dom div.upload-wrapper input[type=\"file\"].upload-input",
+        "frameMode": "page",
+        "framePath": "",
+        "files": [
+          "{{vars.options.file_path}}"
+        ],
+        "timeout": 30000,
+        "autoDownloadRemote": true,
+        "fileUrlField": ""
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "random",
+      "delayAfter": 0,
+      "delayAfterMin": 2000,
+      "delayAfterMax": 4000,
+      "x": 792,
+      "y": -36,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.launch_1790153216627_f391b7",
+      "type": "browser.launch",
+      "name": "启动浏览器",
+      "config": {
+        "browserName": "chromium",
+        "headless": false,
+        "executablePath": "",
+        "storageState": "",
+        "userAgent": "",
+        "defaultTimeout": 30000,
+        "navigationTimeout": 45000,
+        "autoAcceptDialogs": true,
+        "ignoreHTTPSErrors": false,
+        "tracing": false,
+        "tracePath": ""
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 360,
+      "y": -36,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.goto_1790153235822_2ece0f",
+      "type": "browser.goto",
+      "name": "打开页面",
+      "config": {
+        "url": "{{inputs.url}}",
+        "waitUntil": "domcontentloaded",
+        "timeout": 45000
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "random",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 576,
+      "y": -36,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "variable.write_1791621218950_039956",
+      "type": "variable.write",
+      "name": "作品信息",
+      "config": {
+        "variableName": "options",
+        "operation": "set",
+        "value": "{{inputs.options}}",
+        "itemPath": "",
+        "uniqueKey": "",
+        "limitEnabled": false,
+        "maxStorageCount": 100
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 144,
+      "y": -36,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.fill_1794987746170_2482f9",
+      "type": "browser.fill",
+      "name": "填写内容",
+      "config": {
+        "selector": "p[data-placeholder=\"输入正文描述，真诚有价值的分享予人温暖\"]",
+        "frameMode": "page",
+        "framePath": "",
+        "value": "{{vars.options.content}}",
+        "timeout": 30000
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1008,
+      "y": 396,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "loop.forEach_1794987884803_10de77",
+      "type": "loop.forEach",
+      "name": "添加话题",
+      "config": {
+        "items": "{{vars.options.caption}}",
+        "itemVariable": "item",
+        "indexVariable": "loopIndex",
+        "maxIterations": 10000,
+        "maxDuration": 0
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1530,
+      "y": 396,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.focus_1794987919314_b6fd6a",
+      "type": "browser.focus",
+      "name": "聚焦元素",
+      "config": {
+        "selector": "div[contenteditable=\"true\"][role=\"textbox\"]",
+        "frameMode": "page",
+        "framePath": "",
+        "timeout": 30000
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 500,
+      "delayAfterMax": 1000,
+      "x": 1782,
+      "y": 252,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.keyboardPress_1794988627195_f34a93",
+      "type": "browser.keyboardPress",
+      "name": "全局按键",
+      "config": {
+        "key": "Space",
+        "delay": 0
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "random",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1782,
+      "y": 540,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.keyboardType_1794988704678_20c248",
+      "type": "browser.keyboardType",
+      "name": "向焦点逐字输入",
+      "config": {
+        "value": "{{steps.loop.forEach_1794987884803_10de77.item}}",
+        "delay": 50
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 1000,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 1000,
+      "x": 1782,
+      "y": 396,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.click_1794989875010_9364a2",
+      "type": "browser.click",
+      "name": "定时发布",
+      "config": {
+        "selector": ".post-time-switch-container .d-switch-simulator",
+        "frameMode": "page",
+        "framePath": "",
+        "clickCount": 1,
+        "clickInterval": 100,
+        "timeout": 30000,
+        "force": false
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1530,
+      "y": 666,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.click_1794989996752_c4c2ae",
+      "type": "browser.click",
+      "name": "定时发布",
+      "config": {
+        "selector": ".post-time-wrapper .date-picker-container input.d-text",
+        "frameMode": "page",
+        "framePath": "",
+        "clickCount": 1,
+        "clickInterval": 100,
+        "timeout": 30000,
+        "force": false
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1530,
+      "y": 774,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.keyboardPress_1794990082792_645b78",
+      "type": "browser.keyboardPress",
+      "name": "全局按键",
+      "config": {
+        "key": "Control+A",
+        "delay": 0
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1530,
+      "y": 882,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.copyAndPaste_1794990108372_e611b4",
+      "type": "browser.copyAndPaste",
+      "name": "复制并粘贴",
+      "config": {
+        "mode": "element",
+        "value": "{{vars.options.push_time}}",
+        "selector": ".post-time-wrapper .date-picker-container input.d-text",
+        "frameMode": "page",
+        "framePath": "",
+        "timeout": 30000
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1530,
+      "y": 990,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.click_1794990700106_0b6c7d",
+      "type": "browser.click",
+      "name": "点击元素",
+      "config": {
+        "selector": "xhs-publish-btn[submit-text=\"定时发布\"][submit-disabled=\"false\"][submit-loading=\"false\"]",
+        "frameMode": "page",
+        "framePath": "",
+        "clickCount": 1,
+        "clickInterval": 100,
+        "timeout": 30000,
+        "force": false
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "random",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1530,
+      "y": 1098,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.evaluate_1794991193575_357649",
+      "type": "browser.evaluate",
+      "name": "定时发布坐标",
+      "config": {
+        "script": "(() => {\n  const bar = document.querySelector(\n    'xhs-publish-btn[submit-text=\"定时发布\"][submit-disabled=\"false\"][submit-loading=\"false\"]'\n  )\n  if (!bar) throw new Error('定时发布按钮还没就绪')\n\n  const { left, top, width, height } = bar.getBoundingClientRect()\n  return {\n    x: Math.round(left + width / 2 + 72),\n    y: Math.round(top + height / 2)\n  }\n})()"
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1530,
+      "y": 1206,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.mouseClick_1794993024925_2843e3",
+      "type": "browser.mouseClick",
+      "name": "坐标点击",
+      "config": {
+        "x": "{{steps.browser.evaluate_1794991193575_357649.result.x}}",
+        "y": "{{steps.browser.evaluate_1794991193575_357649.result.y}}",
+        "button": "left",
+        "clickCount": 1,
+        "delay": 0
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "random",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1530,
+      "y": 1314,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "condition_1795166767981_6ce548",
+      "type": "condition",
+      "name": "条件分支",
+      "config": {},
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 792,
+      "y": 396,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "c78519cc-375f-4b54-b866-adbdd19d8ac9",
+      "type": "browser.fill",
+      "name": "作品标题",
+      "config": {
+        "selector": "input[placeholder=\"填写标题会有更多赞哦\"]",
+        "frameMode": "page",
+        "framePath": "",
+        "value": "{{vars.options.title}}",
+        "timeout": 30000
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "random",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 3000,
+      "x": 792,
+      "y": 558,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "condition_1795398276228_c54992",
+      "type": "condition",
+      "name": "条件分支",
+      "config": {},
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1278,
+      "y": 396,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "condition_1795402531323_0dba95",
+      "type": "condition",
+      "name": "条件分支",
+      "config": {},
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1800,
+      "y": 1422,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "workflow.manualIntervention_1795402571303_a44ec3",
+      "type": "workflow.manualIntervention",
+      "name": "等待人工处理",
+      "config": {
+        "title": "等待用户操作",
+        "message": "如需后续不再提醒，请打开发布后直接关闭游览器开关",
+        "instructions": "请执行完操作后点击继续以完成脚本任务",
+        "showBrowserNotice": true,
+        "timeout": 0
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1800,
+      "y": 1566,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "condition_1795402793740_3f2367",
+      "type": "condition",
+      "name": "条件分支",
+      "config": {},
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 792,
+      "y": 180,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.click_1795402929626_7b6f4d",
+      "type": "browser.click",
+      "name": "点击元素",
+      "config": {
+        "selector": "div.default--ai-cover-layout .cover-edit-entry > .cover-edit-entry-text",
+        "frameMode": "page",
+        "framePath": "",
+        "clickCount": 1,
+        "clickInterval": 100,
+        "timeout": 30000,
+        "force": false
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "random",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 540,
+      "y": 72,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.upload_1795403161474_3d2d0b",
+      "type": "browser.upload",
+      "name": "上传文件",
+      "config": {
+        "selector": "input[aria-label=\"上传封面图片\"]",
+        "frameMode": "page",
+        "framePath": "",
+        "autoDownloadRemote": true,
+        "fileUrlField": "",
+        "files": [
+          "{{vars.options.cover_path}}"
+        ],
+        "timeout": 30000
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "random",
+      "delayAfter": 0,
+      "delayAfterMin": 500,
+      "delayAfterMax": 1000,
+      "x": 540,
+      "y": 288,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.click_1795403355379_98819b",
+      "type": "browser.click",
+      "name": "确认封面",
+      "config": {
+        "selector": "div.d-modal-content div.mojito-content-container div.editor-panel div.bottom button:has-text(\"完成\")",
+        "frameMode": "page",
+        "framePath": "",
+        "clickCount": 1,
+        "clickInterval": 100,
+        "timeout": 30000,
+        "force": false
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 540,
+      "y": 396,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "0fe2cc5d-9ac9-4e75-bcf6-f0ba38648318",
+      "type": "browser.evaluate",
+      "name": "立即发布坐标",
+      "config": {
+        "script": "(() => {\n  const bar = document.querySelector(\n    'xhs-publish-btn[submit-text=\"发布\"][is-save-draft=\"true\"][submit-disabled=\"false\"][submit-loading=\"false\"]'\n  )\n  if (!bar) throw new Error('发布按钮还没就绪')\n\n  const { left, top, width, height } = bar.getBoundingClientRect()\n  if (!width || !height) throw new Error('发布按钮栏尚未显示')\n\n  return {\n    x: Math.round(left + width / 2 + 72),\n    y: Math.round(top + height / 2)\n  }\n})()"
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1530,
+      "y": 1422,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "3d701dc3-e0d1-4b61-9bb7-30302b2181e1",
+      "type": "browser.mouseClick",
+      "name": "立即发布",
+      "config": {
+        "x": "{{steps.0fe2cc5d-9ac9-4e75-bcf6-f0ba38648318.result.x}}",
+        "y": "{{steps.0fe2cc5d-9ac9-4e75-bcf6-f0ba38648318.result.y}}",
+        "button": "left",
+        "clickCount": 1,
+        "delay": 0
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "random",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1530,
+      "y": 1530,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.probeElement_1795404224340_6777aa",
+      "type": "browser.probeElement",
+      "name": "探测元素",
+      "config": {
+        "selector": "[role=\"dialog\"][aria-label=\"PK封面新功能引导\"] button.pk-cover-guide-confirm",
+        "frameMode": "page",
+        "framePath": "",
+        "state": "visible",
+        "timeoutMode": "fixed",
+        "timeout": 5000,
+        "timeoutCondition": "",
+        "timeoutWhenTrue": 5000,
+        "timeoutWhenFalse": 60000,
+        "timeoutFallback": 5000
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1008,
+      "y": -36,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "condition_1795404247045_704a1f",
+      "type": "condition",
+      "name": "条件分支",
+      "config": {},
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1224,
+      "y": -36,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.click_1795404276030_ab54ba",
+      "type": "browser.click",
+      "name": "点击元素",
+      "config": {
+        "selector": "[role=\"dialog\"][aria-label=\"PK封面新功能引导\"] button.pk-cover-guide-confirm",
+        "frameMode": "page",
+        "framePath": "",
+        "clickCount": 1,
+        "clickInterval": 100,
+        "timeout": 30000,
+        "force": false
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 1350,
+      "y": 180,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.probeElement_1795404628760_97a8fa",
+      "type": "browser.probeElement",
+      "name": "是否封面选择",
+      "config": {
+        "selector": "div.d-modal-content div.mojito-content-container div.editor-panel div.bottom button:has-text(\"完成\")",
+        "frameMode": "page",
+        "framePath": "",
+        "state": "visible",
+        "timeoutMode": "fixed",
+        "timeout": 5000,
+        "timeoutCondition": "",
+        "timeoutWhenTrue": 5000,
+        "timeoutWhenFalse": 60000,
+        "timeoutFallback": 5000
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 252,
+      "y": 72,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "condition_1795404644228_5bb915",
+      "type": "condition",
+      "name": "条件分支",
+      "config": {},
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "fixed",
+      "delayAfter": 0,
+      "delayAfterMin": 1000,
+      "delayAfterMax": 2000,
+      "x": 252,
+      "y": 180,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    },
+    {
+      "id": "browser.hover_1795405293274_c2e63f",
+      "type": "browser.hover",
+      "name": "鼠标移入",
+      "config": {
+        "selector": "div.default--ai-cover-layout",
+        "frameMode": "page",
+        "framePath": "",
+        "timeout": 30000,
+        "force": false
+      },
+      "retry": 0,
+      "retryMode": "fixed",
+      "retryCondition": "",
+      "retryWhenTrue": 0,
+      "retryWhenFalse": 0,
+      "retryFallback": 0,
+      "timeout": 30000,
+      "delayAfterMode": "random",
+      "delayAfter": 0,
+      "delayAfterMin": 200,
+      "delayAfterMax": 500,
+      "x": 540,
+      "y": 180,
+      "cancelConditionEnabled": false,
+      "cancelCondition": "",
+      "cancelReason": ""
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge_1794987080617_c1c267",
+      "source": "start_1794987080617_ebbe39",
+      "target": "variable.write_1791621218950_039956",
+      "branch": null,
+      "sourceAnchorId": "start_1794987080617_ebbe39_1",
+      "targetAnchorId": "variable.write_1791621218950_039956_3",
+      "startPoint": {
+        "x": 6,
+        "y": -36
+      },
+      "endPoint": {
+        "x": 66,
+        "y": -36
+      },
+      "pointsList": [
+        {
+          "x": 6,
+          "y": -36
+        },
+        {
+          "x": 66,
+          "y": -36
+        }
+      ]
+    },
+    {
+      "id": "edge_1794987158790_ad7ece",
+      "source": "variable.write_1791621218950_039956",
+      "target": "browser.launch_1790153216627_f391b7",
+      "branch": null,
+      "sourceAnchorId": "variable.write_1791621218950_039956_1",
+      "targetAnchorId": "browser.launch_1790153216627_f391b7_3",
+      "startPoint": {
+        "x": 222,
+        "y": -36
+      },
+      "endPoint": {
+        "x": 282,
+        "y": -36
+      },
+      "pointsList": [
+        {
+          "x": 222,
+          "y": -36
+        },
+        {
+          "x": 282,
+          "y": -36
+        }
+      ]
+    },
+    {
+      "id": "edge_1794987160577_c7b742",
+      "source": "browser.launch_1790153216627_f391b7",
+      "target": "browser.goto_1790153235822_2ece0f",
+      "branch": null,
+      "sourceAnchorId": "browser.launch_1790153216627_f391b7_1",
+      "targetAnchorId": "browser.goto_1790153235822_2ece0f_3",
+      "startPoint": {
+        "x": 438,
+        "y": -36
+      },
+      "endPoint": {
+        "x": 498,
+        "y": -36
+      },
+      "pointsList": [
+        {
+          "x": 438,
+          "y": -36
+        },
+        {
+          "x": 498,
+          "y": -36
+        }
+      ]
+    },
+    {
+      "id": "edge_1794987179280_8fb9b1",
+      "source": "browser.goto_1790153235822_2ece0f",
+      "target": "browser.upload_1790153390237_da4ac8",
+      "branch": null,
+      "sourceAnchorId": "browser.goto_1790153235822_2ece0f_1",
+      "targetAnchorId": "browser.upload_1790153390237_da4ac8_3",
+      "startPoint": {
+        "x": 654,
+        "y": -36
+      },
+      "endPoint": {
+        "x": 714,
+        "y": -36
+      },
+      "pointsList": [
+        {
+          "x": 654,
+          "y": -36
+        },
+        {
+          "x": 714,
+          "y": -36
+        }
+      ]
+    },
+    {
+      "id": "edge_1794987889432_8161a1",
+      "source": "browser.fill_1794987746170_2482f9",
+      "target": "condition_1795398276228_c54992",
+      "branch": null,
+      "sourceAnchorId": "browser.fill_1794987746170_2482f9_1",
+      "targetAnchorId": "condition_1795398276228_c54992_3",
+      "startPoint": {
+        "x": 1086,
+        "y": 396
+      },
+      "endPoint": {
+        "x": 1196,
+        "y": 396
+      },
+      "pointsList": [
+        {
+          "x": 1086,
+          "y": 396
+        },
+        {
+          "x": 1196,
+          "y": 396
+        }
+      ]
+    },
+    {
+      "id": "edge_1794987926934_9e432d",
+      "source": "loop.forEach_1794987884803_10de77",
+      "target": "browser.focus_1794987919314_b6fd6a",
+      "branch": {
+        "name": "循环体",
+        "role": "body"
+      },
+      "sourceAnchorId": "loop.forEach_1794987884803_10de77_0",
+      "targetAnchorId": "browser.focus_1794987919314_b6fd6a_3",
+      "startPoint": {
+        "x": 1530,
+        "y": 348
+      },
+      "endPoint": {
+        "x": 1704,
+        "y": 252
+      },
+      "pointsList": [
+        {
+          "x": 1530,
+          "y": 348
+        },
+        {
+          "x": 1530,
+          "y": 252
+        },
+        {
+          "x": 1704,
+          "y": 252
+        }
+      ],
+      "labelPosition": {
+        "x": 1658.3799565811105,
+        "y": 252
+      }
+    },
+    {
+      "id": "edge_1794987977785_ed763c",
+      "source": "loop.forEach_1794987884803_10de77",
+      "target": "browser.click_1794989875010_9364a2",
+      "branch": {
+        "name": "完成",
+        "role": "done"
+      },
+      "sourceAnchorId": "loop.forEach_1794987884803_10de77_2",
+      "targetAnchorId": "browser.click_1794989875010_9364a2_0",
+      "startPoint": {
+        "x": 1530,
+        "y": 444
+      },
+      "endPoint": {
+        "x": 1530,
+        "y": 638
+      },
+      "pointsList": [
+        {
+          "x": 1530,
+          "y": 444
+        },
+        {
+          "x": 1530,
+          "y": 638
+        }
+      ],
+      "labelPosition": {
+        "x": 1530,
+        "y": 589.5
+      }
+    },
+    {
+      "id": "edge_1794988639447_90d20e",
+      "source": "browser.keyboardPress_1794988627195_f34a93",
+      "target": "loop.forEach_1794987884803_10de77",
+      "branch": null,
+      "sourceAnchorId": "browser.keyboardPress_1794988627195_f34a93_3",
+      "targetAnchorId": "loop.forEach_1794987884803_10de77_2",
+      "startPoint": {
+        "x": 1704,
+        "y": 540
+      },
+      "endPoint": {
+        "x": 1530,
+        "y": 444
+      },
+      "pointsList": [
+        {
+          "x": 1704,
+          "y": 540
+        },
+        {
+          "x": 1689,
+          "y": 540
+        },
+        {
+          "x": 1689,
+          "y": 539.8957515599388
+        },
+        {
+          "x": 1530,
+          "y": 539.8957515599388
+        },
+        {
+          "x": 1530,
+          "y": 444
+        }
+      ]
+    },
+    {
+      "id": "edge_1794988715278_d9c536",
+      "source": "browser.focus_1794987919314_b6fd6a",
+      "target": "browser.keyboardType_1794988704678_20c248",
+      "branch": null,
+      "sourceAnchorId": "browser.focus_1794987919314_b6fd6a_2",
+      "targetAnchorId": "browser.keyboardType_1794988704678_20c248_0",
+      "startPoint": {
+        "x": 1782,
+        "y": 280
+      },
+      "endPoint": {
+        "x": 1782,
+        "y": 368
+      },
+      "pointsList": [
+        {
+          "x": 1782,
+          "y": 280
+        },
+        {
+          "x": 1782,
+          "y": 368
+        }
+      ]
+    },
+    {
+      "id": "edge_1794988716438_99558a",
+      "source": "browser.keyboardType_1794988704678_20c248",
+      "target": "browser.keyboardPress_1794988627195_f34a93",
+      "branch": null,
+      "sourceAnchorId": "browser.keyboardType_1794988704678_20c248_2",
+      "targetAnchorId": "browser.keyboardPress_1794988627195_f34a93_0",
+      "startPoint": {
+        "x": 1782,
+        "y": 424
+      },
+      "endPoint": {
+        "x": 1782,
+        "y": 512
+      },
+      "pointsList": [
+        {
+          "x": 1782,
+          "y": 424
+        },
+        {
+          "x": 1782,
+          "y": 512
+        }
+      ]
+    },
+    {
+      "id": "edge_1794989910669_cc76eb",
+      "source": "browser.click_1794989875010_9364a2",
+      "target": "browser.click_1794989996752_c4c2ae",
+      "branch": null,
+      "sourceAnchorId": "browser.click_1794989875010_9364a2_2",
+      "targetAnchorId": "browser.click_1794989996752_c4c2ae_0",
+      "startPoint": {
+        "x": 1530,
+        "y": 694
+      },
+      "endPoint": {
+        "x": 1530,
+        "y": 746
+      },
+      "pointsList": [
+        {
+          "x": 1530,
+          "y": 694
+        },
+        {
+          "x": 1530,
+          "y": 746
+        }
+      ]
+    },
+    {
+      "id": "edge_1794990086342_eacccb",
+      "source": "browser.click_1794989996752_c4c2ae",
+      "target": "browser.keyboardPress_1794990082792_645b78",
+      "branch": null,
+      "sourceAnchorId": "browser.click_1794989996752_c4c2ae_2",
+      "targetAnchorId": "browser.keyboardPress_1794990082792_645b78_0",
+      "startPoint": {
+        "x": 1530,
+        "y": 802
+      },
+      "endPoint": {
+        "x": 1530,
+        "y": 854
+      },
+      "pointsList": [
+        {
+          "x": 1530,
+          "y": 802
+        },
+        {
+          "x": 1530,
+          "y": 854
+        }
+      ]
+    },
+    {
+      "id": "edge_1794990136944_d9015a",
+      "source": "browser.keyboardPress_1794990082792_645b78",
+      "target": "browser.copyAndPaste_1794990108372_e611b4",
+      "branch": null,
+      "sourceAnchorId": "browser.keyboardPress_1794990082792_645b78_2",
+      "targetAnchorId": "browser.copyAndPaste_1794990108372_e611b4_0",
+      "startPoint": {
+        "x": 1530,
+        "y": 910
+      },
+      "endPoint": {
+        "x": 1530,
+        "y": 962
+      },
+      "pointsList": [
+        {
+          "x": 1530,
+          "y": 910
+        },
+        {
+          "x": 1530,
+          "y": 962
+        }
+      ]
+    },
+    {
+      "id": "edge_1794990139544_426889",
+      "source": "browser.copyAndPaste_1794990108372_e611b4",
+      "target": "browser.click_1794990700106_0b6c7d",
+      "branch": null,
+      "sourceAnchorId": "browser.copyAndPaste_1794990108372_e611b4_3",
+      "targetAnchorId": "browser.click_1794990700106_0b6c7d_0",
+      "startPoint": {
+        "x": 1530,
+        "y": 1018
+      },
+      "endPoint": {
+        "x": 1530,
+        "y": 1070
+      },
+      "pointsList": [
+        {
+          "x": 1530,
+          "y": 1018
+        },
+        {
+          "x": 1530,
+          "y": 1070
+        }
+      ]
+    },
+    {
+      "id": "edge_1794990715953_46447a",
+      "source": "browser.click_1794990700106_0b6c7d",
+      "target": "browser.evaluate_1794991193575_357649",
+      "branch": null,
+      "sourceAnchorId": "browser.click_1794990700106_0b6c7d_3",
+      "targetAnchorId": "browser.evaluate_1794991193575_357649_0",
+      "startPoint": {
+        "x": 1530,
+        "y": 1126
+      },
+      "endPoint": {
+        "x": 1530,
+        "y": 1178
+      },
+      "pointsList": [
+        {
+          "x": 1530,
+          "y": 1126
+        },
+        {
+          "x": 1530,
+          "y": 1178
+        }
+      ]
+    },
+    {
+      "id": "edge_1794993031253_edc3fc",
+      "source": "browser.evaluate_1794991193575_357649",
+      "target": "browser.mouseClick_1794993024925_2843e3",
+      "branch": null,
+      "sourceAnchorId": "browser.evaluate_1794991193575_357649_2",
+      "targetAnchorId": "browser.mouseClick_1794993024925_2843e3_0",
+      "startPoint": {
+        "x": 1530,
+        "y": 1234
+      },
+      "endPoint": {
+        "x": 1530,
+        "y": 1286
+      },
+      "pointsList": [
+        {
+          "x": 1530,
+          "y": 1234
+        },
+        {
+          "x": 1530,
+          "y": 1286
+        }
+      ]
+    },
+    {
+      "id": "edge_1795402161243_9fc9cc",
+      "source": "condition_1795166767981_6ce548",
+      "target": "c78519cc-375f-4b54-b866-adbdd19d8ac9",
+      "branch": {
+        "name": "填\n写\n标\n题",
+        "condition": "!empty({{vars.options.title}})",
+        "conditionEditor": {
+          "mode": "visual",
+          "expression": "!empty({{vars.options.title}})",
+          "model": {
+            "kind": "group",
+            "logic": "and",
+            "negate": false,
+            "children": [
+              {
+                "kind": "condition",
+                "left": "{{vars.options.title}}",
+                "operator": "notEmpty",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "branch_condition_1795402210399_44"
+              }
+            ],
+            "_editorKey": "branch_condition_1795402210399_43"
+          }
+        }
+      },
+      "sourceAnchorId": "condition_1795166767981_6ce548_2",
+      "targetAnchorId": "c78519cc-375f-4b54-b866-adbdd19d8ac9_0",
+      "startPoint": {
+        "x": 792,
+        "y": 444
+      },
+      "endPoint": {
+        "x": 792,
+        "y": 530
+      },
+      "pointsList": [
+        {
+          "x": 792,
+          "y": 444
+        },
+        {
+          "x": 792,
+          "y": 530
+        }
+      ],
+      "labelPosition": {
+        "x": 807.0235913075276,
+        "y": 483.2441021731181
+      }
+    },
+    {
+      "id": "edge_1795402164403_1e3922",
+      "source": "condition_1795166767981_6ce548",
+      "target": "browser.fill_1794987746170_2482f9",
+      "branch": {
+        "name": "填写内容",
+        "condition": "else",
+        "conditionEditor": {
+          "mode": "advanced",
+          "expression": "else",
+          "model": {
+            "kind": "group",
+            "logic": "and",
+            "negate": false,
+            "children": [
+              {
+                "kind": "condition",
+                "left": "",
+                "operator": "==",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "branch_condition_1795402233704_48"
+              }
+            ],
+            "_editorKey": "branch_condition_1795402233704_47"
+          }
+        }
+      },
+      "sourceAnchorId": "condition_1795166767981_6ce548_1",
+      "targetAnchorId": "browser.fill_1794987746170_2482f9_3",
+      "startPoint": {
+        "x": 874,
+        "y": 396
+      },
+      "endPoint": {
+        "x": 930,
+        "y": 396
+      },
+      "pointsList": [
+        {
+          "x": 874,
+          "y": 396
+        },
+        {
+          "x": 930,
+          "y": 396
+        }
+      ],
+      "labelPosition": {
+        "x": 897.6181192019711,
+        "y": 382.2283746347664
+      }
+    },
+    {
+      "id": "edge_1795402166273_5888bb",
+      "source": "c78519cc-375f-4b54-b866-adbdd19d8ac9",
+      "target": "browser.fill_1794987746170_2482f9",
+      "branch": null,
+      "sourceAnchorId": "c78519cc-375f-4b54-b866-adbdd19d8ac9_1",
+      "targetAnchorId": "browser.fill_1794987746170_2482f9_2",
+      "startPoint": {
+        "x": 870,
+        "y": 558
+      },
+      "endPoint": {
+        "x": 1008,
+        "y": 424
+      },
+      "pointsList": [
+        {
+          "x": 870,
+          "y": 558
+        },
+        {
+          "x": 1008.3098103079686,
+          "y": 558
+        },
+        {
+          "x": 1008.3098103079686,
+          "y": 439
+        },
+        {
+          "x": 1008,
+          "y": 439
+        },
+        {
+          "x": 1008,
+          "y": 424
+        }
+      ]
+    },
+    {
+      "id": "edge_1795402392977_c7c5ea",
+      "source": "condition_1795398276228_c54992",
+      "target": "loop.forEach_1794987884803_10de77",
+      "branch": {
+        "name": "有话题",
+        "condition": "(!empty({{vars.options.caption}})) && (!exists({{vars.options.cover_path}})) && (!exists({{vars.options.close_browser}}))",
+        "conditionEditor": {
+          "mode": "visual",
+          "expression": "(!empty({{vars.options.caption}})) && (!exists({{vars.options.cover_path}})) && (!exists({{vars.options.close_browser}}))",
+          "model": {
+            "kind": "group",
+            "logic": "and",
+            "negate": false,
+            "children": [
+              {
+                "kind": "condition",
+                "left": "{{vars.options.caption}}",
+                "operator": "notEmpty",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "branch_condition_1795402393764_56"
+              },
+              {
+                "kind": "condition",
+                "left": "{{vars.options.cover_path}}",
+                "operator": "notExists",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "condition_1795402468508_9"
+              },
+              {
+                "kind": "condition",
+                "left": "{{vars.options.close_browser}}",
+                "operator": "notExists",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "condition_1795402477729_10"
+              }
+            ],
+            "_editorKey": "branch_condition_1795402393764_55"
+          }
+        }
+      },
+      "sourceAnchorId": "condition_1795398276228_c54992_1",
+      "targetAnchorId": "loop.forEach_1794987884803_10de77_3",
+      "startPoint": {
+        "x": 1360,
+        "y": 396
+      },
+      "endPoint": {
+        "x": 1448,
+        "y": 396
+      },
+      "pointsList": [
+        {
+          "x": 1360,
+          "y": 396
+        },
+        {
+          "x": 1448,
+          "y": 396
+        }
+      ],
+      "labelPosition": {
+        "x": 1402.910066948502,
+        "y": 384.0107364335219
+      }
+    },
+    {
+      "id": "edge_1795402359636_f7b4ff",
+      "source": "condition_1795398276228_c54992",
+      "target": "0fe2cc5d-9ac9-4e75-bcf6-f0ba38648318",
+      "branch": {
+        "name": "没\n有\n话\n题",
+        "condition": "else",
+        "conditionEditor": {
+          "mode": "advanced",
+          "expression": "else",
+          "model": {
+            "kind": "group",
+            "logic": "and",
+            "negate": false,
+            "children": [
+              {
+                "kind": "condition",
+                "left": "",
+                "operator": "==",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "branch_condition_1795402443438_58"
+              }
+            ],
+            "_editorKey": "branch_condition_1795402443438_57"
+          }
+        }
+      },
+      "sourceAnchorId": "condition_1795398276228_c54992_2",
+      "targetAnchorId": "0fe2cc5d-9ac9-4e75-bcf6-f0ba38648318_3",
+      "startPoint": {
+        "x": 1278,
+        "y": 444
+      },
+      "endPoint": {
+        "x": 1452,
+        "y": 1422
+      },
+      "pointsList": [
+        {
+          "x": 1278,
+          "y": 444
+        },
+        {
+          "x": 1278,
+          "y": 459
+        },
+        {
+          "x": 1278.0008698231404,
+          "y": 459
+        },
+        {
+          "x": 1278.0008698231404,
+          "y": 1422
+        },
+        {
+          "x": 1452,
+          "y": 1422
+        }
+      ],
+      "labelPosition": {
+        "x": 1293.06394531358,
+        "y": 940.5
+      }
+    },
+    {
+      "id": "edge_1795402549903_bb0b4f",
+      "source": "browser.mouseClick_1794993024925_2843e3",
+      "target": "condition_1795402531323_0dba95",
+      "branch": null,
+      "sourceAnchorId": "browser.mouseClick_1794993024925_2843e3_1",
+      "targetAnchorId": "condition_1795402531323_0dba95_0",
+      "startPoint": {
+        "x": 1608,
+        "y": 1314
+      },
+      "endPoint": {
+        "x": 1800,
+        "y": 1374
+      },
+      "pointsList": [
+        {
+          "x": 1608,
+          "y": 1314
+        },
+        {
+          "x": 1623,
+          "y": 1314
+        },
+        {
+          "x": 1623,
+          "y": 1314.3811696966636
+        },
+        {
+          "x": 1800,
+          "y": 1314.3811696966636
+        },
+        {
+          "x": 1800,
+          "y": 1374
+        }
+      ]
+    },
+    {
+      "id": "edge_1795402575263_964337",
+      "source": "condition_1795402531323_0dba95",
+      "target": "workflow.manualIntervention_1795402571303_a44ec3",
+      "branch": {
+        "name": "等\n待\n处\n理",
+        "condition": "(exists({{vars.options.close_browser}})) && ({{vars.options.close_browser}} == false)",
+        "conditionEditor": {
+          "mode": "visual",
+          "expression": "(exists({{vars.options.close_browser}})) && ({{vars.options.close_browser}} == false)",
+          "model": {
+            "kind": "group",
+            "logic": "and",
+            "negate": false,
+            "children": [
+              {
+                "kind": "condition",
+                "left": "{{vars.options.close_browser}}",
+                "operator": "exists",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "branch_condition_1795402629820_66"
+              },
+              {
+                "kind": "condition",
+                "left": "{{vars.options.close_browser}}",
+                "operator": "falsy",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "condition_1795405816642_14"
+              }
+            ],
+            "_editorKey": "branch_condition_1795402629820_65"
+          }
+        }
+      },
+      "sourceAnchorId": "condition_1795402531323_0dba95_2",
+      "targetAnchorId": "workflow.manualIntervention_1795402571303_a44ec3_0",
+      "startPoint": {
+        "x": 1800,
+        "y": 1470
+      },
+      "endPoint": {
+        "x": 1800,
+        "y": 1538
+      },
+      "pointsList": [
+        {
+          "x": 1800,
+          "y": 1470
+        },
+        {
+          "x": 1800,
+          "y": 1538
+        }
+      ],
+      "labelPosition": {
+        "x": 1785.9098430621043,
+        "y": 1499.9342528506068
+      }
+    },
+    {
+      "id": "edge_1795402569246_cab6a4",
+      "source": "condition_1795402531323_0dba95",
+      "target": "end_1794987080617_fecbd2",
+      "branch": {
+        "name": "任务结束",
+        "condition": "else",
+        "conditionEditor": {
+          "mode": "advanced",
+          "expression": "else",
+          "model": {
+            "kind": "group",
+            "logic": "and",
+            "negate": false,
+            "children": [
+              {
+                "kind": "condition",
+                "left": "",
+                "operator": "==",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "branch_condition_1795405827743_134"
+              }
+            ],
+            "_editorKey": "branch_condition_1795405827743_133"
+          }
+        }
+      },
+      "sourceAnchorId": "condition_1795402531323_0dba95_3",
+      "targetAnchorId": "end_1794987080617_fecbd2_0",
+      "startPoint": {
+        "x": 1881.9999999999998,
+        "y": 1422
+      },
+      "endPoint": {
+        "x": 2052,
+        "y": 1538
+      },
+      "pointsList": [
+        {
+          "x": 1881.9999999999998,
+          "y": 1422
+        },
+        {
+          "x": 2052.1530766701885,
+          "y": 1422
+        },
+        {
+          "x": 2052.1530766701885,
+          "y": 1523
+        },
+        {
+          "x": 2052,
+          "y": 1523
+        },
+        {
+          "x": 2052,
+          "y": 1538
+        }
+      ],
+      "labelPosition": {
+        "x": 1965.460360453113,
+        "y": 1407.454399062171
+      }
+    },
+    {
+      "id": "edge_1795402577862_41bd92",
+      "source": "workflow.manualIntervention_1795402571303_a44ec3",
+      "target": "end_1794987080617_fecbd2",
+      "branch": null,
+      "sourceAnchorId": "workflow.manualIntervention_1795402571303_a44ec3_3",
+      "targetAnchorId": "end_1794987080617_fecbd2_3",
+      "startPoint": {
+        "x": 1878,
+        "y": 1566
+      },
+      "endPoint": {
+        "x": 1974,
+        "y": 1566
+      },
+      "pointsList": [
+        {
+          "x": 1878,
+          "y": 1566
+        },
+        {
+          "x": 1974,
+          "y": 1566
+        }
+      ]
+    },
+    {
+      "id": "edge_1795402820037_3804b0",
+      "source": "condition_1795402793740_3f2367",
+      "target": "condition_1795166767981_6ce548",
+      "branch": {
+        "name": "自\n动\n选\n择\n封\n面",
+        "condition": "!exists({{vars.options.cover_path}})",
+        "conditionEditor": {
+          "mode": "visual",
+          "expression": "!exists({{vars.options.cover_path}})",
+          "model": {
+            "kind": "group",
+            "logic": "and",
+            "negate": false,
+            "children": [
+              {
+                "kind": "condition",
+                "left": "{{vars.options.cover_path}}",
+                "operator": "notExists",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "branch_condition_1795402821450_70"
+              }
+            ],
+            "_editorKey": "branch_condition_1795402821450_69"
+          }
+        }
+      },
+      "sourceAnchorId": "condition_1795402793740_3f2367_2",
+      "targetAnchorId": "condition_1795166767981_6ce548_0",
+      "startPoint": {
+        "x": 792,
+        "y": 228
+      },
+      "endPoint": {
+        "x": 792,
+        "y": 348
+      },
+      "pointsList": [
+        {
+          "x": 792,
+          "y": 228
+        },
+        {
+          "x": 792,
+          "y": 348
+        }
+      ],
+      "labelPosition": {
+        "x": 805.4229683924434,
+        "y": 285.3154063215115
+      }
+    },
+    {
+      "id": "edge_1795402939559_06cf8f",
+      "source": "condition_1795402793740_3f2367",
+      "target": "browser.hover_1795405293274_c2e63f",
+      "branch": {
+        "name": "选择封面",
+        "condition": "else",
+        "conditionEditor": {
+          "mode": "advanced",
+          "expression": "else",
+          "model": {
+            "kind": "group",
+            "logic": "and",
+            "negate": false,
+            "children": [
+              {
+                "kind": "condition",
+                "left": "",
+                "operator": "==",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "branch_condition_1795402968237_78"
+              }
+            ],
+            "_editorKey": "branch_condition_1795402968237_77"
+          }
+        }
+      },
+      "sourceAnchorId": "condition_1795402793740_3f2367_3",
+      "targetAnchorId": "browser.hover_1795405293274_c2e63f_1",
+      "startPoint": {
+        "x": 710,
+        "y": 180
+      },
+      "endPoint": {
+        "x": 618,
+        "y": 180
+      },
+      "pointsList": [
+        {
+          "x": 710,
+          "y": 180
+        },
+        {
+          "x": 618,
+          "y": 180
+        }
+      ],
+      "labelPosition": {
+        "x": 664,
+        "y": 164.80878910430928
+      }
+    },
+    {
+      "id": "edge_1795403363629_431d0f",
+      "source": "browser.upload_1795403161474_3d2d0b",
+      "target": "browser.click_1795403355379_98819b",
+      "branch": null,
+      "sourceAnchorId": "browser.upload_1795403161474_3d2d0b_2",
+      "targetAnchorId": "browser.click_1795403355379_98819b_0",
+      "startPoint": {
+        "x": 540,
+        "y": 316
+      },
+      "endPoint": {
+        "x": 540,
+        "y": 368
+      },
+      "pointsList": [
+        {
+          "x": 540,
+          "y": 316
+        },
+        {
+          "x": 540,
+          "y": 368
+        }
+      ]
+    },
+    {
+      "id": "edge_1795403369100_7c2787",
+      "source": "browser.click_1795403355379_98819b",
+      "target": "condition_1795166767981_6ce548",
+      "branch": null,
+      "sourceAnchorId": "browser.click_1795403355379_98819b_1",
+      "targetAnchorId": "condition_1795166767981_6ce548_3",
+      "startPoint": {
+        "x": 618,
+        "y": 396
+      },
+      "endPoint": {
+        "x": 710,
+        "y": 396
+      },
+      "pointsList": [
+        {
+          "x": 618,
+          "y": 396
+        },
+        {
+          "x": 710,
+          "y": 396
+        }
+      ]
+    },
+    {
+      "id": "edge_1795403730946_6356c9",
+      "source": "0fe2cc5d-9ac9-4e75-bcf6-f0ba38648318",
+      "target": "3d701dc3-e0d1-4b61-9bb7-30302b2181e1",
+      "branch": null,
+      "sourceAnchorId": "0fe2cc5d-9ac9-4e75-bcf6-f0ba38648318_2",
+      "targetAnchorId": "3d701dc3-e0d1-4b61-9bb7-30302b2181e1_0",
+      "startPoint": {
+        "x": 1530,
+        "y": 1450
+      },
+      "endPoint": {
+        "x": 1530,
+        "y": 1502
+      },
+      "pointsList": [
+        {
+          "x": 1530,
+          "y": 1450
+        },
+        {
+          "x": 1530,
+          "y": 1502
+        }
+      ]
+    },
+    {
+      "id": "edge_1795403736936_f0590b",
+      "source": "3d701dc3-e0d1-4b61-9bb7-30302b2181e1",
+      "target": "condition_1795402531323_0dba95",
+      "branch": null,
+      "sourceAnchorId": "3d701dc3-e0d1-4b61-9bb7-30302b2181e1_1",
+      "targetAnchorId": "condition_1795402531323_0dba95_3",
+      "startPoint": {
+        "x": 1608,
+        "y": 1530
+      },
+      "endPoint": {
+        "x": 1881.9999999999998,
+        "y": 1422
+      },
+      "pointsList": [
+        {
+          "x": 1608,
+          "y": 1530
+        },
+        {
+          "x": 1664.4453203030735,
+          "y": 1530
+        },
+        {
+          "x": 1664.4453203030735,
+          "y": 1422
+        },
+        {
+          "x": 1881.9999999999998,
+          "y": 1422
+        }
+      ]
+    },
+    {
+      "id": "edge_1795404242120_c777de",
+      "source": "browser.upload_1790153390237_da4ac8",
+      "target": "browser.probeElement_1795404224340_6777aa",
+      "branch": null,
+      "sourceAnchorId": "browser.upload_1790153390237_da4ac8_1",
+      "targetAnchorId": "browser.probeElement_1795404224340_6777aa_3",
+      "startPoint": {
+        "x": 870,
+        "y": -36
+      },
+      "endPoint": {
+        "x": 930,
+        "y": -36
+      },
+      "pointsList": [
+        {
+          "x": 870,
+          "y": -36
+        },
+        {
+          "x": 930,
+          "y": -36
+        }
+      ]
+    },
+    {
+      "id": "edge_1795404280881_ba894a",
+      "source": "browser.probeElement_1795404224340_6777aa",
+      "target": "condition_1795404247045_704a1f",
+      "branch": null,
+      "sourceAnchorId": "browser.probeElement_1795404224340_6777aa_1",
+      "targetAnchorId": "condition_1795404247045_704a1f_3",
+      "startPoint": {
+        "x": 1086,
+        "y": -36
+      },
+      "endPoint": {
+        "x": 1142,
+        "y": -36
+      },
+      "pointsList": [
+        {
+          "x": 1086,
+          "y": -36
+        },
+        {
+          "x": 1142,
+          "y": -36
+        }
+      ]
+    },
+    {
+      "id": "edge_1795404287012_cf4138",
+      "source": "condition_1795404247045_704a1f",
+      "target": "browser.click_1795404276030_ab54ba",
+      "branch": {
+        "name": "我\n知\n道\n了",
+        "condition": "{{steps.browser.probeElement_1795404224340_6777aa.found}}",
+        "conditionEditor": {
+          "mode": "visual",
+          "expression": "{{steps.browser.probeElement_1795404224340_6777aa.found}}",
+          "model": {
+            "kind": "group",
+            "logic": "and",
+            "negate": false,
+            "children": [
+              {
+                "kind": "condition",
+                "left": "{{steps.browser.probeElement_1795404224340_6777aa.found}}",
+                "operator": "truthy",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "branch_condition_1795404338418_92"
+              }
+            ],
+            "_editorKey": "branch_condition_1795404338418_91"
+          }
+        }
+      },
+      "sourceAnchorId": "condition_1795404247045_704a1f_2",
+      "targetAnchorId": "browser.click_1795404276030_ab54ba_0",
+      "startPoint": {
+        "x": 1306,
+        "y": -36
+      },
+      "endPoint": {
+        "x": 1350,
+        "y": 152
+      },
+      "pointsList": [
+        {
+          "x": 1306,
+          "y": -36
+        },
+        {
+          "x": 1350,
+          "y": -36
+        },
+        {
+          "x": 1350,
+          "y": 152
+        }
+      ],
+      "labelPosition": {
+        "x": 1337.5866377207403,
+        "y": 64.31504625723984
+      }
+    },
+    {
+      "id": "edge_1795404295582_8f59f9",
+      "source": "browser.click_1795404276030_ab54ba",
+      "target": "condition_1795402793740_3f2367",
+      "branch": null,
+      "sourceAnchorId": "browser.click_1795404276030_ab54ba_3",
+      "targetAnchorId": "condition_1795402793740_3f2367_1",
+      "startPoint": {
+        "x": 1272,
+        "y": 180
+      },
+      "endPoint": {
+        "x": 874,
+        "y": 180
+      },
+      "pointsList": [
+        {
+          "x": 1272,
+          "y": 180
+        },
+        {
+          "x": 874,
+          "y": 180
+        }
+      ]
+    },
+    {
+      "id": "edge_1795404394463_12272b",
+      "source": "condition_1795404247045_704a1f",
+      "target": "condition_1795402793740_3f2367",
+      "branch": {
+        "name": "下一步",
+        "condition": "else",
+        "conditionEditor": {
+          "mode": "advanced",
+          "expression": "else",
+          "model": {
+            "kind": "group",
+            "logic": "and",
+            "negate": false,
+            "children": [
+              {
+                "kind": "condition",
+                "left": "",
+                "operator": "==",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "branch_condition_1795404411041_102"
+              }
+            ],
+            "_editorKey": "branch_condition_1795404411041_101"
+          }
+        }
+      },
+      "sourceAnchorId": "condition_1795404247045_704a1f_2",
+      "targetAnchorId": "condition_1795402793740_3f2367_0",
+      "startPoint": {
+        "x": 1224,
+        "y": 12
+      },
+      "endPoint": {
+        "x": 792,
+        "y": 132
+      },
+      "pointsList": [
+        {
+          "x": 1224,
+          "y": 12
+        },
+        {
+          "x": 1224,
+          "y": 79.38185765353506
+        },
+        {
+          "x": 792,
+          "y": 79.38185765353506
+        },
+        {
+          "x": 792,
+          "y": 132
+        }
+      ],
+      "labelPosition": {
+        "x": 1009.2539380782155,
+        "y": 94.42911459212104
+      }
+    },
+    {
+      "id": "edge_1795404676988_9f7d53",
+      "source": "browser.probeElement_1795404628760_97a8fa",
+      "target": "condition_1795404644228_5bb915",
+      "branch": null,
+      "sourceAnchorId": "browser.probeElement_1795404628760_97a8fa_2",
+      "targetAnchorId": "condition_1795404644228_5bb915_0",
+      "startPoint": {
+        "x": 252,
+        "y": 100
+      },
+      "endPoint": {
+        "x": 252,
+        "y": 132
+      },
+      "pointsList": [
+        {
+          "x": 252,
+          "y": 100
+        },
+        {
+          "x": 252,
+          "y": 132
+        }
+      ]
+    },
+    {
+      "id": "edge_1795404681018_cc574b",
+      "source": "condition_1795404644228_5bb915",
+      "target": "browser.upload_1795403161474_3d2d0b",
+      "branch": {
+        "name": "准备上传封面",
+        "condition": "{{steps.browser.probeElement_1795404628760_97a8fa.found}}",
+        "conditionEditor": {
+          "mode": "visual",
+          "expression": "{{steps.browser.probeElement_1795404628760_97a8fa.found}}",
+          "model": {
+            "kind": "group",
+            "logic": "and",
+            "negate": false,
+            "children": [
+              {
+                "kind": "condition",
+                "left": "{{steps.browser.probeElement_1795404628760_97a8fa.found}}",
+                "operator": "truthy",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "branch_condition_1795404712916_114"
+              }
+            ],
+            "_editorKey": "branch_condition_1795404712916_113"
+          }
+        }
+      },
+      "sourceAnchorId": "condition_1795404644228_5bb915_2",
+      "targetAnchorId": "browser.upload_1795403161474_3d2d0b_3",
+      "startPoint": {
+        "x": 252,
+        "y": 228
+      },
+      "endPoint": {
+        "x": 462,
+        "y": 288
+      },
+      "pointsList": [
+        {
+          "x": 252,
+          "y": 228
+        },
+        {
+          "x": 252,
+          "y": 288
+        },
+        {
+          "x": 462,
+          "y": 288
+        }
+      ],
+      "labelPosition": {
+        "x": 363.08491238856817,
+        "y": 274.4779724698485
+      }
+    },
+    {
+      "id": "edge_1795404682728_58c4be",
+      "source": "condition_1795404644228_5bb915",
+      "target": "browser.hover_1795405293274_c2e63f",
+      "branch": {
+        "name": "重新点击",
+        "condition": "else",
+        "conditionEditor": {
+          "mode": "advanced",
+          "expression": "else",
+          "model": {
+            "kind": "group",
+            "logic": "and",
+            "negate": false,
+            "children": [
+              {
+                "kind": "condition",
+                "left": "",
+                "operator": "==",
+                "rightType": "boolean",
+                "rightValue": true,
+                "_editorKey": "branch_condition_1795404738659_118"
+              }
+            ],
+            "_editorKey": "branch_condition_1795404738659_117"
+          }
+        }
+      },
+      "sourceAnchorId": "condition_1795404644228_5bb915_1",
+      "targetAnchorId": "browser.hover_1795405293274_c2e63f_3",
+      "startPoint": {
+        "x": 334,
+        "y": 180
+      },
+      "endPoint": {
+        "x": 462,
+        "y": 180
+      },
+      "pointsList": [
+        {
+          "x": 334,
+          "y": 180
+        },
+        {
+          "x": 462,
+          "y": 180
+        }
+      ],
+      "labelPosition": {
+        "x": 400.7908939477084,
+        "y": 166.59599038615525
+      }
+    },
+    {
+      "id": "edge_1795405317315_5ef4fa",
+      "source": "browser.hover_1795405293274_c2e63f",
+      "target": "browser.click_1795402929626_7b6f4d",
+      "branch": null,
+      "sourceAnchorId": "browser.hover_1795405293274_c2e63f_0",
+      "targetAnchorId": "browser.click_1795402929626_7b6f4d_2",
+      "startPoint": {
+        "x": 540,
+        "y": 152
+      },
+      "endPoint": {
+        "x": 540,
+        "y": 100
+      },
+      "pointsList": [
+        {
+          "x": 540,
+          "y": 152
+        },
+        {
+          "x": 540,
+          "y": 100
+        }
+      ]
+    },
+    {
+      "id": "edge_1795405319345_baf4ad",
+      "source": "browser.click_1795402929626_7b6f4d",
+      "target": "browser.probeElement_1795404628760_97a8fa",
+      "branch": null,
+      "sourceAnchorId": "browser.click_1795402929626_7b6f4d_3",
+      "targetAnchorId": "browser.probeElement_1795404628760_97a8fa_1",
+      "startPoint": {
+        "x": 462,
+        "y": 72
+      },
+      "endPoint": {
+        "x": 330,
+        "y": 72
+      },
+      "pointsList": [
+        {
+          "x": 462,
+          "y": 72
+        },
+        {
+          "x": 330,
+          "y": 72
+        }
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "id": "input_1794987196771_eb8795",
+      "label": "页面地址",
+      "type": "text",
+      "required": true,
+      "description": "用于节点“打开页面”的页面地址",
+      "placeholder": "https://example.com",
+      "key": "url",
+      "defaultValue": "{{inputs.url}}"
+    },
+    {
+      "id": "input_1794987405003_af5327",
+      "label": "写入内容",
+      "type": "textarea",
+      "required": true,
+      "description": "用于节点“作品信息”的写入内容",
+      "placeholder": "例如 {{steps.network.listenWait_xxx.record.json.data}}；数组会逐项追加",
+      "key": "options",
+      "defaultValue": "{{inputs.options}}"
+    }
+  ]
+}

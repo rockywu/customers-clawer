@@ -1,0 +1,33 @@
+// 工作流文件读取、工作台导入及运行入口。
+// 来自 resources/app.asar!/dist/electron/main.js（发布包压缩代码）；以下各段保留原字节。
+// 本文件是源码摘录，供阅读。
+
+// Ol / jl：导入规范化与文件大小检查
+function Ol(e,t){if(!e||"object"!==g()(e)||Array.isArray(e))throw new Error("导入文件不是有效的工作流对象");if(!Array.isArray(e.nodes)||!Array.isArray(e.edges))throw new Error("导入文件缺少 nodes 或 edges 图数据");if(e.nodes.length>1e4||e.edges.length>3e4)throw new Error("导入的工作流规模超过安全限制");if(!t||!/^[a-zA-Z0-9._-]+$/.test(t))throw new Error("新工作流 ID 无效");var n=JSON.parse(JSON.stringify(e));return n.id=t,n.name="".concat(String(e.name||"未命名工作流").trim()||"未命名工作流","（导入）"),n.version=Number.isFinite(Number(e.version))?Number(e.version):2,n.description=String(e.description||""),n.settings=n.settings&&"object"===g()(n.settings)&&!Array.isArray(n.settings)?n.settings:{},n}function jl(e){if(!Number.isFinite(e)||e<1)throw new Error("导入文件为空");if(e>20971520)throw new Error("导入文件不能超过 20MB")}
+
+// Kd / $d / Jd / Hd / Vd / Gd：目录、读取与返回值
+function Kd(){return d.a.join(r.app.getPath("userData"),"script_workflows")}function $d(e){return d.a.join(Kd(),"".concat(e,".json"))}function Jd(e){if(!e||!/^[a-zA-Z0-9._-]+$/.test(e))throw new Error("工作流 ID 无效");zd.assertUnlocked(e);var t=$d(e);return Ft.a.existsSync(t)?JSON.parse(Ft.a.readFileSync(t,"utf-8")):null}function Hd(){return Ft.a.existsSync(Kd())?Ft.a.readdirSync(Kd()).filter((function(e){return e.endsWith(".json")})).reduce((function(e,t){try{e.push(JSON.parse(Ft.a.readFileSync(d.a.join(Kd(),t),"utf-8")))}catch(e){console.warn("[workflow] 无法读取脚本文件 ".concat(t,":"),e.message)}return e}),[]):[]}function Vd(e){var t=arguments.length>1&&void 0!==arguments[1]?arguments[1]:"操作成功";return{code:200,data:e,message:t}}function Gd(e){return{code:500,message:e&&e.message?e.message:String(e)}}
+
+// workflow:list
+r.ipcMain.handle("workflow:list",i()(s.a.mark((function e(){return s.a.wrap((function(e){for(;;)switch(e.prev=e.next){case 0:return e.prev=0,e.abrupt("return",Vd(Hd()));case 4:return e.prev=4,e.t0=e.catch(0),e.abrupt("return",Gd(e.t0));case 7:case"end":return e.stop()}}),e,null,[[0,4]])}))))
+
+// workflow:step-definitions
+r.ipcMain.handle("workflow:step-definitions",i()(s.a.mark((function e(){return s.a.wrap((function(e){for(;;)switch(e.prev=e.next){case 0:return e.abrupt("return",Vd(Ad.getDefinitions()));case 1:case"end":return e.stop()}}),e)}))))
+
+// workflow:import
+r.ipcMain.handle("workflow:import",i()(s.a.mark((function e(){var t,n,a,i;return s.a.wrap((function(e){for(;;)switch(e.prev=e.next){case 0:return e.prev=0,e.next=3,r.dialog.showOpenDialog({title:"导入工作流",properties:["openFile"],filters:[{name:"工作流文件",extensions:["json"]}]});case 3:if(!(t=e.sent).canceled&&t.filePaths.length){e.next=6;break}return e.abrupt("return",Vd({canceled:!0},"已取消导入"));case 6:return n=t.filePaths[0],jl(Ft.a.statSync(n).size),a=JSON.parse(Ft.a.readFileSync(n,"utf-8").replace(/^\uFEFF/,"")),i=Ol(a,"workflow_".concat(Date.now(),"_").concat(Math.random().toString(16).slice(2,8))),e.abrupt("return",Vd({canceled:!1,workflow:i,filePath:n},"工作流已导入，请检查后保存"));case 13:return e.prev=13,e.t0=e.catch(0),e.abrupt("return",Gd(e.t0));case 16:case"end":return e.stop()}}),e,null,[[0,13]])}))))
+
+// workflow:start
+r.ipcMain.handle("workflow:start",function(){var e=i()(s.a.mark((function e(t,n){var r,a,i,o;return s.a.wrap((function(e){for(;;)switch(e.prev=e.next){case 0:return r=null,e.prev=1,a=n&&n.workflow?n:{workflow:n,inputs:{}},i=function(e){var t=a.workflow;zd.assertUnlocked(t&&t.id);var n=t&&t.settings?t.settings:{},i=String(n.accountProfileId||"").trim();if(!0===n.accountRequired&&!i)throw new Error("当前工作流要求登录账号，请先在顶部选择账号");var o=[];return i&&(r=Fd.acquire(i,"workflow:".concat(t.id||"unknown")),o.push(["workflowAccount",r])),Cd.start(t,{sender:e,resources:o,inputs:a.inputs||{}})},o=a.articlePublication?qd.start(a,t.sender,i):i(t.sender),e.abrupt("return",Vd(o,"工作流已开始运行"));case 8:if(e.prev=8,e.t0=e.catch(1),!r){e.next=13;break}return e.next=13,r.close().catch((function(){}));case 13:return e.abrupt("return",Gd(e.t0));case 14:case"end":return e.stop()}}),e,null,[[1,8]])})));return function(t,n){return e.apply(this,arguments)}}())
+
+// workflow:job-submit
+r.ipcMain.handle("workflow:job-submit",function(){var e=i()(s.a.mark((function e(t){var n,r=arguments;return s.a.wrap((function(e){for(;;)switch(e.prev=e.next){case 0:return n=r.length>1&&void 0!==r[1]?r[1]:{},e.prev=1,e.abrupt("return",Vd(n&&"article"===n.publicationType?qd.submit(n,t.sender):Ld.submit(n,t.sender),"工作流任务已提交"));case 5:return e.prev=5,e.t0=e.catch(1),e.abrupt("return",Gd(e.t0));case 8:case"end":return e.stop()}}),e,null,[[1,5]])})));return function(t){return e.apply(this,arguments)}}())
+
+// workflow:batch-submit
+r.ipcMain.handle("workflow:batch-submit",function(){var e=i()(s.a.mark((function e(t){var n,r=arguments;return s.a.wrap((function(e){for(;;)switch(e.prev=e.next){case 0:return n=r.length>1&&void 0!==r[1]?r[1]:{},e.prev=1,e.abrupt("return",Vd(Ud.submit(n,t.sender),"批量发布任务已创建"));case 5:return e.prev=5,e.t0=e.catch(1),e.abrupt("return",Gd(e.t0));case 8:case"end":return e.stop()}}),e,null,[[1,5]])})));return function(t){return e.apply(this,arguments)}}())
+
+// workflow:cancel
+r.ipcMain.handle("workflow:cancel",function(){var e=i()(s.a.mark((function e(t,n){return s.a.wrap((function(e){for(;;)switch(e.prev=e.next){case 0:return e.abrupt("return",Cd.cancel(n)?Vd(null,"工作流已取消"):{code:404,message:"未找到运行中的工作流"});case 1:case"end":return e.stop()}}),e)})));return function(t,n){return e.apply(this,arguments)}}())
+
+// workflow:run-status
+r.ipcMain.handle("workflow:run-status",function(){var e=i()(s.a.mark((function e(t,n){var r;return s.a.wrap((function(e){for(;;)switch(e.prev=e.next){case 0:return r=Cd.getRun(n),e.abrupt("return",r?Vd(r):{code:404,message:"未找到工作流运行记录"});case 2:case"end":return e.stop()}}),e)})));return function(t,n){return e.apply(this,arguments)}}())
