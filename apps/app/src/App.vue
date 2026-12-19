@@ -33,6 +33,7 @@ import {
 	type Page,
 	type Platform,
 	type Query,
+	type Replacement,
 	type Schedule,
 	type WorkspaceData,
 	type Settings,
@@ -166,8 +167,18 @@ async function stopTask(id: number) {
 		busy.value = false;
 	}
 }
-function restartTask(id: number, replace: boolean) {
-	void action<JobResult>('restart_task', { id, replace }, launched);
+const replacement = ref<Replacement>();
+function restartTask(id: number, confirmed?: string) {
+	void action<JobResult | Replacement>('restart_task', { id, confirmed }, (result) => {
+		if ('replacement' in result) {
+			if (page.value === 'tasks' && query.value.open === String(id) && !query.value.new) {
+				replacement.value = result;
+			}
+			return;
+		}
+		replacement.value = undefined;
+		launched(result);
+	});
 }
 function deleteTask(id: number) {
 	void action<{ pending: boolean }>('delete_task', { id }, ({ pending }) => {
@@ -451,7 +462,9 @@ const dialogOpen = computed(
 	() =>
 		(page.value === 'accounts' && (query.value.add || accounts.value[query.value.open ?? ''])) ||
 		(page.value === 'tasks' &&
-			(query.value.new || data.tasks.some(({ id }) => String(id) === query.value.open))) ||
+			(query.value.open
+				? data.tasks.some(({ id, config }) => String(id) === query.value.open && (!query.value.new || config))
+				: query.value.new)) ||
 		(page.value === 'schedules' && (query.value.edit === 'new' || schedules.value[query.value.edit ?? ''])),
 );
 // Present each event once. Never displace an open form or another task.
@@ -485,6 +498,7 @@ const dialogKey = computed(() =>
 		'/',
 	),
 );
+watch(dialogKey, () => { replacement.value = undefined; });
 const settings = [
 	{ key: 'autostart', label: '开机自动启动', help: '开机后在后台启动并显示在托盘，不弹出窗口' },
 	{
@@ -1199,6 +1213,8 @@ const settings = [
 		:busy="busy"
 		:status="status"
 		:prefill="schedulePrefill"
+		:replacement="replacement"
+		@cancel-replacement="replacement = undefined"
 		@close="closeDialog"
 		@navigate="navigate"
 		@draft="saveDraft"

@@ -276,7 +276,7 @@ pub(super) enum Action {
     },
     RestartTask {
         id: i64,
-        replace: bool,
+        confirmed: Option<String>,
     },
     DeleteTask {
         id: i64,
@@ -385,9 +385,8 @@ fn perform(
         Action::ContinueAi { id, event, retry } => {
             decide_ai(&db, id, &event, retry)?;
         }
-        Action::RestartTask { id, replace } => {
-            let job = jobs::restart(app, current, workers, id, replace)?;
-            return Ok(json!({"tasks":[job],"failures":[]}));
+        Action::RestartTask { id, confirmed } => {
+            return jobs::restart(app, current, workers, id, confirmed.as_deref());
         }
         Action::DeleteTask { id } => {
             let pending = jobs::delete_task(&db, workers, id)?;
@@ -496,7 +495,7 @@ fn today_saved(db: &Connection, id: &str, now: DateTime<Local>) -> Result<i64, S
     }
     Ok(saved)
 }
-fn capacity(db: &Connection, id: &str) -> Result<u16, String> {
+pub(super) fn capacity(db: &Connection, id: &str) -> Result<u16, String> {
     let cap = db
         .query_row(
             "SELECT cap FROM platform_accounts WHERE id=? AND removed=0 AND owner IS NOT NULL",
@@ -528,11 +527,15 @@ fn start_tasks(
     let mut failures = Vec::new();
     let manual_at = -Local::now().timestamp();
     for id in &form.accounts {
-        let result = capacity(db, id).and_then(|left| {
-            let mut task = draft.clone();
-            task.target = task.target.min(left);
-            jobs::launch_authorized(app, current, workers, id, false, Some(task), schedule)
-        });
+        let result = jobs::launch_authorized(
+            app,
+            current,
+            workers,
+            id,
+            false,
+            Some(draft.clone()),
+            schedule,
+        );
         match result {
             Ok(job) => {
                 tasks.push(job);
@@ -644,9 +647,7 @@ pub(super) fn dispatch(
                 }
                 db.execute("UPDATE schedule_runs SET state='started',reason='等待任务结果' WHERE schedule_id=? AND account_id=? AND planned_at=?",
                     params![schedule.id,id,at]).map_err(|_|STORE)?;
-                let result = capacity(&db, id).and_then(|left| {
-                    let mut task = form.draft()?;
-                    task.target = task.target.min(left);
+                let result = form.draft().and_then(|task| {
                     jobs::launch_authorized(
                         app,
                         current,
@@ -716,7 +717,8 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
     let mut last_run = HashMap::new();
     let mut stmt=db.prepare("SELECT id,account_id,config,state,stage,reads,created,script_version,schedule_id,acquisition_id,
         deleted_at IS NOT NULL,delete_retry IS NOT NULL,workflow_revision,worker_exited,workflow_node,json_extract(diagnostic,'$.code'),
-        CASE WHEN state='running' AND worker_exited=0 AND json_extract(ai_wait,'$.decision') IS NULL THEN ai_wait END,skipped,skip_reason
+        CASE WHEN state='running' AND worker_exited=0 AND json_extract(ai_wait,'$.decision') IS NULL THEN ai_wait END,skipped,skip_reason,
+        requested_target,auto_search
         FROM jobs WHERE account_id IS NOT NULL ORDER BY id DESC").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     while let Some(r) = rows.next().map_err(|_| STORE)? {
@@ -767,8 +769,10 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
             } else {
                 let index = tasks.len();
                 tasks.push(json!({"id":id,"account":account,"mode":draft.mode,"source":draft.source,
-                    "profile":draft.ai.as_ref().and_then(|a|a.profile.as_ref()),
-                    "goal":draft.ai.as_ref().map(|a|&a.target),"target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
+                    "config":{"ai":draft.ai,"keywords":draft.keywords,"channel":draft.channel,"perVideo":draft.per_video,
+                        "requestedTarget":r.get::<_,Option<u16>>(19).map_err(|_|STORE)?,
+                        "autoSearch":r.get::<_,Option<bool>>(20).map_err(|_|STORE)?},
+                    "target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
                     "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition,
                     "skipped":r.get::<_,i64>(17).map_err(|_|STORE)?,"skipReason":r.get::<_,Option<String>>(18).map_err(|_|STORE)?,"aiWait":wait,"workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.is_some() && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
                 Some(index)
@@ -961,7 +965,8 @@ mod tests {
                VALUES('schedule','legacy-douyin',42,'started','',1);"
         ).unwrap();
         db.execute(
-            "UPDATE jobs SET skipped=2,skip_reason='PLATFORM_COMMENT_UNCONFIRMED' WHERE id=2",
+            "UPDATE jobs SET skipped=2,skip_reason='PLATFORM_COMMENT_UNCONFIRMED',
+             requested_target=8,auto_search=1 WHERE id=2",
             [],
         )
         .unwrap();
@@ -969,6 +974,16 @@ mod tests {
         assert!(jobs::delete_task(&db, &workers, 3).is_err());
         db.execute("DELETE FROM jobs WHERE id=3", []).unwrap();
         let snapshot = read_snapshot(&store, &workers).unwrap();
+        let task = &snapshot["tasks"][0];
+        assert_eq!(task["target"], 3);
+        assert_eq!(task["source"], "课程");
+        assert_eq!(task["config"]["requestedTarget"], 8);
+        assert_eq!(task["config"]["autoSearch"], true);
+        assert_eq!(task["config"]["ai"]["target"], "私有客户描述");
+        assert_eq!(task["config"]["keywords"], json!(["私有筛选词"]));
+        assert_eq!(task["config"]["perVideo"], 4);
+        assert!(snapshot["tasks"][1]["config"]["autoSearch"].is_null());
+        assert!(snapshot["tasks"][1]["config"]["requestedTarget"].is_null());
         assert_eq!(snapshot["tasks"][0]["skipped"], 2);
         assert_eq!(
             snapshot["tasks"][0]["skipReason"],

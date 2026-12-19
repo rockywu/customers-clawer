@@ -94,6 +94,7 @@ watch(
 					form.channel === 'private_message' ? '私信' : '评论'
 				}}，不勾选只生成草稿</label
 			>
+			<small v-if="form.ai.send" class="muted">每个作品最多自动发送给 1 人，其余回复保留为草稿。</small>
 		</template>
 	</fieldset>
 </template>

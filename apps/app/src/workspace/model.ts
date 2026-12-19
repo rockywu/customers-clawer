@@ -57,7 +57,14 @@ export interface Account {
 	removed?: boolean;
 }
 export interface Task {
-	profile?: CustomerProfile | null;
+	config?: {
+		keywords: string[];
+		ai: AISettings | null;
+		channel: Draft['channel'];
+		perVideo: number;
+		requestedTarget: number | null;
+		autoSearch: boolean | null;
+	};
 	skipped?: number;
 	skipReason?: string | null;
 	aiWait?: { event: string; op: string; code: string; reason: string; waits: number; allowNew: boolean } | null;
@@ -77,9 +84,9 @@ export interface Task {
 	created: number;
 	schedule: string | null;
 	scriptVersion?: number | null;
-	goal?: string;
 	acquisitionId?: string | null;
 }
+export type Replacement = { replacement: string; remaining: number };
 export interface AISettings {
 	profile?: CustomerProfile;
 	target: string;

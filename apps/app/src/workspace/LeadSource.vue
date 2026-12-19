@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { SOURCE_LABELS, DELIVERY, ARCHIVE, INTENT, fitLevel, type Lead } from './model';
-defineProps<{ lead: Lead }>();
+defineProps<{ lead: Lead; atDeliveryLimit?: boolean }>();
 const copied = ref('');
 async function copy(value: string, label: string) {
 	try {
@@ -69,6 +69,7 @@ async function copy(value: string, label: string) {
 				<button class="text-action" @click="copy(lead.detail.draft, '回复')">复制回复</button>
 			</div>
 			{{ lead.detail.draft }}
+			<div v-if="atDeliveryLimit" class="small muted">该作品已达到本次发送上限，保留为草稿。</div>
 		</div>
 		<span v-if="copied" role="status" class="small muted">{{ copied }}</span>
 	</div>

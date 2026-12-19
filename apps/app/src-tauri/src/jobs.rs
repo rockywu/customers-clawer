@@ -229,6 +229,14 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
         ),
         ("ai_wait", "ALTER TABLE jobs ADD COLUMN ai_wait TEXT"),
         (
+            "requested_target",
+            "ALTER TABLE jobs ADD COLUMN requested_target INTEGER",
+        ),
+        (
+            "auto_search",
+            "ALTER TABLE jobs ADD COLUMN auto_search INTEGER",
+        ),
+        (
             "workflow_node",
             "ALTER TABLE jobs ADD COLUMN workflow_node TEXT",
         ),
@@ -289,6 +297,7 @@ fn tombstone(db: &Connection, id: i64, queue_sync: bool) -> Result<(), String> {
         "UPDATE jobs SET deleted_at=unixepoch(),
           delete_retry=CASE WHEN ?2 AND acquisition_id IS NOT NULL AND attempt_id IS NOT NULL THEN 0 END,
           workflow_steps=0,workflow_ms=0,workflow_node=NULL,ai_wait=NULL,claim_nonce=NULL,claim_request=NULL,
+          requested_target=NULL,auto_search=NULL,
           config=json_object('platform',platform,'mode',json_extract(config,'$.mode'),
            'source',json_extract(config,'$.source'),'target',json_extract(config,'$.target'),
            'channel','manual','keywords',json('[]'),'perVideo',1)
@@ -558,13 +567,38 @@ struct Restart {
     replace: bool,
 }
 
+#[derive(Debug, PartialEq)]
+enum RestartMode {
+    Resume,
+    ConfirmChange,
+    Replace,
+}
+
+// A changed release always requires confirmation of that exact revision.
+fn restart_mode(
+    previous: &str,
+    current: &str,
+    confirmed: Option<&str>,
+) -> Result<RestartMode, String> {
+    if previous == current {
+        if confirmed.is_some() {
+            return Err("服务端已切回原脚本，请重新点击继续任务。".into());
+        }
+        Ok(RestartMode::Resume)
+    } else if confirmed == Some(current) {
+        Ok(RestartMode::Replace)
+    } else {
+        Ok(RestartMode::ConfirmChange)
+    }
+}
+
 pub(super) fn restart(
     app: &tauri::AppHandle,
     current: &Connected,
     workers: &Workers,
     id: i64,
-    replace: bool,
-) -> Result<i64, String> {
+    confirmed: Option<&str>,
+) -> Result<Value, String> {
     let db = open(&current.store)?;
     let (account, config, acquisition, attempt, previous, root): (
         String,
@@ -599,19 +633,18 @@ pub(super) fn restart(
         .as_str()
         .filter(|sha| sha.len() == 64)
         .ok_or("当前没有可领取的 JSON 脚本。")?;
-    if replace {
-        if sha == previous {
-            return Err("脚本版本未变，请使用继续任务。".into());
-        }
+    let mode = restart_mode(&previous, sha, confirmed)?;
+    if mode != RestartMode::Resume {
         let (saved, _) = counts(&db, id)?;
         draft.target = draft.target.saturating_sub(saved as u16);
         if draft.target == 0 {
-            return Err("没有需要重开的剩余目标，请查看已保存线索。".into());
+            return Err("已达到目标人数，脚本已变更，无法继续原版的未完成步骤。".into());
         }
-    } else if sha != previous {
-        return Err("脚本版本已变化，请确认后使用当前版本继续剩余目标。".into());
+        if mode == RestartMode::ConfirmChange {
+            return Ok(json!({"replacement":sha, "remaining":draft.target}));
+        }
     }
-    launch(
+    let job = launch(
         app,
         current,
         workers,
@@ -625,9 +658,10 @@ pub(super) fn restart(
             attempt,
             sha: sha.into(),
             root,
-            replace,
+            replace: mode == RestartMode::Replace,
         }),
-    )
+    )?;
+    Ok(json!({"tasks":[job],"failures":[]}))
 }
 
 fn launch(
@@ -636,7 +670,7 @@ fn launch(
     workers: &Workers,
     account_id: &str,
     adding: bool,
-    draft: Option<Draft>,
+    mut draft: Option<Draft>,
     schedule_id: Option<&str>,
     restart: Option<Restart>,
 ) -> Result<i64, String> {
@@ -663,6 +697,17 @@ fn launch(
     };
     if adding && (owner.is_some() || draft.is_some()) {
         return Err("账号状态已变化，请刷新后重试。".into());
+    }
+    // Keep the entered target and empty keyword choice before the daily cap
+    // and the worker's generated search term change the effective config.
+    let requested_target = draft.as_ref().map(|d| d.target);
+    let auto_search = draft.as_ref().map(|d| d.source.trim().is_empty());
+    if restart.is_none() {
+        if let Some(task) = &mut draft {
+            task.target = task
+                .target
+                .min(super::workspace::capacity(&db, account_id)?);
+        }
     }
     let config = config(platform, draft)?;
     if config.is_some() && owner.is_none() {
@@ -695,10 +740,10 @@ fn launch(
         resume.id
     } else {
         db.execute(
-            "INSERT INTO jobs(platform,config,owner,account_id,schedule_id,root_job,claim_request,claim_nonce)
-             VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT INTO jobs(platform,config,owner,account_id,schedule_id,root_job,claim_request,claim_nonce,requested_target,auto_search)
+             VALUES(?,?,?,?,?,?,?,?,?,?)",
             params![platform.key(),config,owner,account_id,schedule_id,restart.as_ref().map(|r|r.root),
-                uuid::Uuid::new_v4().simple().to_string(),nonce],
+                uuid::Uuid::new_v4().simple().to_string(),nonce,requested_target,auto_search],
         ).map_err(|_| STORAGE)?;
         db.last_insert_rowid()
     };
@@ -921,6 +966,16 @@ pub(super) fn is_active(workers: &Workers, account_id: &str) -> bool {
 mod tests {
     use super::*;
     use crate::Mode;
+
+    #[test]
+    fn restart_requires_confirmation_for_the_current_release_only() {
+        use RestartMode::*;
+        assert_eq!(restart_mode("a", "a", None), Ok(Resume));
+        assert_eq!(restart_mode("a", "b", None), Ok(ConfirmChange));
+        assert_eq!(restart_mode("a", "b", Some("b")), Ok(Replace));
+        assert_eq!(restart_mode("a", "c", Some("b")), Ok(ConfirmChange));
+        assert!(restart_mode("a", "a", Some("b")).is_err());
+    }
 
     #[test]
     fn worker_disables_inherited_node_disk_output() {
