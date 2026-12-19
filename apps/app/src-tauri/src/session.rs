@@ -250,6 +250,9 @@ pub fn start(app: AppHandle) {
                     if jobs::upload_interruption(current).is_err() {
                         eprintln!("中断日志尚未确认，稍后重试。");
                     }
+                    if jobs::sync_deletion(current).is_err() {
+                        eprintln!("任务删除尚未确认，稍后重试。");
+                    }
                     if super::workspace::dispatch(&app, current, &workers).is_err() {
                         eprintln!("本机定时任务检查失败。");
                     }

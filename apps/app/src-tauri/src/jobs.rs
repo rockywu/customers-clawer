@@ -180,6 +180,14 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
             "schedule_id",
             "ALTER TABLE jobs ADD COLUMN schedule_id TEXT",
         ),
+        (
+            "deleted_at",
+            "ALTER TABLE jobs ADD COLUMN deleted_at INTEGER",
+        ),
+        (
+            "delete_retry",
+            "ALTER TABLE jobs ADD COLUMN delete_retry INTEGER",
+        ),
     ] {
         if !columns.contains(name) {
             db.execute_batch(ddl).map_err(|_| STORAGE)?;
@@ -216,6 +224,72 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
     }
     Ok(db)
 }
+
+// Keep job identity and source fields that the history and archive use.
+// A delete receipt is queued in the same SQLite write as the local tombstone.
+pub(super) fn delete_task(db: &Connection, workers: &Workers, id: i64) -> Result<bool, String> {
+    let active = workers.0.lock().map_err(|_| LOCK)?;
+    if active.contains_key(&id) {
+        return Err("请等待任务进程退出后再删除。".into());
+    }
+    db.execute(
+        "UPDATE jobs SET deleted_at=unixepoch(),
+          delete_retry=CASE WHEN acquisition_id IS NOT NULL AND attempt_id IS NOT NULL THEN 0 END,
+          config=json_object('platform',platform,'mode',json_extract(config,'$.mode'),
+           'source',json_extract(config,'$.source'),'target',json_extract(config,'$.target'),
+           'channel','manual','keywords',json('[]'),'perVideo',1)
+         WHERE id=? AND config IS NOT NULL AND state IN ('failed','stopped') AND deleted_at IS NULL",
+        [id],
+    )
+    .map_err(|_| STORAGE)?;
+    db.query_row(
+        "SELECT delete_retry IS NOT NULL FROM jobs WHERE id=? AND deleted_at IS NOT NULL",
+        [id],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(|_| STORAGE)?
+    .ok_or_else(|| "只能删除已中断或停止的获客任务。".into())
+}
+
+pub(super) fn sync_deletion(current: &Connected) -> Result<(), String> {
+    let db = open(&current.store)?;
+    let row = db
+        .query_row(
+            "SELECT id,acquisition_id,attempt_id FROM jobs
+             WHERE deleted_at IS NOT NULL AND delete_retry<=unixepoch()
+             ORDER BY delete_retry,id LIMIT 1",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|_| STORAGE)?;
+    let Some((id, acquisition, attempt)) = row else {
+        return Ok(());
+    };
+    db.execute(
+        "UPDATE jobs SET delete_retry=unixepoch()+30 WHERE id=?",
+        [id],
+    )
+    .map_err(|_| STORAGE)?;
+    let ack = session::send(
+        &current.pipe,
+        json!({"op":"delete_acquisition","acquisitionId":acquisition,"attemptId":attempt}),
+    )?;
+    if ack["deleted"].as_bool() != Some(true) {
+        return Err("任务删除回执无效。".into());
+    }
+    db.execute("UPDATE jobs SET delete_retry=NULL WHERE id=?", [id])
+        .map_err(|_| STORAGE)?;
+    Ok(())
+}
+
 // Only send facts bound to a real server claim. Do not forward task inputs,
 // usernames, local paths, browser output or arbitrary exception messages.
 fn fallback_code(stage: &str) -> &'static str {
@@ -362,6 +436,25 @@ fn config(platform: Platform, draft: Option<Draft>) -> Result<Option<String>, St
         serde_json::to_string(&draft).map_err(|_| "任务参数无效")?,
     ))
 }
+
+fn worker_command(node: PathBuf) -> Command {
+    let mut command = Command::new(node);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    // V8 coverage can write the entire data: URL of a loaded script to disk.
+    command
+        .env_remove("NODE_OPTIONS")
+        .env_remove("NODE_PATH")
+        .env_remove("NODE_V8_COVERAGE")
+        .env_remove("NODE_COMPILE_CACHE")
+        .env("NODE_DISABLE_COMPILE_CACHE", "1")
+        .env_remove("MINIMAX_API_KEY");
+    command
+}
+
 pub(super) fn launch_authorized(
     app: &tauri::AppHandle,
     current: &Connected,
@@ -474,19 +567,10 @@ pub(super) fn launch_authorized(
         }
     };
 
-    let mut command = Command::new(dir.join(if cfg!(windows) { "node.exe" } else { "node" }));
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-    let child = command
+    let child = worker_command(dir.join(if cfg!(windows) { "node.exe" } else { "node" }))
         .arg(dir.join("worker.js"))
         .arg(&store.0)
         .arg(id.to_string())
-        .env_remove("NODE_OPTIONS")
-        .env_remove("NODE_PATH")
-        .env_remove("MINIMAX_API_KEY")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -606,6 +690,19 @@ pub(super) fn is_active(workers: &Workers, account_id: &str) -> bool {
 mod tests {
     use super::*;
     use crate::Mode;
+
+    #[test]
+    fn worker_disables_inherited_node_disk_output() {
+        use std::ffi::OsStr;
+        let command = worker_command(PathBuf::from("node"));
+        let env: HashMap<_, _> = command.get_envs().collect();
+        assert_eq!(env.get(OsStr::new("NODE_V8_COVERAGE")), Some(&None));
+        assert_eq!(env.get(OsStr::new("NODE_COMPILE_CACHE")), Some(&None));
+        assert_eq!(
+            env.get(OsStr::new("NODE_DISABLE_COMPILE_CACHE")),
+            Some(&Some(OsStr::new("1")))
+        );
+    }
 
     #[test]
     fn launch_boundary_rejects_mismatched_platform_and_sending() {

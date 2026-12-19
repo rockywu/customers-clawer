@@ -60,6 +60,7 @@ const emit = defineEmits<{
 	updateAccount: [string, string, number];
 	start: [Draft];
 	stop: [number];
+	deleteTask: [number];
 	runSchedule: [string];
 	copyLead: [Lead];
 }>();
@@ -542,9 +543,17 @@ onUnmounted(() => {
 				>
 					停止任务
 				</button>
-				<button v-else-if="task.state === 'failed'" class="btn" disabled>
-					继续剩余 {{ Math.max(0, task.target - task.saved) }} 人
-				</button>
+				<template v-else-if="task.state === 'failed' || task.state === 'stopped'">
+					<template v-if="confirmRemoval">
+						<button class="btn danger" :disabled="!live || busy" @click="$emit('deleteTask', task.id)">
+							确认删除任务
+						</button>
+						<span class="muted small">放弃本次任务，已保存的线索仍可查看。</span>
+					</template>
+					<button v-else class="btn danger" :disabled="!live || busy" @click="confirmRemoval = true">
+						删除任务
+					</button>
+				</template>
 				<div class="right"><button class="btn" @click="$emit('close')">关闭</button></div>
 			</footer>
 		</template>

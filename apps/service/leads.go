@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-// These fields follow apps/app/plugins/ai-commenting's v3 lead-selection contract.
+// Keep the v3 lead-selection wire fields for existing API callers.
 type Comment struct {
 	ID        string `json:"id"`
 	Text      string `json:"text"`

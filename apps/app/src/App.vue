@@ -166,6 +166,12 @@ async function stopTask(id: number) {
 		busy.value = false;
 	}
 }
+function deleteTask(id: number) {
+	void action<{ pending: boolean }>('delete_task', { id }, ({ pending }) => {
+		closeDialog();
+		status.value = pending ? '本机已删除任务，服务端将在联网后同步。' : '已删除任务，已保存的线索仍可查看。';
+	});
+}
 async function copyLead(lead: Lead) {
 	if (!lead.profile) return;
 	try {
@@ -1174,6 +1180,7 @@ const settings = [
 		@start="startTask"
 		@run-schedule="runSchedule"
 		@stop="stopTask"
+		@delete-task="deleteTask"
 		@copy-lead="copyLead"
 		@update-account="(id, remark, cap) => action('update_account', { id, remark, cap })"
 		@remove-account="(id) => action('remove', { id }, closeDialog)"

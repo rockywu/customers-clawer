@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { validateLeadGoalPlan } from 'ai-commenting';
 import { crawlers, routes } from './platforms.mjs';
 
-assert.equal(typeof validateLeadGoalPlan, 'function');
 assert.equal(routes.length, 6);
 for (const platform of ['douyin', 'kuaishou']) {
   const crawler = crawlers[platform];

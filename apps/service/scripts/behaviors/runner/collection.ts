@@ -7,11 +7,12 @@ import { recheckSearch } from './search-recheck.js';
 
 import { identify, type Decision, type Row } from './identify.js';
 import { answer } from './answer.js';
-import { deliver, deliveryQueue } from './delivery.js';
+import { deliveryQueue, type deliver } from './delivery.js';
 
-export async function collect(host: Host, chain: ChainDefinition, frame: ReleaseFrame) {
+export async function collect(host: Host, chain: ChainDefinition, frame: ReleaseFrame, send?: typeof deliver) {
   const { platform, task, page, signal, report, check } = host;
   if (!task || task.mode !== chain.mode || platform !== chain.platform) throw Error('INVALID_JOB');
+  if (task.ai?.send && !send) throw Error('INVALID_JOB');
   const release = applyRelease(chain, frame);
   const read = () => account(host, release.timeout('account.verify'), 30_000);
   const { identity, webUserId } = await read();
@@ -85,5 +86,7 @@ export async function collect(host: Host, chain: ChainDefinition, frame: Release
   );
   // Navigation for delivery must never invalidate the active collection page.
   if (result.confirmed !== task.target) throw Error('INSUFFICIENT');
-  for (const { row, text } of queue?.pending ?? []) await deliver(host, release.chain, identity.web_id, row, text);
+  if (send && queue) {
+    for (const { row, text } of queue.pending) await send(host, release.chain, identity.web_id, row, text);
+  }
 }

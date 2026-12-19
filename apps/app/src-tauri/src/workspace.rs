@@ -1,7 +1,7 @@
 use super::{
     jobs::{self, Workers},
     session::{Account, Connected},
-    Channel, Draft, Mode, Platform,
+    Channel, Draft, DraftStore, Mode, Platform,
 };
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -269,6 +269,9 @@ pub(super) enum Action {
     RunSchedule {
         id: String,
     },
+    DeleteTask {
+        id: i64,
+    },
     Settings {
         settings: Settings,
     },
@@ -369,6 +372,10 @@ fn perform(
         Action::Start { form } => {
             form.validate_accounts(&db)?;
             return start_tasks(app, current, workers, &db, &form, None);
+        }
+        Action::DeleteTask { id } => {
+            let pending = jobs::delete_task(&db, workers, id)?;
+            return Ok(json!({"pending":pending}));
         }
         Action::Draft { mut form } => {
             if let Some(ai) = &mut form.ai {
@@ -658,11 +665,13 @@ pub(super) async fn snapshot(
     session_id: String,
     workers: State<'_, Workers>,
 ) -> Result<Value, String> {
-    account.access(&session_id, |current| read_snapshot(current, &workers))
+    account.access(&session_id, |current| {
+        read_snapshot(&current.store, &workers)
+    })
 }
-fn read_snapshot(current: &Connected, workers: &Workers) -> Result<Value, String> {
-    let db = jobs::open(&current.store)?;
-    jobs::reconcile_closed(&db, &current.store, workers)?;
+fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String> {
+    let db = jobs::open(store)?;
+    jobs::reconcile_closed(&db, store, workers)?;
     let now = Local::now();
     let mut status_by_job = HashMap::new();
     let mut counts_by_job = HashMap::<i64, i64>::new();
@@ -673,7 +682,8 @@ fn read_snapshot(current: &Connected, workers: &Workers) -> Result<Value, String
     let mut latest = HashMap::new();
     let mut login_stages = HashMap::new();
     let mut last_run = HashMap::new();
-    let mut stmt=db.prepare("SELECT id,account_id,config,state,stage,reads,created,script_version,schedule_id,acquisition_id
+    let mut stmt=db.prepare("SELECT id,account_id,config,state,stage,reads,created,script_version,schedule_id,acquisition_id,
+        deleted_at IS NOT NULL,delete_retry IS NOT NULL
         FROM jobs WHERE account_id IS NOT NULL ORDER BY id DESC").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     while let Some(r) = rows.next().map_err(|_| STORE)? {
@@ -687,6 +697,8 @@ fn read_snapshot(current: &Connected, workers: &Workers) -> Result<Value, String
         let version: Option<i64> = r.get(7).map_err(|_| STORE)?;
         let schedule: Option<String> = r.get(8).map_err(|_| STORE)?;
         let acquisition: Option<String> = r.get(9).map_err(|_| STORE)?;
+        let deleted: bool = r.get(10).map_err(|_| STORE)?;
+        let pending: bool = r.get(11).map_err(|_| STORE)?;
         let state = if raw_state == "stopping" {
             "running"
         } else {
@@ -698,14 +710,26 @@ fn read_snapshot(current: &Connected, workers: &Workers) -> Result<Value, String
         latest
             .entry(account.clone())
             .or_insert((state.to_owned(), stage.clone()));
-        status_by_job.insert(id, (state.to_owned(), stage.clone()));
+        let history_stage = if pending {
+            "本机已删除，服务端待同步"
+        } else if deleted {
+            "已删除本次执行"
+        } else {
+            &stage
+        };
+        status_by_job.insert(id, (state.to_owned(), history_stage.to_owned()));
         if let Some(raw) = config {
             let draft: Draft = serde_json::from_str(&raw).map_err(|_| STORE)?;
-            let index = tasks.len();
-            jobs_by_id.insert(id, (account.clone(), created, index, schedule.clone()));
-            tasks.push(json!({"id":id,"account":account,"mode":draft.mode,"source":draft.source,
-                "goal":draft.ai.as_ref().map(|a|&a.target),"target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
-                "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition}));
+            let index = if deleted {
+                None
+            } else {
+                let index = tasks.len();
+                tasks.push(json!({"id":id,"account":account,"mode":draft.mode,"source":draft.source,
+                    "goal":draft.ai.as_ref().map(|a|&a.target),"target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
+                    "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition}));
+                Some(index)
+            };
+            jobs_by_id.insert(id, (account, created, index, draft.mode, draft.source));
         }
     }
     let mut stmt = db
@@ -715,12 +739,14 @@ fn read_snapshot(current: &Connected, workers: &Workers) -> Result<Value, String
     let today = today_start(now);
     while let Some(r) = rows.next().map_err(|_| STORE)? {
         let job: i64 = r.get(1).map_err(|_| STORE)?;
-        let Some((account, created, index, _)) = jobs_by_id.get(&job) else {
+        let Some((account, created, index, mode, source)) = jobs_by_id.get(&job) else {
             continue;
         };
         let saved = counts_by_job.entry(job).or_default();
         *saved += 1;
-        tasks[*index]["saved"] = json!(saved);
+        if let Some(index) = index {
+            tasks[*index]["saved"] = json!(saved);
+        }
         if *created >= today {
             *today_by_account.entry(account.clone()).or_default() += 1;
         }
@@ -740,7 +766,7 @@ fn read_snapshot(current: &Connected, workers: &Workers) -> Result<Value, String
           "source":r.get::<_,String>(5).map_err(|_|STORE)?,"commentId":r.get::<_,String>(6).map_err(|_|STORE)?,
           "published":r.get::<_,Option<String>>(7).map_err(|_|STORE)?,"detail":detail,
           "archive":match archive{-1=>"saved",-2=>"local",_=>"pending"},
-          "entry":tasks[*index]["source"],"mode":tasks[*index]["mode"],
+          "entry":source,"mode":mode,
           "account":account,"task":job,"at":observed}));
     }
     let mut stmt=db.prepare("SELECT id,platform,nickname,remark,cap,verified_at,removed FROM platform_accounts ORDER BY position,rowid").map_err(|_|STORE)?;
@@ -823,6 +849,61 @@ fn read_snapshot(current: &Connected, workers: &Workers) -> Result<Value, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deleted_task_keeps_leads_pending_archive_and_schedule_history() {
+        let store =
+            DraftStore(std::env::temp_dir().join(uuid::Uuid::new_v4().simple().to_string()));
+        let db = jobs::open(&store).unwrap();
+        let workers = Workers::default();
+        let config = json!({
+            "platform":"douyin","mode":"keyword","source":"课程","target":3,
+            "channel":"manual","keywords":["私有筛选词"],"perVideo":4,"ai":{"target":"私有客户描述"}
+        });
+        db.execute(
+            "INSERT INTO jobs(id,platform,config,account_id,state,schedule_id,acquisition_id,attempt_id)
+             VALUES(1,'douyin',?,'legacy-douyin','failed','schedule','acquisition','attempt'),
+                   (2,'douyin',?,'legacy-douyin','done',NULL,NULL,NULL),
+                   (3,'douyin',?,'legacy-douyin','running',NULL,NULL,NULL)",
+            params![config.to_string(), config.to_string(), config.to_string()],
+        ).unwrap();
+        db.execute_batch(
+            "INSERT INTO leads(job,subject,name,comment,profile,source,comment_id)
+               VALUES(1,'customer','线索','想报名','https://www.douyin.com/user/customer','https://www.douyin.com/video/123','comment');
+             INSERT INTO deliveries(platform,owner,subject,job) VALUES('douyin','owner','customer',1);
+             INSERT INTO schedule_runs(schedule_id,account_id,planned_at,state,reason,job)
+               VALUES('schedule','legacy-douyin',42,'started','',1);"
+        ).unwrap();
+        assert!(jobs::delete_task(&db, &workers, 2).is_err());
+        assert!(jobs::delete_task(&db, &workers, 3).is_err());
+        assert!(jobs::delete_task(&db, &workers, 1).unwrap());
+        assert!(jobs::delete_task(&db, &workers, 1).unwrap());
+        let retained: String = db
+            .query_row("SELECT config FROM jobs WHERE id=1", [], |r| r.get(0))
+            .unwrap();
+        let retained: Draft = serde_json::from_str(&retained).unwrap();
+        assert!(retained.ai.is_none() && retained.keywords.is_empty());
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM deliveries WHERE job=1", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        // Remove the unrelated synthetic jobs before reading the snapshot.
+        db.execute("DELETE FROM jobs WHERE id>1", []).unwrap();
+        drop(db);
+        let view = read_snapshot(&store, &workers).unwrap();
+        assert_eq!(view["tasks"], json!([]));
+        assert_eq!(view["leads"][0]["entry"], "课程");
+        assert_eq!(view["leads"][0]["comment"], "想报名");
+        assert_eq!(
+            view["leads"][0]["source"],
+            "https://www.douyin.com/video/123"
+        );
+        assert_eq!(view["leads"][0]["archive"], "pending");
+        assert_eq!(view["runs"][0]["reason"], "本机已删除，服务端待同步");
+        std::fs::remove_dir_all(store.0).unwrap();
+    }
 
     #[test]
     fn weekly_and_interval_rules_use_local_calendar_and_do_not_cross_midnight() {

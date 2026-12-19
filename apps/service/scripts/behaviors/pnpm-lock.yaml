@@ -11,9 +11,6 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.2
-      ai-commenting:
-        specifier: workspace:*
-        version: link:plugins/ai-commenting
       douyin-crawler:
         specifier: workspace:*
         version: link:plugins/douyin-crawler
@@ -35,15 +32,6 @@ importers:
       vitest:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@24.19.2)
-
-  plugins/ai-commenting:
-    devDependencies:
-      '@types/node':
-        specifier: ^26.6.3
-        version: 26.6.6
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
 
   plugins/douyin-crawler:
     devDependencies:

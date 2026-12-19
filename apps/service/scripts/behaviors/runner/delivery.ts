@@ -1,11 +1,9 @@
 import {
   outreachChain,
-  pauseCollectionInteraction,
   type ChainDefinition,
   type ChainRuntime,
   type SourceOccurrence,
 } from 'playwright-tools/runtime';
-import { DouyinChatPage } from 'douyin-crawler';
 import type { Host } from './account.js';
 import type { Row } from './identify.js';
 
@@ -29,7 +27,15 @@ export function deliveryQueue(perVideo: number) {
 
 // All channels use the same durable intent/receipt boundary. No automatic
 // fallback to another channel, even if the original comment is unavailable.
-export async function deliver(host: Host, chain: ChainDefinition, self: string, row: Row, text: string) {
+type ProfileMessage = (
+  runtime: ChainRuntime,
+  self: string,
+  candidate: Row['candidate'],
+) => NonNullable<ChainRuntime['profileMessage']>;
+
+export async function deliver(
+  host: Host, chain: ChainDefinition, self: string, row: Row, text: string, profileMessage?: ProfileMessage,
+) {
   const task = host.task!;
   if (!task.ai?.send || task.channel === 'manual' || chain.mode === 'live') throw Error('INVALID_JOB');
   const { candidate: c, source } = row;
@@ -47,35 +53,8 @@ export async function deliver(host: Host, chain: ChainDefinition, self: string, 
   const { signal, check, page, remaining } = host;
   const runtime: ChainRuntime = { page, signal, check, remaining };
   if (host.platform === 'douyin' && task.channel === 'private_message') {
-    runtime.profileMessage = async (_, message, effect) => {
-      const chat = new DouyinChatPage(
-        page,
-        self,
-        () => signal.throwIfAborted(),
-        async () => {},
-        async () => {},
-        (min = 500, max = 1500, phase) =>
-          phase ? pauseCollectionInteraction(runtime, min, max, phase) : check(),
-        undefined,
-        { signal, remaining, check },
-      );
-      try {
-        await chat.start(false, { secUid: c.subject, uid: c.uid });
-        const peer = chat.peer(c.subject);
-        if (!peer || peer.uid === self || (c.uid && peer.uid !== c.uid))
-          throw Error('PLATFORM_RECIPIENT_UNCONFIRMED');
-        return await chat.send({
-          peer,
-          text: message,
-          signal,
-          expiresAt: new Date(Date.now() + remaining()).toISOString(),
-          prepareEffect: () => effect.prepare(),
-          verifyEffect: (id) => effect.verify(id, 'profile_private_message'),
-        });
-      } finally {
-        await chat.stop();
-      }
-    };
+    if (!profileMessage) throw Error('INVALID_JOB');
+    runtime.profileMessage = profileMessage(runtime, self, c);
   }
   await check();
   host.report(task.channel === 'comment_reply' ? '正在回复评论' : '正在发送私信');

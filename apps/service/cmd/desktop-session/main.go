@@ -387,6 +387,7 @@ func (c *client) event(in command, reply fields) error {
 type command struct {
 	Batch                                                              control.LeadBatch
 	AcquisitionID                                                      string
+	AttemptID                                                          string
 	Diagnostic                                                         fields
 	Ticket, SHA256                                                     string
 	Op, Username, Password, NewPassword, Platform, Mode, Filter, State string
@@ -463,6 +464,22 @@ func (c *client) handle(in command, reply fields) error {
 			return invalid
 		}
 		reply["attemptId"] = ack.AttemptID
+		return nil
+	case "delete_acquisition":
+		for _, value := range []string{in.AcquisitionID, in.AttemptID} {
+			raw, err := hex.DecodeString(value)
+			if err != nil || len(raw) != 16 {
+				return invalid
+			}
+		}
+		var status control.Status
+		if err := c.request("/acquisitions/"+in.AcquisitionID+"/delete", fields{"attemptId": in.AttemptID}, &status); err != nil {
+			return err
+		}
+		if status.ID != in.AcquisitionID || status.Attempt != in.AttemptID || !status.Deleted {
+			return invalid
+		}
+		reply["deleted"] = true
 		return nil
 	case "account_lease":
 		var lease struct{ LeaseMs int64 }

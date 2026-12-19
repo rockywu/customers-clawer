@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLeadArchive(t *testing.T) {
@@ -39,4 +40,50 @@ func TestLeadArchive(t *testing.T) {
 	stranger, _, _ := da.login("different-user", tmp, secret())
 	stranger.get(rowURL, 404)
 	stranger.post(path, batch, 404)
+}
+
+func TestDeletedAcquisitionRejectsClaimAndKeepsPendingArchive(t *testing.T) {
+	c := fixture(t, true)
+	admin, first, second := c.actors()
+	tmp, pw := secret(), secret()
+	admin.create("delete-test", tmp)
+	a, _, _ := first.login("delete-test", tmp, pw)
+	other, _, _ := second.login("delete-test", pw, "")
+
+	id := a.post("/acquisitions", input(), 200).ID
+	attempt := a.claim(id, 0, 200)
+	path := "/acquisitions/" + id
+	req := fields{"attemptId": attempt.Attempt}
+	a.post(path+"/delete", req, 409)
+	other.post(path+"/delete", req, 404)
+	a.post(path+"/events", fields{"type": "interrupted", "saved": 1, "attemptId": attempt.Attempt, "seq": 1}, 200)
+	a.post(path+"/delete", fields{"attemptId": newID()}, 409)
+	for range 2 {
+		out := a.post(path+"/delete", req, 200)
+		if !out.Deleted || out.State != "interrupted" || out.Saved != 1 {
+			t.Fatalf("deletion changed the execution facts: %+v", out.Status)
+		}
+	}
+	a.claim(id, 1, 409)
+	v := Lead{Subject: "customer", Name: "测试", Profile: "https://www.douyin.com/user/customer", Source: "https://www.douyin.com/video/123", CommentID: "comment", Comment: "想报名"}
+	a.post(path+"/leads", LeadBatch{attempt.Attempt, "课程", []Lead{v}}, 200)
+	status, raw, err := a.send("GET", path+"/leads/"+digest([]byte(v.Subject)), nil)
+	must(t, err)
+	var out archivedLead
+	must(t, json.Unmarshal(raw, &out))
+	if status != 200 || out.Lead != v || out.Entry != "课程" {
+		t.Fatal("archive became unavailable after deletion")
+	}
+
+	// After a lost finish response, expiry permits blocking future claims.
+	// Deletion must never serve as a receipt for physical shutdown.
+	pending := a.claim(a.post("/acquisitions", input(), 200).ID, 0, 200)
+	c.clock = c.clock.Add(91 * time.Second)
+	pendingPath := "/acquisitions/" + pending.ID
+	deleted := a.post(pendingPath+"/delete", fields{"attemptId": pending.Attempt}, 200)
+	if !deleted.Deleted || deleted.State != "stopping" {
+		t.Fatalf("deletion must preserve the pending stop: %+v", deleted.Status)
+	}
+	a.ack(pending, 200)
+	a.claim(pending.ID, 0, 409)
 }

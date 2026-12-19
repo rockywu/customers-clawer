@@ -41,6 +41,7 @@ type Status struct {
 	Until   int64  `json:"leaseUntil,omitempty"`
 	Seq     int    `json:"seq"`
 	Saved   int    `json:"saved"`
+	Deleted bool   `json:"deleted,omitempty"`
 }
 type record struct {
 	Status
@@ -110,6 +111,7 @@ func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server,
 			s.mux.HandleFunc(p, s.adminRoute)
 		}
 		s.mux.HandleFunc("POST "+routes+"/{id}/stop-ack", s.stopAck)
+		s.mux.HandleFunc("POST "+routes+"/{id}/delete", s.deleteAcquisition)
 		s.mux.HandleFunc("POST "+routes+"/{id}/interruptions", s.reportInterruption)
 		s.mux.HandleFunc("POST "+routes+"/{id}/leads", s.leads)
 		s.mux.HandleFunc("GET "+routes+"/{id}/leads/{key}", s.leads)
@@ -313,7 +315,7 @@ func (s *Server) get(b *bolt.Bucket, d device, id string, now int64, stopping bo
 			rec.pending()
 		}
 	}
-	if !stopping && (rec.State == "ready" || rec.State == "running" || rec.State == "expired" || rec.State == "interrupted" || rec.Interrupted) {
+	if !stopping && !rec.Deleted && (rec.State == "ready" || rec.State == "running" || rec.State == "expired" || rec.State == "interrupted" || rec.Interrupted) {
 		p, err := policy(s.dir)
 		if err != nil {
 			return rec, unavailable
@@ -342,14 +344,34 @@ func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
 	s.job(w, r, &struct{}{}, func(_ *bolt.Bucket, _ device, _ int64, rec *record) (any, error) { rec.cancel(); return nil, nil })
 }
 
+type deletionRequest struct {
+	Attempt string `json:"attemptId"`
+}
+
+func (s *Server) deleteAcquisition(w http.ResponseWriter, r *http.Request) {
+	var in deletionRequest
+	s.job(w, r, &in, func(_ *bolt.Bucket, _ device, _ int64, rec *record) (any, error) {
+		if !validID(in.Attempt) {
+			return nil, bad
+		}
+		if rec.Attempt != in.Attempt || rec.State == "running" || rec.State == "completed" {
+			return nil, conflict
+		}
+		// Preserve the observed execution state and permit late archive and stop receipts.
+		rec.Deleted = true
+		return nil, nil
+	})
+}
+
 type change func(*bolt.Bucket, device, int64, *record) (any, error)
 
 func (s *Server) job(w http.ResponseWriter, r *http.Request, body any, fn change) {
 	s.run(w, r, body, func(b *bolt.Bucket, d device, now int64) (any, error) {
 		// Stopping must be possible even when the current release file is unavailable.
 		_, cancel := body.(*struct{})
+		_, deleting := body.(*deletionRequest)
 		event, isEvent := body.(*Event)
-		rec, err := s.get(b, d, r.PathValue("id"), now, cancel || (isEvent && event.Type == "stopped"))
+		rec, err := s.get(b, d, r.PathValue("id"), now, cancel || deleting || (isEvent && event.Type == "stopped"))
 		if err != nil {
 			return nil, err
 		}
@@ -383,6 +405,9 @@ type claimResponse struct {
 func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 	var req claimRequest
 	s.job(w, r, &req, func(b *bolt.Bucket, d device, now int64, rec *record) (any, error) {
+		if rec.Deleted {
+			return nil, conflict
+		}
 		schema := d.schema()
 		if rec.Input.Schema == 3 && d.auth != nil {
 			schema = 3
