@@ -6,7 +6,7 @@
 
 ## 脚本开发规划
 
-[JSON 脚本引擎与本地开发工作台](docs/workflow/README.md) 集中维护[代码减半与模块化](docs/workflow/modularization.md)、本地调试与导出、按入口发布以及[正式端按需领取、中断恢复与清理](docs/workflow/lifecycle.md)的规划。可查看[抖音关键词样例](docs/workflow/examples/douyin.keyword.json)。目前仍使用 [v5 签名 JavaScript](apps/service/scripts/README.md)，规划中的新格式尚不能执行。
+[JSON 脚本引擎与本地开发工作台](docs/workflow/README.md) 集中维护[代码减半与模块化](docs/workflow/modularization.md)、本地调试与导出、按入口发布以及[正式端按需领取、中断恢复与清理](docs/workflow/lifecycle.md)的规划。可查看[抖音关键词样例](docs/workflow/examples/douyin.keyword.json)。抖音手动关键词的 AI 筛选和草稿已支持签名 JSON，其余入口沿用 [v5 签名 JavaScript](apps/service/scripts/README.md)。
 
 ## 桌面端改版
 
@@ -30,6 +30,8 @@
 | `apps/service` | [授权、脚本签发和网页管理后台](apps/service/README.md) |
 
 ## 启动桌面端
+
+先用 [Docker Compose 启动本地服务](apps/service/README.md#用-docker-compose-启动本地服务)，再打开已构建的桌面应用或运行下面的源码开发命令。
 
 安装 Node.js 22.12+、pnpm 9、Go 1.24+、Rust stable 和 [Tauri 2 对应系统的构建依赖](https://v2.tauri.app/start/prerequisites/)。macOS 使用 Xcode，Windows 使用 MSVC 和 WebView2。首次使用 rustup 后若终端找不到 `cargo`，macOS 可执行 `source "$HOME/.cargo/env"`。
 

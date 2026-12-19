@@ -1,0 +1,105 @@
+name: customers-clawer
+
+x-local-service: &local-service
+  image: customers-clawer-local:dev
+  pull_policy: never
+  user: "${CLAWER_UID:-501}:${CLAWER_GID:-20}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  init: true
+
+x-private-file: &private-file
+  type: bind
+  read_only: true
+  bind: {create_host_path: false}
+
+x-check: &check
+  interval: 5s
+  timeout: 4s
+  retries: 6
+  start_period: 2s
+
+services:
+  control:
+    <<: *local-service
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    entrypoint: ["/clawer/control"]
+    command: ["-scripts", "/scripts", "-db", "/state/control.db", "-dev-admin"]
+    networks: [control-local]
+    ports:
+      - "127.0.0.1:17837:27837"
+      - "127.0.0.1:17839:27839"
+    healthcheck:
+      <<: *check
+      test: ["CMD", "/clawer/loopback", "check", "17837", "17839"]
+    volumes:
+      - <<: *private-file
+        source: ./scripts
+        target: /scripts
+      - <<: *private-file
+        source: "${CLAWER_CONTROL_DB:-${HOME}/.customers-clawer/control.db}"
+        target: /state/control.db
+        read_only: false
+      - <<: *private-file
+        source: "${CLAWER_SECRETS_DIR:-${HOME}/.config/codex/secrets}/customers-clawer-signing.pem"
+        target: /home/clawer/.config/codex/secrets/customers-clawer-signing.pem
+      - <<: *private-file
+        source: "${CLAWER_SECRETS_DIR:-${HOME}/.config/codex/secrets}/customers-clawer-admin.json"
+        target: /home/clawer/.config/codex/secrets/customers-clawer-admin.json
+      - <<: *private-file
+        source: "${CLAWER_SECRETS_DIR:-${HOME}/.config/codex/secrets}/customers-clawer-tls.crt"
+        target: /home/clawer/.config/codex/secrets/customers-clawer-tls.crt
+      - <<: *private-file
+        source: "${CLAWER_SECRETS_DIR:-${HOME}/.config/codex/secrets}/customers-clawer-tls.key"
+        target: /home/clawer/.config/codex/secrets/customers-clawer-tls.key
+      - <<: *private-file
+        source: "${CLAWER_SECRETS_DIR:-${HOME}/.config/codex/secrets}/customers-clawer-devices.json"
+        target: /home/clawer/.config/codex/secrets/customers-clawer-devices.json
+      - <<: *private-file
+        source: "${CLAWER_SECRETS_DIR:-${HOME}/.config/codex/secrets}/customers-clawer-dev-admin-password"
+        target: /home/clawer/.config/codex/secrets/customers-clawer-dev-admin-password
+      - <<: *private-file
+        source: "${CLAWER_SECRETS_DIR:-${HOME}/.config/codex/secrets}/customers-clawer-dev-user-password"
+        target: /home/clawer/.config/codex/secrets/customers-clawer-dev-user-password
+
+  model:
+    <<: *local-service
+    entrypoint: ["/clawer/model"]
+    networks: [model-local]
+    ports:
+      - "127.0.0.1:17836:27836"
+    healthcheck:
+      <<: *check
+      test: ["CMD", "/clawer/loopback", "check", "17836"]
+    volumes:
+      - <<: *private-file
+        source: "${CLAWER_SECRETS_DIR:-${HOME}/.config/codex/secrets}/customers-clawer-minimax"
+        target: /home/clawer/.config/codex/secrets/customers-clawer-minimax
+      - <<: *private-file
+        source: "${CLAWER_SECRETS_DIR:-${HOME}/.config/codex/secrets}/customers-clawer-service-token"
+        target: /home/clawer/.config/codex/secrets/customers-clawer-service-token
+
+  control-loopback:
+    <<: *local-service
+    network_mode: service:control
+    entrypoint: ["/clawer/loopback"]
+    command: ["listen", "27837:17837", "27839:17839"]
+    healthcheck:
+      <<: *check
+      test: ["CMD", "/clawer/loopback", "check", "27837", "27839"]
+
+  model-loopback:
+    <<: *local-service
+    network_mode: service:model
+    entrypoint: ["/clawer/loopback"]
+    command: ["listen", "27836:17836"]
+    healthcheck:
+      <<: *check
+      test: ["CMD", "/clawer/loopback", "check", "27836"]
+
+networks:
+  control-local:
+  model-local:

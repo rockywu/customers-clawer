@@ -9,6 +9,24 @@
 | `cmd/control` | `127.0.0.1:17837` | [任务授权和完整脚本签发](scripts/README.md)，不读取 MiniMax 密钥 |
 | `cmd/server` | `127.0.0.1:17836` | 生成搜索词、批量识别目标客户、生成回复草稿 |
 
+## 用 Docker Compose 启动本地服务
+
+在 `apps/service` 目录执行以下命令。Compose 会构建同一个 Go 镜像，统一管理控制服务、MiniMax 服务及各自的端口转发。桌面端仍在宿主机运行。
+
+```sh
+CLAWER_UID="$(id -u)" CLAWER_GID="$(id -g)" docker compose up --build -d --wait
+docker compose ps
+docker compose logs --tail 50 control model
+docker compose down
+```
+
+Compose 复用本机 `~/.customers-clawer/control.db` 和 `~/.config/codex/secrets/` 中的既有凭据。可用 `CLAWER_CONTROL_DB` 与 `CLAWER_SECRETS_DIR` 改绑路径。首次使用前需按后文准备凭据，并用 `install -d -m 0700 ~/.customers-clawer` 和 `(umask 077; touch ~/.customers-clawer/control.db)` 准备状态目录和文件。已有数据库应直接复用。启动前先停止占用相同端口或数据库的旧进程。停止 Compose 会保留数据库和已签名版本。
+
+- 控制服务的 HTTPS 在 `127.0.0.1:17837`，桌面端沿用原证书信任和软件账号。
+- [本机管理后台](http://127.0.0.1:17839/admin/)支持查看和激活 JSON 脚本。第一次测试需要按[候选发布流程](../../docs/workflow/release.md#本地候选与发布)激活待测入口。
+- [MiniMax 健康检查](http://127.0.0.1:17836/healthz)只验证本地服务。实际语义识别和生成回复会使用已配置的模型额度。
+- 两组容器使用各自的 Docker 网络，端口只发布到宿主机的 `127.0.0.1`。凭据按进程所需分别只读挂载，发布者私钥、设备私钥和数据库备份均不进入镜像。此配置限本机开发联调。
+
 ## 启动获客控制服务
 
 在 `apps/service` 目录构建。Windows 可执行文件增加 `.exe`，macOS 开发构建按本机规则签名并核验后运行。

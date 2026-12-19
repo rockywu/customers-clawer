@@ -1,0 +1,13 @@
+*
+!go.mod
+!go.sum
+!*.go
+!cmd/
+!cmd/**
+!internal/
+!internal/control/
+!internal/control/**
+!deploy/
+!deploy/loopback.go
+**/*_test.go
+**/testdata/
