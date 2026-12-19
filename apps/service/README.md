@@ -1,12 +1,12 @@
 # 智能获客 Go 服务
 
-[软件登录与获客授权](auth-plan.md) 已接入 Go 控制服务和管理后台。受控入口使用 HTTPS 和协议 2。本地开发桌面端已接入软件登录与状态检查，联调范围见[验收记录](auth-plan.md#七实施与验收记录)。
+[软件登录与获客授权](auth-plan.md) 已接入 Go 控制服务和管理后台。受控入口使用 HTTPS 和协议 2。本地开发桌面端已接入软件登录与状态检查，联调范围见[验收记录](auth-plan.md#实施与验收记录)。
 
 两个命令都在 `apps/service` 下运行，互不依赖。Go 最低版本为 1.24，来自 JWE/JWS 库 `go-jose/v4` 的要求。单机任务状态使用 bbolt，部署一个进程独占一个数据库文件。
 
 | 命令 | 监听地址 | 功能 |
 | --- | --- | --- |
-| `cmd/control` | `127.0.0.1:17837` | [任务授权和完整脚本签发](scripts/behavior-design.md)，不读取 MiniMax 密钥 |
+| `cmd/control` | `127.0.0.1:17837` | [任务授权和完整脚本签发](scripts/README.md)，不读取 MiniMax 密钥 |
 | `cmd/server` | `127.0.0.1:17836` | 生成搜索词、批量识别目标客户、生成回复草稿 |
 
 ## 启动获客控制服务
@@ -113,7 +113,18 @@ go build -o target/customers-clawer-control-dev ./cmd/control
 | POST `/acquisition-grants` | 用新密钥重新完成挑战，提交 `proof`。原授权失效，关联轮次待停，不延长会话 |
 | POST `/auth/logout` | `{}`。撤销本会话，请求停止关联轮次 |
 
-创建、查询、领取、事件和取消沿用[任务字段说明](scripts/README.md)，路径改为 `/api/v2/acquisitions`，并遵守下列变更。
+下表为[现行获客任务接口](internal/control/api.go)，相对路径以 `/api/v2/acquisitions` 为根。这里的版本为现有整版整数版本。[下一阶段的脚本生命周期](../../docs/workflow/lifecycle.md)尚未实施。
+
+| 请求 | 行为 |
+| --- | --- |
+| GET `/release` | 查看当前整版版本号，不领取脚本 |
+| POST 根路径 | 提交 `schema: 3`、`requestId`、`platform`（douyin 或 kuaishou）、`mode`（keyword、peer 或 live）、`target`（1～10000）、`filter`（none、local_any 或 semantic）。创建时固定版本，返回任务 ID 与状态。同用户、设备和请求号下相同输入取回原任务，冲突返回 409 |
+| GET `/{id}` | 查看最后确认的状态、序号、保存人数和租约 |
+| POST `/{id}/claim` | 提交 `schema, nonce, saved`，领取任务状态、当前轮次、加密包和停止凭据。请求号和随机值均为 16 字节随机数的 32 位小写十六进制形式 |
+| POST `/{id}/events` | 提交 `attemptId, seq, type, saved`。同一轮次序号从 1 递增，累计保存数不回退，最后一条相同事件可重放。支持 progress、completed、failed、interrupted。completed 要求人数达到目标 |
+| POST `/{id}/cancel` | 提交空对象。未开始或已中断可取消，正在执行则等待停止确认。现有取消不等于新规划中的删除 |
+
+领取和停止还应遵循以下约束。
 
 1. 新版创建和领取均传 `schema: 3`，领取另传新 `nonce` 与本机累计 `saved`，首次为 0。仅在未上报事件时可用原 nonce 重试同一轮领取。签名加密包内新增 `userId, sessionId, grantId, accessVersion, keyThumbprint, grantUntil`，客户端须核对全部绑定。领取和心跳的租约最多 90 秒，不超过授权截止时间。
 2. 进度可另报布尔值 `platformVerified`，仅代表客户端报告。进度事件禁止携带平台身份、关键词、链接、评论等内容。服务端仅核对软件账号、设备、轮次与已保存数，平台身份和本地去重由桌面端核验。

@@ -6,7 +6,7 @@
 
 ## 脚本开发规划
 
-[JSON 脚本引擎与本地开发工作台](docs/workflow/README.md) 记录本地调试、通用文件导出、按入口发布与断点恢复方案。可查看[抖音关键词样例](docs/workflow/examples/douyin.keyword.json)。目前仍使用 [v5 签名 JavaScript](apps/service/scripts/behavior-design.md)，规划中的新格式尚不能执行。
+[JSON 脚本引擎与本地开发工作台](docs/workflow/README.md) 集中维护[代码减半与模块化](docs/workflow/modularization.md)、本地调试与导出、按入口发布以及[正式端按需领取、中断恢复与清理](docs/workflow/lifecycle.md)的规划。可查看[抖音关键词样例](docs/workflow/examples/douyin.keyword.json)。目前仍使用 [v5 签名 JavaScript](apps/service/scripts/README.md)，规划中的新格式尚不能执行。
 
 ## 桌面端改版
 
@@ -74,4 +74,4 @@ Go 控制服务已实现[软件账号、设备会话、获客授权和管理后�
 
 参考短语允许改写，固定话术使用第一条非空短语。勾选「仅回复命中场景的客户」后，未匹配场景的目标客户仍会保存。直播和定时任务只筛选。其他任务默认生成草稿，只有本次手动启动时明确勾选自动发送，采集达标后才尝试发送。当前每个任务每个视频最多触达 1 人，超出限额的回复仍保留为草稿。发送结果不明会保留记录，禁止自动重发。
 
-启用 AI 后，目标描述、作品标题、评论文本和配置的回复要求可能发送给 MiniMax 并消耗模型额度。脚本以编号代替客户标识，并遮盖常见联系方式，不能保证移除所有个人信息。仅处理获授权的数据。模型判断可能出错，建议先检查草稿。实测范围见[验收记录](apps/service/auth-plan.md#七实施与验收记录)。
+启用 AI 后，目标描述、作品标题、评论文本和配置的回复要求可能发送给 MiniMax 并消耗模型额度。脚本以编号代替客户标识，并遮盖常见联系方式，不能保证移除所有个人信息。仅处理获授权的数据。模型判断可能出错，建议先检查草稿。实测范围见[验收记录](apps/service/auth-plan.md#实施与验收记录)。
