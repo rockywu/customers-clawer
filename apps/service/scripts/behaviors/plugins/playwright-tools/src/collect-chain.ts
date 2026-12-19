@@ -98,6 +98,7 @@ async function collectChainAttempt(
     untilTarget?: boolean;
     commentKeywords?: string[];
     selectBatch?: (rows: {candidate:Candidate;source:SourcePath}[])=>Promise<{candidate:Candidate;source:SourcePath}[]>;
+    skippedWork?: (reason: string) => void;
     observeCandidate?: (key: string, matched: boolean) => boolean;
     videoCommenting?: VideoCommenting;
     contentTimePolicy?: unknown;
@@ -340,6 +341,9 @@ async function collectChainAttempt(
       remaining_ms: Math.max(0, Math.floor(runtime.remaining())),
       ...liveCounts,
     });
+  const canSkip = continuous && chain.id === 'douyin.keyword' && !!limits.skippedWork &&
+    !!limits.selectBatch && !limits.videoCommenting;
+  let readIssue = '';
   let accepting = true,
     failure: unknown = null,
     recognizedLive = false;
@@ -457,6 +461,12 @@ async function collectChainAttempt(
         if (provenance?.pagination && provenance.pagination !== selected?.pagination) return;
         if (provenance?.hostedGeneration && provenance.hostedGeneration !== hosted) return;
         if (decoded.result === 'too-large') throw new Error('PLATFORM_RESPONSE_TOO_LARGE');
+        if (canSkip && provenance?.pagination && (decoded.result === 'timeout' || decoded.result === 'read-failed')) {
+          // Keep collecting matching responses. A missing page still needs
+          // contiguous pagination or an explicitly recorded partial visit.
+          readIssue = decoded.result === 'timeout' ? 'PLATFORM_RESPONSE_TIMEOUT' : 'PLATFORM_RESPONSE_READ_FAILED';
+          return;
+        }
         if (decoded.result === 'timeout') throw new Error('PLATFORM_RESPONSE_TIMEOUT');
         if (decoded.result === 'read-failed') throw new Error('PLATFORM_RESPONSE_READ_FAILED');
         if (decoded.result !== 'json') return;
@@ -918,6 +928,26 @@ async function collectChainAttempt(
     enter('list');
     const visited = new Set(progress.items);
     const deferred = new Set<string>();
+    let consecutiveSkips = 0;
+    async function skipWork(item:string,reason:string,restore:()=>Promise<void>) {
+      await check();
+      selected = null;
+      await Promise.all(work);
+      if (failure) throw failure;
+      if (queue.length || accepted.length || overflowedItems.has(item) || runtime.remaining() <= 6500)
+        throw Error('PLATFORM_COLLECTION_BUDGET_EXHAUSTED');
+      enter('list');
+      await releaseItem();
+      runtime.searchContext?.(entry);
+      await operation(restore(),itemStageBudget(),'item-restore');
+      await pauseCollection('listRestored',[500,1500]);
+      await check();
+      if (failure) throw failure;
+      deferred.add(item);
+      actions++;
+      limits.skippedWork!(reason);
+      if (++consecutiveSkips >= 3) throw Error('PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED');
+    }
     for (
       let index = 0;
       (continuous || actions < limits.actions) && runtime.remaining() > 5000;
@@ -1035,6 +1065,7 @@ async function collectChainAttempt(
           }
         : null;
       const title = openedUnlinked?.title ?? (await card.innerText({ timeout: 1500 })).trim();
+      readIssue = '';
       enter('comments');
       selected = {
         item,
@@ -1054,6 +1085,7 @@ async function collectChainAttempt(
       if (!openedUnlinked) await pauseCollection('beforeWork', [500, 1500]);
       runtime.searchContext?.(null);
       observedItem = chain.observeItem?.(runtime, item);
+      const listUrl = page.url();
       const restore = openedUnlinked
         ? null
         : chain.openItem
@@ -1061,8 +1093,24 @@ async function collectChainAttempt(
               chain.openItem(runtime, link, item, card),
               scriptLimit('work.open', itemStageBudget()),
               'item-open',
-            )
+            ).catch(async (error: unknown) => {
+              if (!canSkip || !(error instanceof Error) || error.message !== 'PLATFORM_ITEM_OPEN_TIMEOUT')
+                throw error;
+              // No blind Escape on a failed click. Only move on if we never
+              // left the original verified search and no late navigation won.
+              await skipWork(item,error.message,async () => {
+                const search = page.locator(chain.search!);
+                await delay(500,undefined,{signal});
+                if (!permittedPlatformUrl(chain.platform,page.url()) || page.url() !== listUrl ||
+                    chain.item(page.url()) || await search.count() !== 1 ||
+                    await search.inputValue({timeout:1500}) !== entry ||
+                    await page.locator('#search-result-container:visible').count() !== 1)
+                  throw error;
+              });
+              return null;
+            })
           : (await card.click({ timeout: scriptLimit('work.open', 2000) }), null);
+      if (deferred.has(item)) continue;
       // The hook owns bounded installation and cleanup of any late listeners.
       // An outer race would lose the hook's returned disposer.
       if (chain.retainItem) retainedItem = await chain.retainItem(runtime, item);
@@ -1078,7 +1126,13 @@ async function collectChainAttempt(
         (chain.commentPagination || !observedCommentItems.has(item)) &&
         (continuous || actions < limits.actions)
       ) {
-        if (await operation(openComments(), scriptLimit('comments.read', 10000))) actions++;
+        try {
+          if (await operation(openComments(), scriptLimit('comments.read', 10000))) actions++;
+        } catch (error) {
+          if (!canSkip || !(error instanceof Error) || error.name !== 'TimeoutError') throw error;
+          await check();
+          readIssue = 'PLATFORM_COMMENT_PANEL_UNAVAILABLE';
+        }
       } else if (!openedUnlinked && !chain.openComments && chain.commentButton) {
         const button = page.locator(chain.commentButton).filter({ visible: true });
         const entry = runtime.release && chain.platform === 'kuaishou'
@@ -1235,6 +1289,10 @@ async function collectChainAttempt(
             );
             continue;
           }
+          if (canSkip && restore && (stalled >= 3 || scrolls >= 80) && runtime.remaining() > 6500) {
+            await skipWork(item,readIssue || 'PLATFORM_COMMENT_UNCONFIRMED',restore);
+            continue;
+          }
           return finish(runtime.remaining() <= 6500 ? 'BUDGET_EXHAUSTED' : 'COMMENTS_UNCONFIRMED');
         }
       }
@@ -1327,6 +1385,7 @@ async function collectChainAttempt(
         return finish(!workConfirmed ? 'COMMENTS_UNCONFIRMED' : 'BUDGET_EXHAUSTED');
       }
       visited.add(item);
+      consecutiveSkips = 0;
       progress.processedItems = (progress.processedItems ?? 0) + 1;
       if (continuous) {
         if (visited.size > 50) visited.delete(visited.values().next().value!);

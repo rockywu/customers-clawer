@@ -87,3 +87,15 @@ func TestDeletedAcquisitionRejectsClaimAndKeepsPendingArchive(t *testing.T) {
 	a.ack(pending, 200)
 	a.claim(pending.ID, 0, 409)
 }
+
+func TestBlockedDraftCannotCarryMessage(t *testing.T) {
+	v := Lead{Subject: "s", CommentID: "id", Source: "https://www.douyin.com/video/1", Profile: "https://www.douyin.com/user/test",
+		Detail: LeadDetail{Score: 1, Demand: "需求", Reason: "原因", Delivery: "blocked"}}
+	if !v.valid("douyin") {
+		t.Fatal("lost blocked draft lead")
+	}
+	v.Detail.Draft = "blocked"
+	if v.valid("douyin") {
+		t.Fatal("archived forbidden draft")
+	}
+}

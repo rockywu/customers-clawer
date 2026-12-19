@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,10 +17,11 @@ import (
 )
 
 type receipt struct {
-	digest   [32]byte
-	status   int
-	response []byte
-	expires  time.Time
+	digest     [32]byte
+	wireDigest [32]byte
+	status     int
+	response   []byte
+	expires    time.Time
 }
 
 type server struct {
@@ -37,6 +39,7 @@ func NewHandler(model *MiniMax, token string) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"status":"ok"}`)
 	})
+	mux.HandleFunc("POST /api/receipt", s.handle)
 	mux.HandleFunc("POST /api/search", s.handle)
 	mux.HandleFunc("POST /api/analyze", s.handle)
 	mux.HandleFunc("POST /api/reply", s.handle)
@@ -64,6 +67,10 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 128<<10))
 	if err != nil {
 		failure(w, 413, "invalid_body")
+		return
+	}
+	if r.URL.Path == "/api/receipt" {
+		s.lookup(w, body)
 		return
 	}
 	var id, model string
@@ -152,12 +159,14 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 		failure(w, 429, "service_busy")
 		return
 	}
-	record := &receipt{digest: digest}
+	record := &receipt{digest: digest, wireDigest: sha256.Sum256(body)}
 	s.receipts[key] = record
 	s.active++
 	s.mu.Unlock()
 
-	value, err := work(r.Context())
+	// A dropped local connection must not discard an already submitted model result.
+	// The provider client has its own bounded deadline.
+	value, err := work(context.WithoutCancel(r.Context()))
 	status := http.StatusOK
 	if err != nil {
 		switch {
@@ -189,4 +198,37 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	w.WriteHeader(status)
 	w.Write(data)
+}
+
+// A read-only probe cannot reserve a slot or trigger a paid request, even
+// after process restart. Bind it to the exact bytes sent by this worker.
+func (s *server) lookup(w http.ResponseWriter, body []byte) {
+	var probe struct {
+		Op     string `json:"op"`
+		ID     string `json:"requestId"`
+		Digest string `json:"digest"`
+	}
+	if decodeStrict(body, &probe) != nil || !requestID.MatchString(probe.ID) ||
+		(probe.Op != "analyze" && probe.Op != "search" && probe.Op != "reply") || len(probe.Digest) != 64 {
+		failure(w, 400, "invalid_input")
+		return
+	}
+	s.mu.Lock()
+	rec := s.receipts["/api/"+probe.Op+"/"+probe.ID]
+	if rec == nil || (rec.status != 0 && !time.Now().Before(rec.expires)) {
+		s.mu.Unlock()
+		failure(w, 404, "receipt_missing")
+		return
+	}
+	cached := *rec
+	s.mu.Unlock()
+	if hex.EncodeToString(cached.wireDigest[:]) != probe.Digest {
+		failure(w, 409, "request_id_conflict")
+	} else if cached.status == 0 {
+		failure(w, 409, "in_progress")
+	} else {
+		w.Header().Set("X-Idempotent-Replay", "true")
+		w.WriteHeader(cached.status)
+		w.Write(cached.response)
+	}
 }

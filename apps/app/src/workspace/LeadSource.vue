@@ -52,7 +52,8 @@ async function copy(value: string, label: string) {
 		<div v-if="lead.detail?.reason" class="small">
 			<b>客户需求</b> {{ lead.detail.demand }} · {{ lead.detail.reason }}
 		</div>
-		<div v-if="lead.detail?.draft" class="response">
+		<span v-if="lead.detail?.delivery === 'blocked'" class="small warn-text">{{ DELIVERY.blocked }}</span>
+		<div v-else-if="lead.detail?.draft" class="response">
 			<div class="address">
 				<b :class="{ 'bad-text': lead.detail.delivery === 'unknown' }">
 					{{ lead.detail.channel === 'private_message' ? '私信' : '评论' }} ·

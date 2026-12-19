@@ -445,6 +445,18 @@ const dialogOpen = computed(
 			(query.value.new || data.tasks.some(({ id }) => String(id) === query.value.open))) ||
 		(page.value === 'schedules' && (query.value.edit === 'new' || schedules.value[query.value.edit ?? ''])),
 );
+// Present each event once. Never displace an open form or another task.
+const seenWaits = new Set<string>();
+watch([() => data.tasks, dialogOpen], () => {
+	for (const task of data.tasks) {
+		const event = task.aiWait?.event;
+		if (!event || seenWaits.has(event)) continue;
+		if (dialogOpen.value && (page.value !== 'tasks' || query.value.open !== String(task.id))) continue;
+		seenWaits.add(event);
+		if (!dialogOpen.value) navigate('tasks', { open: String(task.id) });
+		break;
+	}
+});
 let dialogTrigger: HTMLElement | null;
 watch(
 	() => !!dialogOpen.value,
@@ -1183,6 +1195,7 @@ const settings = [
 		@start="startTask"
 		@run-schedule="runSchedule"
 		@stop="stopTask"
+		@continue-ai="(id, event, retry) => action('continue_ai', { id, event, retry })"
 		@delete-task="deleteTask"
 		@restart-task="restartTask"
 		@copy-lead="copyLead"

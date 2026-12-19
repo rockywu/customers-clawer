@@ -56,6 +56,9 @@ export interface Account {
 	removed?: boolean;
 }
 export interface Task {
+	skipped?: number;
+	skipReason?: string | null;
+	aiWait?: { event: string; op: string; code: string; reason: string; waits: number; allowNew: boolean } | null;
 	workflowVersion?: string;
 	workflowNode?: string | null;
 	diagnosticCode?: string | null;
@@ -123,7 +126,7 @@ export interface ScheduleRun {
 	state: keyof typeof RUN_STATES;
 	reason: string;
 }
-export const DELIVERY = { draft: '草稿', unknown: '结果待核实，勿重复发送', verified: '已确认发送' };
+export const DELIVERY = { blocked: '草稿未通过检查，已保留线索', draft: '草稿', unknown: '结果待核实，勿重复发送', verified: '已确认发送' };
 export const ARCHIVE = { pending: '待归档', saved: '服务端已保存', local: '仅本机' };
 export const INTENT = ['未评估', '一般需求', '明确咨询', '高意向'];
 export interface Lead {

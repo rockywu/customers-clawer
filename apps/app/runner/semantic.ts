@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -12,36 +12,60 @@ export type AISettings = {
 };
 export type Selection = { match: string; reason: string; demand: string; scenario: number; score: number };
 
-// Only the task host talks to the loopback API. Neither credential is in the
-// signed bundle, browser page, IPC response, diagnostic log or task JSON.
-export async function infer(op: 'search' | 'analyze' | 'reply', input: object, signal: AbortSignal, requestId = randomUUID()) {
-  if (op !== 'search' && op !== 'analyze' && op !== 'reply') throw Error('AI_INVALID');
+export type Operation = 'search' | 'analyze' | 'reply';
+export type Probe = { op: Operation; requestId: string; digest: string };
+export function request(op: Operation, input: object, requestId: string = randomUUID()) {
+  if (!['search','analyze','reply'].includes(op)) throw Error('AI_INVALID');
   const body = JSON.stringify({ ...input, requestId });
   if (Buffer.byteLength(body) > 128 * 1024) throw Error('AI_INVALID');
+  return {body, probe: {op, requestId, digest: createHash('sha256').update(body).digest('hex')}};
+}
+
+const reasons: Record<string,string> = {
+  unauthorized:'AI_AUTH', minimax_auth_failed:'AI_AUTH', minimax_quota:'AI_QUOTA',
+  service_busy:'AI_BUSY', minimax_rate_limited:'AI_BUSY', minimax_offline:'AI_OFFLINE',
+  invalid_model_output:'AI_OUTPUT', model_output_truncated:'AI_OUTPUT', model_output_incomplete:'AI_OUTPUT',
+  minimax_unavailable:'AI_PROVIDER', minimax_result_unknown:'AI_UNKNOWN',
+  in_progress:'AI_PENDING', receipt_missing:'AI_MISSING', request_id_conflict:'AI_CONFLICT',
+  invalid_input:'AI_INVALID', invalid_json:'AI_INVALID', invalid_body:'AI_INVALID', invalid_request_id:'AI_INVALID',
+};
+
+// Only the host has the credential. An ambiguous transport error after
+// dispatch must never be treated as proof that the model was not called.
+export async function post(path: Operation | 'receipt', body: string, signal: AbortSignal, timeout = 98000) {
+  signal.throwIfAborted();
+  let token: string;
   try {
-    const token = (
-      process.env.CUSTOMERS_CLAWER_TOKEN ||
-      (await readFile(
-        join(homedir(), '.config', 'codex', 'secrets', 'customers-clawer-service-token'),
-        'utf8',
-      ))
-    ).trim();
-    if (!token) throw Error('AI_OFFLINE');
-    const response = await fetch('http://127.0.0.1:17836/api/' + op, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      redirect: 'error',
-      body,
-      signal: AbortSignal.any([signal, AbortSignal.timeout(98000)]),
+    token = (process.env.CUSTOMERS_CLAWER_TOKEN || await readFile(
+      join(homedir(), '.config', 'codex', 'secrets', 'customers-clawer-service-token'), 'utf8',
+    )).trim();
+  } catch {
+    throw Error('AI_AUTH');
+  }
+  if (!token) throw Error('AI_AUTH');
+  signal.throwIfAborted();
+  try {
+    const response = await fetch('http://127.0.0.1:17836/api/' + path, {
+      method:'POST', headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      redirect:'error', body, signal:AbortSignal.any([signal,AbortSignal.timeout(timeout)]),
     });
-    if (!response.ok)
-      throw Error(
-        response.status === 504 ? 'AI_UNKNOWN' : response.status === 502 ? 'AI_PROVIDER' : 'AI_INVALID',
-      );
-    return await response.json();
+    const data = await response.json();
+    if (!response.ok) {
+      const reason = data?.error;
+      throw Error(typeof reason === 'string' && Object.hasOwn(reasons,reason) ? reasons[reason] : 'AI_UNKNOWN');
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('AI_UNKNOWN');
+    return data;
   } catch (err) {
     signal.throwIfAborted();
     if (err instanceof Error && err.message.startsWith('AI_')) throw err;
-    throw Error(err instanceof Error && err.name === 'TimeoutError' ? 'AI_UNKNOWN' : 'AI_OFFLINE');
+    if (err instanceof Error && (err.cause as NodeJS.ErrnoException)?.code === 'ECONNREFUSED')
+      // A refused lookup proves nothing about the earlier inference.
+      throw Error(path === 'receipt' ? 'AI_TRANSPORT' : 'AI_OFFLINE');
+    throw Error('AI_TRANSPORT');
   }
+}
+
+export function infer(op: Operation, input: object, signal: AbortSignal, requestId?: string) {
+  return post(op,request(op,input,requestId).body,signal);
 }

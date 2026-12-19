@@ -40,6 +40,15 @@ export function deliveryLedger(
     )
       throw Error('INVALID_JOB');
   }
+  async function blockDraft(c: Candidate) {
+    if (!task?.ai || task.ai.send || task.channel === 'manual') throw Error('INVALID_JOB');
+    await recheck();
+    const result = db.prepare(`UPDATE leads SET workflow_pending=0,detail=json_set(detail,'$.delivery','blocked')
+      WHERE job=? AND subject=? AND comment_id=? AND comment=? AND json_extract(detail,'$.contentId')=?
+      AND workflow_pending=1 AND json_extract(detail,'$.delivery') IS NULL`)
+      .run(job,c.subject,c.id,c.text,c.item);
+    if (!result.changes) throw Error('INVALID_JOB');
+  }
   // Reserving and marking unknown is atomic. A crash or an ambiguous platform
   // receipt never permits a duplicate send, even from a different task.
   async function reserve(c: Candidate, text: string) {
@@ -87,5 +96,5 @@ export function deliveryLedger(
     )
       throw Error('PLATFORM_SEND_RESULT_UNKNOWN');
   }
-  return { draft, reserve, verify };
+  return { draft, blockDraft, reserve, verify };
 }

@@ -1,9 +1,9 @@
 import { deliveryLedger } from './delivery-ledger.js';
-import { infer, type AISettings, type Selection } from './semantic.js';
+import type { AISettings, Selection } from './semantic.js';
 import { JobTrace } from './diagnostics.js';
 import { loadWorkflow, type WorkflowPackage } from './workflow-package.js';
 import { executeWorkflow } from './workflow.mjs';
-import { workflowAI } from './workflow-ai.js';
+import { runAI, aiErrors } from './workflow-ai.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -305,7 +305,8 @@ async function run() {
   async function recheck(beforeGuard = false) {
     if (beforeGuard) authorized();
     else await check();
-    if (!verified || (await session()) !== verified.initial) throw Error('CHANGED');
+    if (!verified || (plan && new URL(page.url()).origin !== 'https://www.'+platform+'.com') ||
+        (await session()) !== verified.initial) throw Error('CHANGED');
     authorized();
     if (
       !db
@@ -331,16 +332,26 @@ async function run() {
     )
       throw Error('INVALID_JOB');
   }
-  const inferWorkflow = plan && workflowAI(db,job,signal);
+  let aiTimeout = 98000;
   async function ai(op: 'search' | 'analyze' | 'reply', input: object) {
     if (!task?.ai || (op === 'reply' && task.channel === 'manual')) throw Error('INVALID_JOB');
     const beforeGuard = op === 'search' && !guard && task.mode === 'keyword' && !task.source;
-    await recheck(beforeGuard);
-    const result = await (inferWorkflow ? inferWorkflow(op,input) : infer(op,input,signal));
-    await recheck(beforeGuard);
+    const source = new URL(page.url());
+    const verifyAI = async () => {
+      await recheck(beforeGuard);
+      if (plan && op !== 'search') {
+        const current = new URL(page.url());
+        if (current.pathname !== source.pathname || current.searchParams.getAll('modal_id').join() !== source.searchParams.getAll('modal_id').join())
+          throw Error('PLATFORM_SOURCE_MISMATCH');
+      }
+    };
+    const result = await runAI(db,job,op,input,{
+      signal,report,timeout:aiTimeout,check:verifyAI,
+    });
+    await verifyAI();
     return result;
   }
-  const { draft, reserve, verify } = deliveryLedger(db, job, platform, task, manualStart, async () => {
+  const { draft, blockDraft, reserve, verify } = deliveryLedger(db, job, platform, task, manualStart, async () => {
     await recheck();
     if (!verified) throw Error('CHANGED');
     return verified.identity.web_id;
@@ -429,7 +440,14 @@ async function run() {
       recordTerm,
       ai,
       draft,
+      blockDraft,
       savedDecision,
+      skippedWork(reason:string) {
+        authorized();
+        if (!db.prepare("UPDATE jobs SET skipped=skipped+1,skip_reason=? WHERE id=? AND state='running'").run(reason,job).changes)
+          throw Error('STOP');
+        report('已跳过无法读取的作品 · '+reason);
+      },
       savedCount: () => saved,
       pendingDrafts: () => !!db.prepare('SELECT 1 FROM leads WHERE job=? AND workflow_pending=1').get(job),
       reserve,
@@ -460,8 +478,10 @@ async function run() {
         signal,
         usedMs,
         usedSteps: Number(budget.workflow_steps),
-        before: (node: {id: string}, _current: AbortSignal, steps: number) => {
+        aiAttempts: true,
+        before: (node: {id: string; timeoutMs?: number}, _current: AbortSignal, steps: number) => {
           authorized();
+          aiTimeout = Math.min(node.timeoutMs ?? 98000,98000);
           if (!checkpoint.run(steps,usedMs+Math.floor(performance.now()-started),node.id,job).changes)
             throw Error('STOP');
         },
@@ -484,10 +504,14 @@ async function run() {
   if (!verified || (task && saved !== task.target)) throw Error('INSUFFICIENT');
 }
 const errors: Record<string, string> = {
-  AI_OFFLINE: '无法连接本机 AI 服务，请检查 17836 端口和访问令牌',
-  AI_UNKNOWN: 'AI 请求结果未确认，未自动重试，请先核对用量',
-  AI_INVALID: 'AI 配置或分析结果无效，未使用关键词代替筛选',
-  AI_PROVIDER: '模型调用失败或输出不完整，已保留有效线索',
+  ...aiErrors,
+  PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED:'多个作品评论读取失败，请检查评论区或平台脚本',
+  PLATFORM_COLLECTION_LIST_UNCONFIRMED:'无法确认更多搜索结果，已保留有效线索',
+  PLATFORM_COLLECTION_BUDGET_EXHAUSTED:'采集时间不足，已保留有效线索',
+  PLATFORM_ITEM_OPEN_TIMEOUT:'打开作品超时，无法确认搜索列表状态',
+  PLATFORM_ITEM_RESTORE_TIMEOUT:'未能返回原搜索列表，已停止采集',
+  PLATFORM_SOURCE_MISMATCH:'AI 处理期间作品发生变化，已停止采集',
+  PLATFORM_SEARCH_CONTEXT_MISMATCH:'搜索页面或关键词发生变化，已停止采集',
   REPLY_BLOCKED: '回复内容未通过检查，已保留线索',
   DELIVERY_DUPLICATE: '该客户已有发送记录或结果未确认，未重复发送',
   PLATFORM_SEND_RESULT_UNKNOWN: '发送结果未确认，请核实平台记录，勿重复发送',
@@ -566,7 +590,7 @@ try {
   db.exec('BEGIN IMMEDIATE');
   try {
     const stored = db.prepare("UPDATE jobs SET state=?, stage=? WHERE id=? AND state='running'").run(state, message, job);
-    if (stored.changes && state === 'done' && workflowSHA) {
+    if (stored.changes && state === 'done' && task?.ai) {
       db.prepare('DELETE FROM workflow_ai WHERE job=?').run(job);
       db.prepare('UPDATE jobs SET workflow_steps=0,workflow_ms=0,workflow_node=NULL WHERE id=?').run(job);
     }

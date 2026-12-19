@@ -200,6 +200,9 @@ func (in ReplyInput) draft(content string) (Reply, error) {
 		}
 		text = strings.TrimSpace(result.Text)
 	}
+	if in.Instruction != "" && (!validText(text, 100) || strings.ContainsAny(text, "\r\n\t")) {
+		return Reply{}, errInvalidOutput
+	}
 	if !validText(text, 500) || strings.HasPrefix(text, "[") || strings.Contains(text, "```") {
 		return Reply{}, errInvalidOutput
 	}

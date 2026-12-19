@@ -88,13 +88,13 @@ for (const scenario of cases) test(`leased worker leaves no workflow copy when $
     const db = new DatabaseSync(join(store,'collection.sqlite'));
     db.exec(`CREATE TABLE jobs(id INTEGER PRIMARY KEY, platform TEXT, config TEXT, owner TEXT,
       account_id TEXT,schedule_id TEXT,workflow_sha TEXT,root_job INTEGER,attempt_id TEXT,state TEXT,
-      workflow_steps INTEGER DEFAULT 0,workflow_ms INTEGER DEFAULT 0,workflow_node TEXT,
+      workflow_steps INTEGER DEFAULT 0,workflow_ms INTEGER DEFAULT 0,workflow_node TEXT,ai_wait TEXT,
       stage TEXT,reads INTEGER DEFAULT 0,diagnostic TEXT,nickname TEXT,verified INTEGER DEFAULT 0);
       CREATE TABLE platform_accounts(id TEXT,platform TEXT,owner TEXT,removed INTEGER,nickname TEXT,verified_at INTEGER);
       CREATE TABLE leads(job INTEGER,subject TEXT,name TEXT,comment TEXT,profile TEXT,source TEXT,comment_id TEXT,
         published TEXT,detail TEXT,workflow_pending INTEGER DEFAULT 0,workflow_scenario INTEGER,
         acquisition_attempt TEXT,PRIMARY KEY(job,subject));
-      CREATE TABLE workflow_ai(job INTEGER,fingerprint TEXT,request_id TEXT,result TEXT,PRIMARY KEY(job,fingerprint));
+      CREATE TABLE workflow_ai(job INTEGER,fingerprint TEXT,request_id TEXT,result TEXT,probe TEXT,PRIMARY KEY(job,fingerprint));
       INSERT INTO platform_accounts VALUES('legacy-douyin','douyin','owner',0,NULL,0);
       INSERT INTO leads(job,subject) VALUES(1,'prior-result');`);
     db.prepare("INSERT INTO jobs(id,platform,config,owner,account_id,workflow_sha,attempt_id,state) VALUES(1,'douyin',?,'owner','legacy-douyin',?,'attempt','running')")

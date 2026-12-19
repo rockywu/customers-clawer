@@ -240,5 +240,6 @@ clawer_post reply '{
 - v3 返回 `plan.kind = "lead_selection"`，`plan.selections` 按意向排序，每人最多一条，包含 `commentId` 与 `reason`。无合适人选返回空数组。`intentScores.byCommentId` 按原评论 ID 给出 1 一般相关、2 明确咨询、3 询价或购买意向。
 - `POST /api/reply` 默认使用 `MiniMax-M4`。传入一条 `comment`，通过 `channel` 选择 `comment_reply` 公开回复或 `private_message` 私信，返回 `commentId`、`channel` 和 `text`。可用 `instruction` 指定脚本的回复要求。
 - 分析与回复均需非空 `persona` 对象及 `requestId`，可用 `model` 指定以上任一模型。请求体上限 128 KiB，单次上游超时 90 秒。模型会收到人设、作品文字和评论正文，分析还会附带候选编号、筛选词以及场景条件或 v3 数量限制。评论 ID、视频 ID 和 URL 由服务端保留。
+- `POST /api/receipt` 只查回执，使用相同 Bearer 凭据，提交 `op`（search、analyze 或 reply）、`requestId` 和 `digest`（原始 JSON 请求体字节的 SHA-256 小写十六进制）。返回原 HTTP 状态和结果。处理中或摘要冲突返回 409，缺失或过期返回 404，任何情况下都不会发起模型调用。404 不能证明原请求未计费。详见[运行器的等待策略](../../docs/workflow/runtime.md#2026-12-19-ai-服务等待与人工继续)。
 - 同一接口内每次新操作使用新的 `requestId`，允许 1～128 个英文字母、数字和 `._:-`。同一进程保存已完成结果 15 分钟，重放时带有 `X-Idempotent-Replay: true`。同 ID 不同内容返回 409，同 ID 正在处理也返回 409。重启或到期会丢失记录，超时后请先核对上游用量。
 - 400 表示输入无效，401 表示本地令牌无效，413 表示请求过大，415 表示格式错误，429 表示限流或服务繁忙，502 表示上游拒绝或返回内容校验失败，504 表示模型调用结果不明。服务不会自动重试。

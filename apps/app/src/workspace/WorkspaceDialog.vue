@@ -60,6 +60,7 @@ const emit = defineEmits<{
 	updateAccount: [string, string, number];
 	start: [Draft];
 	stop: [number];
+	continueAi: [number, string, boolean];
 	deleteTask: [number];
 	restartTask: [number, boolean];
 	runSchedule: [string];
@@ -67,6 +68,7 @@ const emit = defineEmits<{
 }>();
 const account = computed(() => props.accounts[props.query.open ?? '']);
 const task = computed(() => props.data.tasks.find((item) => String(item.id) === props.query.open));
+const confirmAi = ref('');
 const taskAccount = computed(() => (task.value ? props.accounts[task.value.account] : undefined));
 const taskLeads = computed(() => props.data.leads.filter((item) => item.task === task.value?.id).slice(0, 8));
 const accountTasks = computed(() =>
@@ -466,6 +468,18 @@ onUnmounted(() => {
 			</header>
 			<div class="scroll">
 				<p v-if="status" role="status" class="bad-text">{{ status }}</p>
+				<div v-if="task.aiWait" class="card" role="alert" style="padding: 14px">
+					<strong>等待 AI 服务 · {{ task.aiWait.op }}</strong>
+					<p>{{ task.aiWait.reason }}（{{ task.aiWait.code }}） · 已自动等待 {{ task.aiWait.waits }} 次</p>
+					<p v-if="task.aiWait.allowNew">确认继续只核对原请求。重新调用可能重复计费，请先核对用量。</p>
+					<button class="btn primary" :disabled="!live || busy"
+						@click="$emit('continueAi', task.id, task.aiWait.event, false)">确认继续</button>
+					<template v-if="task.aiWait.allowNew">
+						<button v-if="confirmAi === task.aiWait.event" class="btn danger" :disabled="!live || busy"
+							@click="$emit('continueAi', task.id, task.aiWait.event, true)">确认承担可能的重复费用并重新调用</button>
+						<button v-else class="btn" :disabled="!live || busy" @click="confirmAi = task.aiWait.event">重新调用 AI</button>
+					</template>
+				</div>
 				<div class="kpis" style="grid-template-columns: repeat(3, 1fr)">
 					<div class="card kpi">
 						<small>已保存</small><b>{{ task.saved }}</b
@@ -499,6 +513,10 @@ onUnmounted(() => {
 							<td>
 								{{ task.workflowVersion ? 'JSON ' + task.workflowVersion : 'v' + task.scriptVersion }}<span v-if="task.acquisitionId" class="muted small"> · {{ task.acquisitionId }}</span>
 							</td>
+						</tr>
+						<tr v-if="task.skipped">
+							<td class="muted">跳过作品</td>
+							<td>{{ task.skipped }} 次 · 最近原因 {{ task.skipReason }}</td>
 						</tr>
 						<tr v-if="task.workflowNode || task.diagnosticCode">
 							<td class="muted">执行节点 / 诊断</td>

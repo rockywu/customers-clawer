@@ -283,7 +283,10 @@ export async function executeWorkflow(plan, inputs, operations, control) {
       [key, ['selector','instruction','name'].includes(key) ? v : read(v, data)]));
     let result;
     for (let attempt = 1;; attempt++) {
-      const timeout = n.timeoutMs ? AbortSignal.timeout(n.timeoutMs) : null;
+      // A recovery-capable host enforces the AI timeout on every HTTP
+      // attempt. Backoff and user decisions still consume the total budget.
+      const perRequest = control.aiAttempts && n.type.startsWith('ai.');
+      const timeout = n.timeoutMs && !perRequest ? AbortSignal.timeout(n.timeoutMs) : null;
       const active = timeout ? AbortSignal.any([signal,timeout]) : signal;
       try {
         if (n.type === 'start') result = {port:'ok'};

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -21,6 +22,8 @@ var (
 	errInvalid       = errors.New("invalid_input")
 	errInvalidOutput = errors.New("invalid_model_output")
 	errUnavailable   = errors.New("minimax_unavailable")
+	errQuota         = errors.New("minimax_quota")
+	errOffline       = errors.New("minimax_offline")
 	errRate          = errors.New("minimax_rate_limited")
 	errAuth          = errors.New("minimax_auth_failed")
 	errUnknown       = errors.New("minimax_result_unknown")
@@ -90,12 +93,18 @@ func (m *MiniMax) generate(ctx context.Context, model, prompt string, input any,
 	req.Header.Set("Content-Type", "application/json")
 	res, err := m.client.Do(req)
 	if err != nil {
+		var dial *net.OpError
+		if errors.As(err, &dial) && dial.Op == "dial" {
+			return "", errOffline
+		}
 		return "", errUnknown
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
 	case 401, 403:
 		return "", errAuth
+	case 402:
+		return "", errQuota
 	case 429:
 		return "", errRate
 	case 200:
@@ -113,6 +122,14 @@ func (m *MiniMax) generate(ctx context.Context, model, prompt string, input any,
 	var reply completion
 	if json.Unmarshal(body, &reply) != nil {
 		return "", errUnknown
+	}
+	switch reply.Base.Status {
+	case 1002, 1039:
+		return "", errRate
+	case 1004, 2049:
+		return "", errAuth
+	case 1008:
+		return "", errQuota
 	}
 	if reply.Base.Status != 0 || (len(reply.Error) > 0 && string(reply.Error) != "null") {
 		return "", errUnavailable

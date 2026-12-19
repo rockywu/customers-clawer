@@ -9,6 +9,8 @@ import { generateReply } from './answer.js';
 import { checkReply } from './reply-check.js';
 
 type WorkflowHost = Host & {
+  skippedWork(reason:string):void;
+  blockDraft(candidate:Row['candidate']):Promise<void>;
   savedCount(): number;
   pendingDrafts(): boolean;
   savedDecision(candidate: Row['candidate']): Omit<Decision,'index'> | undefined;
@@ -51,6 +53,7 @@ function stream(host: WorkflowHost, term: string, search: string, cards: string)
     {page: host.page, signal, check, remaining: host.remaining},
     term,
     {
+      skippedWork:host.skippedWork,
       untilTarget:true, actions:0, scans:0, target:host.task!.target,
       selectBatch: async (rows) => {
         const ack = Promise.withResolvers<void>();
@@ -106,7 +109,7 @@ export function browserWorkflow(host: WorkflowHost) {
   let lead: Match | undefined;
   let choice: NonNullable<ReturnType<typeof strategy>> | undefined;
   let candidateText: string | undefined;
-  let checked: {owner: Match; text: string} | undefined;
+  let checked: {owner: Match; text: string|null} | undefined;
   function requireLead(value: Match) {
     if (!lead || value !== lead || !matches.has(value)) throw Error('SCRIPT_INVALID');
     return lead;
@@ -210,13 +213,19 @@ export function browserWorkflow(host: WorkflowHost) {
     },
     'reply.check': async ({text,settings: input}: {text:string;settings:unknown}) => {
       if (input !== settings || !lead || !choice || text !== candidateText) throw Error('SCRIPT_INVALID');
-      checked = {owner:lead,text:checkReply(text,settings.forbidden)};
+      try {
+        checked = {owner:lead,text:checkReply(text,settings.forbidden)};
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== 'REPLY_BLOCKED') throw error;
+        checked = {owner:lead,text:null};
+      }
       return output('ok','reply',checked);
     },
     'draft.save': async ({lead: selected,reply}: {lead:Match;reply:unknown}) => {
       const match = requireLead(selected);
       if (!checked || checked !== reply || checked.owner !== match) throw Error('SCRIPT_INVALID');
-      await host.draft(match.row.candidate,checked.text);
+      if (checked.text === null) await host.blockDraft(match.row.candidate);
+      else await host.draft(match.row.candidate,checked.text);
       checked = undefined;
       return ok;
     },

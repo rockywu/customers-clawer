@@ -49,3 +49,20 @@ test('draft, reservation, uncertain and confirmed are distinct; never resend aft
     db.close();
   }
 });
+
+test('blocked draft releases only its own pending lead without creating a delivery',async()=>{
+  const db=new DatabaseSync(':memory:');
+  try {
+    db.exec(`CREATE TABLE leads(job INTEGER,subject TEXT,comment_id TEXT,comment TEXT,detail TEXT,workflow_pending INTEGER);
+      INSERT INTO leads VALUES(1,'s','c','question','{"contentId":"work"}',1)`);
+    const c={subject:'s',id:'c',text:'question',item:'work'};
+    const make=send=>deliveryLedger(db,'1','douyin',{channel:'comment_reply',ai:{send}},true,async()=>'owner');
+    await assert.rejects(make(true).blockDraft(c),/INVALID_JOB/);
+    await assert.rejects(make(false).blockDraft({...c,item:'wrong'}),/INVALID_JOB/);
+    await make(false).blockDraft(c);
+    const row=db.prepare('SELECT detail,workflow_pending FROM leads').get();
+    assert.equal(row.workflow_pending,0);
+    assert.deepEqual(JSON.parse(row.detail),{contentId:'work',delivery:'blocked'});
+    await assert.rejects(make(false).blockDraft(c),/INVALID_JOB/);
+  } finally {db.close();}
+});

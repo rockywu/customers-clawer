@@ -269,6 +269,11 @@ pub(super) enum Action {
     RunSchedule {
         id: String,
     },
+    ContinueAi {
+        id: i64,
+        event: String,
+        retry: bool,
+    },
     RestartTask {
         id: i64,
         replace: bool,
@@ -376,6 +381,9 @@ fn perform(
         Action::Start { form } => {
             form.validate_accounts(&db)?;
             return start_tasks(app, current, workers, &db, &form, None);
+        }
+        Action::ContinueAi { id, event, retry } => {
+            decide_ai(&db, id, &event, retry)?;
         }
         Action::RestartTask { id, replace } => {
             let job = jobs::restart(app, current, workers, id, replace)?;
@@ -677,6 +685,22 @@ pub(super) async fn snapshot(
         read_snapshot(&current.store, &workers)
     })
 }
+// Bind each decision to one live wait in this software user's database.
+fn decide_ai(db: &Connection, id: i64, event: &str, retry: bool) -> Result<(), String> {
+    let changed = db
+        .execute(
+            "UPDATE jobs SET ai_wait=json_set(ai_wait,'$.decision',?1)
+        WHERE id=?2 AND state='running' AND verified=1 AND worker_exited=0 AND deleted_at IS NULL
+        AND json_extract(ai_wait,'$.event')=?3 AND json_extract(ai_wait,'$.decision') IS NULL
+        AND (?1='check' OR json_extract(ai_wait,'$.allowNew')=1)",
+            params![if retry { "new" } else { "check" }, id, event],
+        )
+        .map_err(|_| STORE)?;
+    if changed != 1 {
+        return Err("该等待已结束或已处理，请刷新任务状态。".into());
+    }
+    Ok(())
+}
 fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String> {
     let db = jobs::open(store)?;
     jobs::reconcile_closed(&db, store, workers)?;
@@ -691,7 +715,8 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
     let mut login_stages = HashMap::new();
     let mut last_run = HashMap::new();
     let mut stmt=db.prepare("SELECT id,account_id,config,state,stage,reads,created,script_version,schedule_id,acquisition_id,
-        deleted_at IS NOT NULL,delete_retry IS NOT NULL,workflow_revision,worker_exited,workflow_node,json_extract(diagnostic,'$.code')
+        deleted_at IS NOT NULL,delete_retry IS NOT NULL,workflow_revision,worker_exited,workflow_node,json_extract(diagnostic,'$.code'),
+        CASE WHEN state='running' AND worker_exited=0 AND json_extract(ai_wait,'$.decision') IS NULL THEN ai_wait END,skipped,skip_reason
         FROM jobs WHERE account_id IS NOT NULL ORDER BY id DESC").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     while let Some(r) = rows.next().map_err(|_| STORE)? {
@@ -711,6 +736,11 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
         let exited: bool = r.get(13).map_err(|_| STORE)?;
         let node: Option<String> = r.get(14).map_err(|_| STORE)?;
         let error_code: Option<String> = r.get(15).map_err(|_| STORE)?;
+        let wait: Option<String> = r.get(16).map_err(|_| STORE)?;
+        let wait: Option<Value> = wait
+            .map(|v| serde_json::from_str(&v))
+            .transpose()
+            .map_err(|_| STORE)?;
         let state = if raw_state == "stopping" {
             "running"
         } else {
@@ -739,7 +769,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                 tasks.push(json!({"id":id,"account":account,"mode":draft.mode,"source":draft.source,
                     "goal":draft.ai.as_ref().map(|a|&a.target),"target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
                     "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition,
-                    "workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.is_some() && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
+                    "skipped":r.get::<_,i64>(17).map_err(|_|STORE)?,"skipReason":r.get::<_,Option<String>>(18).map_err(|_|STORE)?,"aiWait":wait,"workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.is_some() && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
                 Some(index)
             };
             jobs_by_id.insert(id, (account, created, index, draft.mode, draft.source));
@@ -864,6 +894,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ai_decision_is_live_scoped_and_single_use() {
+        let store =
+            DraftStore(std::env::temp_dir().join(uuid::Uuid::new_v4().simple().to_string()));
+        let db = jobs::open(&store).unwrap();
+        db.execute(
+            "INSERT INTO jobs(id,platform,verified,ai_wait) VALUES(1,'douyin',1,?)",
+            [json!({"event":"one","allowNew":false}).to_string()],
+        )
+        .unwrap();
+        assert!(decide_ai(&db, 2, "one", false).is_err());
+        assert!(decide_ai(&db, 1, "old", false).is_err());
+        assert!(decide_ai(&db, 1, "one", true).is_err());
+        decide_ai(&db, 1, "one", false).unwrap();
+        assert!(decide_ai(&db, 1, "one", false).is_err());
+        db.execute(
+            "UPDATE jobs SET state='stopping',ai_wait=?",
+            [json!({"event":"two","allowNew":true}).to_string()],
+        )
+        .unwrap();
+        assert!(decide_ai(&db, 1, "two", true).is_err());
+        drop(db);
+        std::fs::remove_dir_all(store.0).unwrap();
+    }
+
+    #[test]
     fn deleted_task_keeps_leads_pending_archive_and_schedule_history() {
         let store =
             DraftStore(std::env::temp_dir().join(uuid::Uuid::new_v4().simple().to_string()));
@@ -887,8 +942,20 @@ mod tests {
              INSERT INTO schedule_runs(schedule_id,account_id,planned_at,state,reason,job)
                VALUES('schedule','legacy-douyin',42,'started','',1);"
         ).unwrap();
+        db.execute(
+            "UPDATE jobs SET skipped=2,skip_reason='PLATFORM_COMMENT_UNCONFIRMED' WHERE id=2",
+            [],
+        )
+        .unwrap();
         assert!(jobs::delete_task(&db, &workers, 2).is_err());
         assert!(jobs::delete_task(&db, &workers, 3).is_err());
+        db.execute("DELETE FROM jobs WHERE id=3", []).unwrap();
+        let snapshot = read_snapshot(&store, &workers).unwrap();
+        assert_eq!(snapshot["tasks"][0]["skipped"], 2);
+        assert_eq!(
+            snapshot["tasks"][0]["skipReason"],
+            "PLATFORM_COMMENT_UNCONFIRMED"
+        );
         assert!(jobs::delete_task(&db, &workers, 1).unwrap());
         assert!(jobs::delete_task(&db, &workers, 1).unwrap());
         let retained: String = db

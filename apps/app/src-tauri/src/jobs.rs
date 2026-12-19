@@ -220,6 +220,15 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
             "ALTER TABLE jobs ADD COLUMN workflow_ms INTEGER NOT NULL DEFAULT 0",
         ),
         (
+            "skipped",
+            "ALTER TABLE jobs ADD COLUMN skipped INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "skip_reason",
+            "ALTER TABLE jobs ADD COLUMN skip_reason TEXT",
+        ),
+        ("ai_wait", "ALTER TABLE jobs ADD COLUMN ai_wait TEXT"),
+        (
             "workflow_node",
             "ALTER TABLE jobs ADD COLUMN workflow_node TEXT",
         ),
@@ -238,6 +247,17 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
          (state IN ('failed','stopped') OR (state='done' AND json_extract(diagnostic,'$.rule') IS NOT NULL));",
     )
     .map_err(|_| STORAGE)?;
+    if !db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('workflow_ai') WHERE name='probe')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )
+        .map_err(|_| STORAGE)?
+    {
+        db.execute_batch("ALTER TABLE workflow_ai ADD COLUMN probe TEXT")
+            .map_err(|_| STORAGE)?;
+    }
     for platform in [Platform::Douyin, Platform::Kuaishou] {
         let key = platform.key();
         let legacy = format!("legacy-{key}");
@@ -268,7 +288,7 @@ fn tombstone(db: &Connection, id: i64, queue_sync: bool) -> Result<(), String> {
     let changed = db.execute(
         "UPDATE jobs SET deleted_at=unixepoch(),
           delete_retry=CASE WHEN ?2 AND acquisition_id IS NOT NULL AND attempt_id IS NOT NULL THEN 0 END,
-          workflow_steps=0,workflow_ms=0,workflow_node=NULL,claim_nonce=NULL,claim_request=NULL,
+          workflow_steps=0,workflow_ms=0,workflow_node=NULL,ai_wait=NULL,claim_nonce=NULL,claim_request=NULL,
           config=json_object('platform',platform,'mode',json_extract(config,'$.mode'),
            'source',json_extract(config,'$.source'),'target',json_extract(config,'$.target'),
            'channel','manual','keywords',json('[]'),'perVideo',1)
@@ -574,16 +594,6 @@ pub(super) fn restart(
         .map_err(|_| STORAGE)?
         .ok_or("该任务还不能继续，请先核对停止状态。")?;
     let mut draft: Draft = serde_json::from_str(&config).map_err(|_| STORAGE)?;
-    if db
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM workflow_ai WHERE job=? AND result IS NULL)",
-            [id],
-            |r| r.get::<_, bool>(0),
-        )
-        .map_err(|_| STORAGE)?
-    {
-        return Err("已有 AI 请求的结果未确认，已保留线索，请核对用量后处理。".into());
-    }
     let metadata = session::send(&current.pipe, json!({"op":"workflow_version"}))?;
     let sha = metadata["workflowSha"]
         .as_str()
@@ -678,7 +688,7 @@ fn launch(
     let nonce = uuid::Uuid::new_v4().simple().to_string();
     let id = if let Some(resume) = same {
         if db.execute(
-            "UPDATE jobs SET state='running',stage='正在重新领取脚本',claim_nonce=coalesce(claim_nonce,?)
+            "UPDATE jobs SET state='running',ai_wait=NULL,stage='正在重新领取脚本',claim_nonce=coalesce(claim_nonce,?)
              WHERE id=? AND deleted_at IS NULL AND state IN ('failed','stopped') AND worker_exited=1 AND workflow_sha=? AND owner=?",
             params![nonce,resume.id,resume.sha,owner],
         ).map_err(|_| STORAGE)? != 1 { return Err("任务状态已变化，请刷新。".into()); }
@@ -753,6 +763,10 @@ fn launch(
         )
         .map_err(|_| STORAGE)?;
         if let Some(previous) = restart.as_ref().filter(|r| r.replace) {
+            // Retain only unresolved billing probes, never reuse the old
+            // workflow's decisions as output for a different script version.
+            tx.execute("UPDATE workflow_ai SET job=?,fingerprint='previous:'||request_id WHERE job=? AND result IS NULL",
+                params![id,previous.id]).map_err(|_|STORAGE)?;
             tombstone(&tx,previous.id,false)?;
         }
         tx.commit().map_err(|_| STORAGE)?;
@@ -850,7 +864,7 @@ fn launch(
               state=CASE WHEN state='stopping' AND ?1 THEN 'stopped' ELSE 'failed' END
               WHERE id=?2 AND state IN ('running','stopping')",params![clean,id]);
             let _ = db.execute(
-                "UPDATE jobs SET worker_exited=? WHERE id=?",
+                "UPDATE jobs SET ai_wait=NULL,worker_exited=? WHERE id=?",
                 params![clean, id],
             );
             if result.is_err() {

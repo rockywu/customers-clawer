@@ -67,7 +67,7 @@ func (v Lead) valid(platform string) bool {
 		return false
 	}
 	if d.Draft == "" {
-		return d.Delivery == "" && d.Receipt == "" && d.Channel == ""
+		return (d.Delivery == "" || (d.Delivery == "blocked" && d.Score > 0)) && d.Receipt == "" && d.Channel == ""
 	}
 	return (d.Channel == "comment_reply" || d.Channel == "private_message") &&
 		((d.Delivery == "verified" && d.Receipt != "") || ((d.Delivery == "draft" || d.Delivery == "unknown") && d.Receipt == ""))

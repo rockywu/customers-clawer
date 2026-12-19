@@ -53,12 +53,13 @@ pnpm dev
 ```sh
 pnpm --dir ../service/scripts/behaviors install --frozen-lockfile
 CI=true pnpm test:plugins
+CI=true pnpm --dir ../service/scripts/behaviors exec vitest run plugins/playwright-tools/tests/work-recovery.test.ts
 CI=true pnpm build:web
-CI=true node --test runner/program.test.mjs runner/diagnostics.test.mjs runner/delivery-ledger.test.mjs runner/workflow.test.mjs runner/workflow-worker.test.mjs
+CI=true node --test runner/workflow-ai.test.mjs runner/ai-dialog.test.mjs runner/program.test.mjs runner/diagnostics.test.mjs runner/delivery-ledger.test.mjs runner/workflow.test.mjs runner/workflow-worker.test.mjs
 CI=true cargo check --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-在仓库根目录执行 `go -C apps/service vet .` 检查服务接口。
+`ai-dialog.test.mjs` 使用已安装的 Chrome 检查构建后的任务等待弹窗，不访问真实平台。可在仓库根目录执行 `go -C apps/service vet .` 检查服务接口。
 
 ## 接入边界
 
