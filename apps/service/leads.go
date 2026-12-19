@@ -23,6 +23,7 @@ type Video struct {
 }
 
 type LeadInput struct {
+	Profile     *Profile       `json:"profile,omitempty"`
 	Instruction string         `json:"instruction,omitempty"`
 	Scenarios   []string       `json:"scenarios,omitempty"`
 	Version     int            `json:"version"`
@@ -87,6 +88,9 @@ func validComment(c Comment) bool {
 }
 
 func (in LeadInput) validate() error {
+	if in.Profile != nil && (in.Version != 4 || !in.Profile.valid()) {
+		return errInvalid
+	}
 	if (in.Version != 3 && in.Version != 4) || (in.Version == 3 && (in.Instruction != "" || len(in.Scenarios) > 0)) || in.Channel != "manual" || !in.Complete || len(in.Persona) == 0 ||
 		in.ReplyLimit < 1 || in.ReplyLimit > 50 || len(in.Comments) < 1 || len(in.Comments) > 1000 ||
 		len(in.Keywords) > 10 || in.PagesRead < 0 {

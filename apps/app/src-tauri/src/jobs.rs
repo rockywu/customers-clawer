@@ -510,7 +510,7 @@ fn config(platform: Platform, draft: Option<Draft>) -> Result<Option<String>, St
     ))
 }
 
-fn worker_command(node: PathBuf) -> Command {
+pub(super) fn worker_command(node: PathBuf) -> Command {
     let mut command = Command::new(node);
     #[cfg(windows)]
     {

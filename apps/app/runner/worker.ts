@@ -3,6 +3,7 @@ import type { AISettings, Selection } from './semantic.js';
 import { JobTrace } from './diagnostics.js';
 import { loadWorkflow, type WorkflowPackage } from './workflow-package.js';
 import { executeWorkflow } from './workflow.mjs';
+import { analysisInput, checkFit } from './profile.js';
 import { runAI, aiErrors } from './workflow-ai.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
@@ -288,7 +289,7 @@ async function run() {
     if (!item?.workflow_pending || item.comment_id !== candidate.id || item.comment !== candidate.text) return;
     const detail = JSON.parse(String(item.detail));
     if (detail.contentId !== candidate.item) return;
-    return {match:'yes',reason:detail.reason,demand:detail.demand,score:detail.score,scenario:Number(item.workflow_scenario)};
+    return {match:'yes',fit:detail.fit,reason:detail.reason,demand:detail.demand,score:detail.score,scenario:Number(item.workflow_scenario)};
   }
   function eligible(c: Candidate) {
     return (
@@ -345,7 +346,8 @@ async function run() {
           throw Error('PLATFORM_SOURCE_MISMATCH');
       }
     };
-    const result = await runAI(db,job,op,input,{
+    const payload = op === 'analyze' ? analysisInput(input,task.ai.profile) : input;
+    const result = await runAI(db,job,op,payload,{
       signal,report,timeout:aiTimeout,check:verifyAI,
     });
     await verifyAI();
@@ -369,6 +371,7 @@ async function run() {
         decision.scenario > task.ai.rules.length)
     )
       throw Error('AI_INVALID');
+    checkFit(task?.ai?.profile,decision?.fit,candidate.text);
     if (source.content.id !== candidate.item || !candidate.id || !candidate.subject)
       throw Error('INVALID_JOB');
     const pending = savedDecision(candidate);
@@ -404,6 +407,7 @@ async function run() {
             ...(decision
               ? {
                   score: decision.score,
+                  fit: decision.fit,
                   reason: decision.reason,
                   demand: decision.demand,
                   scenario: task?.ai?.rules[decision.scenario - 1]?.condition ?? '',

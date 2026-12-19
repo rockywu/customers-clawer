@@ -767,6 +767,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
             } else {
                 let index = tasks.len();
                 tasks.push(json!({"id":id,"account":account,"mode":draft.mode,"source":draft.source,
+                    "profile":draft.ai.as_ref().and_then(|a|a.profile.as_ref()),
                     "goal":draft.ai.as_ref().map(|a|&a.target),"target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
                     "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition,
                     "skipped":r.get::<_,i64>(17).map_err(|_|STORE)?,"skipReason":r.get::<_,Option<String>>(18).map_err(|_|STORE)?,"aiWait":wait,"workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.is_some() && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
@@ -892,6 +893,23 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_roundtrips_through_form_schedule_and_task() {
+        let profile = json!({"industry":"装修","version":1,"description":"设计需求","minimum":70,"clarity":40});
+        let raw = json!({"platform":"douyin","mode":"keyword","source":"装修","words":"",
+            "target":3,"accounts":["a"],"ai":{"target":"装修意向","profile":profile}});
+        let form: Form = serde_json::from_value(raw.clone()).unwrap();
+        let schedule: ScheduleForm = serde_json::from_value(raw).unwrap();
+        for value in [
+            serde_json::to_value(&form).unwrap(),
+            serde_json::to_value(&schedule).unwrap(),
+            serde_json::to_value(form.draft().unwrap()).unwrap(),
+        ] {
+            assert_eq!(value["ai"]["profile"], profile);
+            assert_eq!(value["ai"]["send"], false);
+        }
+    }
 
     #[test]
     fn ai_decision_is_live_scoped_and_single_use() {

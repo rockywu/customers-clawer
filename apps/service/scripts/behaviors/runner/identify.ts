@@ -16,6 +16,7 @@ export type Decision = {
   index: number;
   match: 'yes' | 'no' | 'unsure';
   score: number;
+  fit?: { total: number };
   demand: string;
   reason: string;
   scenario: number;
@@ -50,6 +51,7 @@ export function identifyRequest(ai: Settings, keywords: string[], rows: Row[], h
 }
 export function select(rows: Row[], decisions: Decision[], rules: Rule[]) {
   if (!Array.isArray(decisions) || decisions.length !== rows.length) throw Error('AI_INVALID');
+  const rank = (decision: Decision) => decision.fit?.total ?? decision.score;
   const best = new Map<string, { row: Row; decision: Decision }>();
   for (const [i, d] of decisions.entries()) {
     if (
@@ -68,9 +70,10 @@ export function select(rows: Row[], decisions: Decision[], rules: Rule[]) {
       throw Error('AI_INVALID');
     const row = rows[i],
       key = row.candidate.subject;
-    if ((best.get(key)?.decision.score ?? 0) < d.score) best.set(key, { row, decision: d });
+    const previous = best.get(key);
+    if (!previous || rank(previous.decision) < rank(d)) best.set(key, { row, decision: d });
   }
-  return [...best.values()].sort((a, b) => b.decision.score - a.decision.score);
+  return [...best.values()].sort((a, b) => rank(b.decision) - rank(a.decision));
 }
 export async function identify(host: Host, rows: Row[], hint?: string) {
   const task = host.task!,

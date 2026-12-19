@@ -3,14 +3,17 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import type { CustomerProfile, Fit } from './profile.js';
+
 export type AISettings = {
+  profile?: CustomerProfile;
   target: string;
   send: boolean;
   strict: boolean;
   forbidden: string;
   rules: { condition: string }[];
 };
-export type Selection = { match: string; reason: string; demand: string; scenario: number; score: number };
+export type Selection = { fit?: Fit; match: string; reason: string; demand: string; scenario: number; score: number };
 
 export type Operation = 'search' | 'analyze' | 'reply';
 export type Probe = { op: Operation; requestId: string; digest: string };
@@ -32,7 +35,7 @@ const reasons: Record<string,string> = {
 
 // Only the host has the credential. An ambiguous transport error after
 // dispatch must never be treated as proof that the model was not called.
-export async function post(path: Operation | 'receipt', body: string, signal: AbortSignal, timeout = 98000) {
+export async function post(path: Operation | 'receipt' | 'profile', body: string, signal: AbortSignal, timeout = 98000) {
   signal.throwIfAborted();
   let token: string;
   try {

@@ -1,6 +1,8 @@
 package control
 
 import (
+	"customers-clawer/service/internal/portrait"
+
 	"encoding/json"
 	"strings"
 	"testing"
@@ -32,6 +34,26 @@ func TestLeadArchive(t *testing.T) {
 		t.Fatal("archive mismatch")
 	}
 	other.get(rowURL, 404)
+	if strings.Contains(string(raw), `"fit"`) {
+		t.Fatal("legacy data changed")
+	}
+	scored := v
+	scored.Subject = "scored"
+	scored.Profile = "https://www.douyin.com/user/scored"
+	scored.Detail.Fit = portrait.Fit{Version: 1, Object: 30, Project: 15, Action: 15, Total: 60, Minimum: 60, Evidence: "课程"}
+	withScore := LeadBatch{rec.Attempt, "培训", []Lead{scored}}
+	withScore.Leads[0].Detail.Fit.Evidence = "不存在"
+	a.post(path, withScore, 400)
+	withScore.Leads[0] = scored
+	a.post(path, withScore, 200)
+	a.post(path, withScore, 200)
+	status, raw, err = a.send("GET", path+"/"+digest([]byte(scored.Subject)), nil)
+	must(t, err)
+	must(t, json.Unmarshal(raw, &out))
+	if status != 200 || out.Lead != scored {
+		t.Fatal("lost score")
+	}
+
 	batch.Leads[0].Comment = "覆盖"
 	a.post(path, batch, 409)
 	batch.Leads[0].Source = "https://www.douyin.com.invalid/"

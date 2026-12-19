@@ -7,22 +7,24 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"customers-clawer/service/internal/portrait"
 	bolt "go.etcd.io/bbolt"
 )
 
 // Business records must not go through the admin request or diagnostic logs.
 type LeadDetail struct {
-	Title     string `json:"title"`
-	ContentID string `json:"contentId"`
-	Observed  int64  `json:"observed"`
-	Reason    string `json:"reason"`
-	Demand    string `json:"demand"`
-	Scenario  string `json:"scenario"`
-	Score     int    `json:"score"`
-	Draft     string `json:"draft"`
-	Channel   string `json:"channel"`
-	Delivery  string `json:"delivery"`
-	Receipt   string `json:"receipt"`
+	Fit       portrait.Fit `json:"fit,omitzero"`
+	Title     string       `json:"title"`
+	ContentID string       `json:"contentId"`
+	Observed  int64        `json:"observed"`
+	Reason    string       `json:"reason"`
+	Demand    string       `json:"demand"`
+	Scenario  string       `json:"scenario"`
+	Score     int          `json:"score"`
+	Draft     string       `json:"draft"`
+	Channel   string       `json:"channel"`
+	Delivery  string       `json:"delivery"`
+	Receipt   string       `json:"receipt"`
 }
 type Lead struct {
 	Subject   string     `json:"subject"`
@@ -53,6 +55,9 @@ func platformLink(raw, platform string) bool {
 }
 func (v Lead) valid(platform string) bool {
 	d := v.Detail
+	if d.Fit != (portrait.Fit{}) && (d.Score == 0 || !d.Fit.Qualifies(v.Comment)) {
+		return false
+	}
 	for _, s := range []string{v.Subject, v.CommentID} {
 		if strings.TrimSpace(s) == "" || len(s) > 1024 || strings.ContainsRune(s, 0) {
 			return false

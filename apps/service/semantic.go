@@ -3,17 +3,20 @@ package service
 import (
 	"context"
 	"strings"
+
+	"customers-clawer/service/internal/portrait"
 )
 
 // Scenario numbers refer only to the ordered conditions in this request. Zero
 // means no rule applies. A matching customer need not match a reply rule.
 type Decision struct {
-	Index    int    `json:"index"`
-	Match    string `json:"match"`
-	Score    int    `json:"score"`
-	Scenario int    `json:"scenario"`
-	Demand   string `json:"demand"`
-	Reason   string `json:"reason"`
+	Fit      portrait.Fit `json:"fit,omitzero"`
+	Index    int          `json:"index"`
+	Match    string       `json:"match"`
+	Score    int          `json:"score"`
+	Scenario int          `json:"scenario"`
+	Demand   string       `json:"demand"`
+	Reason   string       `json:"reason"`
 }
 
 func (in LeadInput) decisions(rows []Decision) (Analysis, error) {
@@ -22,6 +25,9 @@ func (in LeadInput) decisions(rows []Decision) (Analysis, error) {
 	}
 	ordered := make([]Decision, len(rows))
 	for _, d := range rows {
+		if in.Profile == nil && d.Fit != (portrait.Fit{}) {
+			return Analysis{}, errInvalidOutput
+		}
 		if d.Index < 1 || d.Index > len(rows) || ordered[d.Index-1].Index != 0 || d.Scenario < 0 || d.Scenario > len(in.Scenarios) ||
 			!validText(d.Reason, 300) || len([]rune(d.Demand)) > 300 {
 			return Analysis{}, errInvalidOutput
@@ -67,9 +73,17 @@ func (m *MiniMax) identify(ctx context.Context, model string, in LeadInput, fact
 	facts["persona"] = map[string]string{"target": target}
 	facts["scenarios"] = in.Scenarios
 	delete(facts, "replyLimit")
-	text, err := m.generate(ctx, model, semanticPrompt(in.Instruction), facts, 8192)
+	prompt := semanticPrompt(in.Instruction)
+	if in.Profile != nil {
+		facts["profile"] = map[string]string{"industry": in.Profile.Industry, "description": in.Profile.Description}
+		prompt = fitPrompt
+	}
+	text, err := m.generate(ctx, model, prompt, facts, 8192)
 	if err != nil {
 		return Analysis{}, err
+	}
+	if in.Profile != nil {
+		return in.assess(text)
 	}
 	var result struct {
 		Decisions []Decision `json:"decisions"`

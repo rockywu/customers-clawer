@@ -44,6 +44,8 @@ test('identify only sends anonymous references and preserves candidate mapping',
     select(rows, decisions, ai.rules).map((v) => v.row),
     [rows[1], rows[3]],
   );
+  const ranked = decisions.map((d, i) => ({ ...d, fit: { total: [75, 60, 0, 90][i] } }));
+  assert.deepEqual(select(rows, ranked, ai.rules).map((v) => v.row), [rows[3], rows[0]]);
   assert.throws(() => select(rows, [yes, yes, ...decisions.slice(2)], ai.rules));
   assert.throws(() => select(rows, decisions.slice(1), ai.rules));
 });

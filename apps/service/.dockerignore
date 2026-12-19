@@ -6,6 +6,8 @@
 !cmd/**
 !internal/
 !internal/control/
+!internal/portrait/
+!internal/portrait/**
 !internal/control/**
 !deploy/
 !deploy/loopback.go

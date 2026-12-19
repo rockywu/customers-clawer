@@ -40,6 +40,7 @@ func NewHandler(model *MiniMax, token string) http.Handler {
 		io.WriteString(w, `{"status":"ok"}`)
 	})
 	mux.HandleFunc("POST /api/receipt", s.handle)
+	mux.HandleFunc("POST /api/profile", s.handle)
 	mux.HandleFunc("POST /api/search", s.handle)
 	mux.HandleFunc("POST /api/analyze", s.handle)
 	mux.HandleFunc("POST /api/reply", s.handle)
@@ -76,7 +77,15 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 	var id, model string
 	var work func(context.Context) (any, error)
 	var payload any
-	if r.URL.Path == "/api/search" {
+	if r.URL.Path == "/api/profile" {
+		var req profileInput
+		if decodeStrict(body, &req) != nil {
+			failure(w, 400, "invalid_json")
+			return
+		}
+		id, payload = req.RequestID, req
+		work = func(ctx context.Context) (any, error) { return s.model.profile(ctx, req) }
+	} else if r.URL.Path == "/api/search" {
 		var req searchInput
 		if decodeStrict(body, &req) != nil {
 			failure(w, 400, "invalid_json")
@@ -209,7 +218,7 @@ func (s *server) lookup(w http.ResponseWriter, body []byte) {
 		Digest string `json:"digest"`
 	}
 	if decodeStrict(body, &probe) != nil || !requestID.MatchString(probe.ID) ||
-		(probe.Op != "analyze" && probe.Op != "search" && probe.Op != "reply") || len(probe.Digest) != 64 {
+		(probe.Op != "profile" && probe.Op != "analyze" && probe.Op != "search" && probe.Op != "reply") || len(probe.Digest) != 64 {
 		failure(w, 400, "invalid_input")
 		return
 	}

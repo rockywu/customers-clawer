@@ -43,6 +43,7 @@ const props = defineProps<{
 	draft?: Draft;
 	prefill?: Draft;
 	live: boolean;
+	sessionId?: string;
 	busy: boolean;
 	status: string;
 }>();
@@ -430,6 +431,7 @@ onUnmounted(() => {
 			<div class="scroll">
 				<p v-if="status" role="status" class="bad-text">{{ status }}</p>
 				<TaskFieldsEditor
+					:session-id="sessionId"
 					v-model="taskDraft"
 					:accounts="availableAccounts"
 					hint="选中多个账号时，每个账号各跑一条任务，进度分开显示。"
@@ -507,6 +509,13 @@ onUnmounted(() => {
 						<tr v-if="task.goal">
 							<td class="muted">目标客户</td>
 							<td>{{ task.goal }}</td>
+						</tr>
+						<tr v-if="task.profile">
+							<td class="muted">客户画像 v{{ task.profile.version }}</td>
+							<td><b>{{ task.profile.industry }} · 匹配分 ≥ {{ task.profile.minimum }}</b>
+								<div class="small muted">原描述清晰度 {{ task.profile.clarity }}/100</div>
+								<div style="white-space:pre-wrap;overflow-wrap:anywhere">{{ task.profile.description }}</div>
+							</td>
 						</tr>
 						<tr v-if="task.scriptVersion">
 							<td class="muted">服务端脚本</td>
@@ -605,6 +614,7 @@ onUnmounted(() => {
 					>名称<input v-model="schedule.name" class="input" placeholder="例如：早间关键词找客" maxlength="80"
 				/></label>
 				<TaskFieldsEditor
+					:session-id="sessionId"
 					v-model="scheduleFields"
 					:accounts="availableAccounts"
 					hint="到点后每个账号各启动一条任务。账号忙、登录失效或达到每日上限时，按下方规则处理。"

@@ -1,3 +1,4 @@
+import type { CustomerProfile, Fit } from '../../runner/profile';
 export const DAY = 86_400_000;
 export const PLATFORMS = { douyin: '抖音', kuaishou: '快手' } as const;
 export const MODES = { keyword: '关键词找客', peer: '同行找客', live: '直播找客' } as const;
@@ -56,6 +57,7 @@ export interface Account {
 	removed?: boolean;
 }
 export interface Task {
+	profile?: CustomerProfile | null;
 	skipped?: number;
 	skipReason?: string | null;
 	aiWait?: { event: string; op: string; code: string; reason: string; waits: number; allowNew: boolean } | null;
@@ -79,6 +81,7 @@ export interface Task {
 	acquisitionId?: string | null;
 }
 export interface AISettings {
+	profile?: CustomerProfile;
 	target: string;
 	goal: string;
 	keywords: string;
@@ -128,6 +131,9 @@ export interface ScheduleRun {
 }
 export const DELIVERY = { blocked: '草稿未通过检查，已保留线索', draft: '草稿', unknown: '结果待核实，勿重复发送', verified: '已确认发送' };
 export const ARCHIVE = { pending: '待归档', saved: '服务端已保存', local: '仅本机' };
+export function fitLevel(n: number) {
+	return n >= 85 ? '高度匹配' : n >= 70 ? '明确意向' : n >= 60 ? '值得核实' : n >= 30 ? '潜在需求' : '低匹配';
+}
 export const INTENT = ['未评估', '一般需求', '明确咨询', '高意向'];
 export interface Lead {
 	source?: string;
@@ -137,6 +143,7 @@ export interface Lead {
 	mode?: Mode;
 	archive?: keyof typeof ARCHIVE;
 	detail?: {
+		fit?: Fit;
 		title: string;
 		contentId: string;
 		score?: number;

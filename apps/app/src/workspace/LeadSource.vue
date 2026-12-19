@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { SOURCE_LABELS, DELIVERY, ARCHIVE, INTENT, type Lead } from './model';
+import { SOURCE_LABELS, DELIVERY, ARCHIVE, INTENT, fitLevel, type Lead } from './model';
 defineProps<{ lead: Lead }>();
 const copied = ref('');
 async function copy(value: string, label: string) {
@@ -15,7 +15,10 @@ async function copy(value: string, label: string) {
 <template>
 	<div class="source-detail">
 		<div class="facts">
-			<span v-if="lead.detail?.score" class="tag" :class="lead.detail.score === 3 ? 'ok' : 'accent'">{{
+			<span v-if="lead.detail?.fit" class="tag" :class="lead.detail.fit.total >= 70 ? 'ok' : 'accent'">
+				匹配 {{ lead.detail.fit.total }} 分 · {{ fitLevel(lead.detail.fit.total) }}
+			</span>
+			<span v-else-if="lead.detail?.score" class="tag" :class="lead.detail.score === 3 ? 'ok' : 'accent'">{{
 				INTENT[lead.detail.score]
 			}}</span>
 			<span v-if="lead.detail?.scenario" class="tag">{{ lead.detail.scenario }}</span>
@@ -24,6 +27,10 @@ async function copy(value: string, label: string) {
 			}}</span>
 		</div>
 		<p class="original">{{ lead.comment || '未取得评论文字' }}</p>
+		<div v-if="lead.detail?.fit" class="small">
+			<span class="muted">业务对象 {{ lead.detail.fit.object }}/30 · 本人项目 {{ lead.detail.fit.project }}/30 · 行动 {{ lead.detail.fit.action }}/40 · 门槛 {{ lead.detail.fit.minimum }}</span>
+			<div>匹配依据「{{ lead.detail.fit.evidence }}」</div>
+		</div>
 		<div v-if="lead.source" class="origin">
 			<b>{{ lead.mode === 'live' ? '直播间' : '原作品' }}</b>
 			<span v-if="lead.detail?.title">{{ lead.detail.title }}</span>

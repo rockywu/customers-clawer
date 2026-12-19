@@ -216,6 +216,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            ai::preview_profile,
             session::software_login,
             session::software_logout,
             session::software_session,

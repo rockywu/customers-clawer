@@ -210,6 +210,13 @@ function exportLeads() {
 			accounts.value[lead.account]?.name ?? '',
 			lead.task,
 			new Date(lead.at).toISOString(),
+			lead.detail?.fit?.version ?? '',
+			lead.detail?.fit?.minimum ?? '',
+			lead.detail?.fit?.total ?? '',
+			lead.detail?.fit?.object ?? '',
+			lead.detail?.fit?.project ?? '',
+			lead.detail?.fit?.action ?? '',
+			lead.detail?.fit?.evidence ?? '',
 		]
 			.map(cells)
 			.join(','),
@@ -217,7 +224,7 @@ function exportLeads() {
 	const url = URL.createObjectURL(
 		new Blob(
 			[
-				'\ufeff昵称,原评论,主页,任务来源,作品标题,作品或直播间地址,内容编号,评论编号,评论发布时间,意向,客户需求,判断依据,场景,回复内容,回复状态,归档状态,平台账号,任务,时间\n',
+				'\ufeff昵称,原评论,主页,任务来源,作品标题,作品或直播间地址,内容编号,评论编号,评论发布时间,意向,客户需求,判断依据,场景,回复内容,回复状态,归档状态,平台账号,任务,时间,画像版本,最低匹配分,匹配分,业务对象,本人项目,行动,匹配依据\n',
 				rows.join('\n'),
 			],
 			{
@@ -333,10 +340,12 @@ const scheduleView = computed(() => scheduleTabs.find(([key]) => key === query.v
 const leadLimit = ref(30);
 const leadSearch = ref('');
 const intent = ref('');
+const minimumFit = ref<number | ''>('');
 const filteredLeads = computed(() =>
 	data.leads.filter(
 		(lead) =>
 			(!intent.value || String(lead.detail?.score ?? 0) === intent.value) &&
+			(!minimumFit.value || (lead.detail?.fit?.total ?? 0) >= minimumFit.value) &&
 			(!leadSearch.value.trim() ||
 				[
 					lead.name,
@@ -360,7 +369,7 @@ function fromDate(timestamp: number) {
 		.join('-');
 }
 const sentinel = ref<HTMLElement>();
-watch([intent, leadSearch, () => query.value.account, () => query.value.task, () => query.value.date], () => {
+watch([intent, minimumFit, leadSearch, () => query.value.account, () => query.value.task, () => query.value.date], () => {
 	leadLimit.value = 30;
 });
 watch(sentinel, (element, _, cleanup) => {
@@ -1030,9 +1039,11 @@ const settings = [
 							v-model="leadSearch"
 							class="input select-inline"
 							type="search"
-							placeholder="搜索昵称、原评论或作品"
+							size="22" placeholder="搜索昵称、原评论或作品"
 							aria-label="搜索线索"
 						/>
+						<input v-if="data.leads.some(lead => lead.detail?.fit)" class="input" style="width:124px" type="number"
+							min="1" max="100" v-model.number="minimumFit" placeholder="最低匹配分" aria-label="最低匹配分" />
 						<select class="input select-inline" v-model="intent" aria-label="按意向筛选">
 							<option value="">全部意向</option>
 							<option v-for="(label, i) in INTENT" :value="String(i)" :key="i">{{ label }}</option>
@@ -1184,6 +1195,7 @@ const settings = [
 		:schedules="schedules"
 		:draft="savedDraft"
 		:live="live"
+		:session-id="sessionId"
 		:busy="busy"
 		:status="status"
 		:prefill="schedulePrefill"

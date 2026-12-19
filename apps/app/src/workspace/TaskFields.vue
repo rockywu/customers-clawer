@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import ProfileEditor from './ProfileEditor.vue';
 import Avatar from './Avatar.vue';
 import {
 	ACCOUNT_STATES,
@@ -11,7 +12,7 @@ import {
 	type TaskFields,
 } from './model';
 
-const props = defineProps<{ accounts: Account[]; hint: string }>();
+const props = defineProps<{ sessionId?: string; accounts: Account[]; hint: string }>();
 const fields = defineModel<TaskFields>({ required: true });
 defineEmits<{ add: [Platform] }>();
 
@@ -119,6 +120,7 @@ function toggleAccount(id: string) {
 				将处理任务描述、作品文字和评论文本，按调用计费。</span
 			>
 		</label>
+		<ProfileEditor v-if="fields.ai" v-model="fields.ai" :session-id="sessionId" />
 		<span class="small muted">保存的客户资料、来源、评论与回复记录会归档到当前账号的服务端。</span>
 	</fieldset>
 	<fieldset>
