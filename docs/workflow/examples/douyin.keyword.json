@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "id": "douyin.keyword",
+  "name": "抖音关键词获客与回复草稿",
+  "version": "1.0.0",
+  "minEngineVersion": "1.0.0",
+  "inputs": {
+    "keyword": { "type": "string", "required": false },
+    "targetCount": { "type": "integer", "min": 1, "max": 10000 },
+    "ai": { "type": "aiSettings" },
+    "channel": { "type": "enum", "values": ["manual", "comment_reply", "private_message"] }
+  },
+  "settings": { "timeoutMs": 3600000, "maxSteps": 200000 },
+  "handlers": {
+    "NETWORK_READ_TIMEOUT": { "action": "retry", "maxRetries": 2, "delayMs": 2000, "exhausted": "interrupt" },
+    "AI_UNKNOWN": { "action": "interrupt" },
+    "AI_INVALID": { "action": "interrupt" },
+    "default": { "action": "fail" }
+  },
+  "nodes": [
+    { "id": "start", "type": "start", "config": {} },
+    { "id": "account", "type": "account.verify", "config": {} },
+    { "id": "provided", "type": "flow.if", "config": { "test": { "nonEmpty": { "ref": "inputs.keyword" } } } },
+    { "id": "providedTerm", "type": "data.set", "config": { "name": "term", "value": { "ref": "inputs.keyword" } } },
+    {
+      "id": "suggest", "type": "ai.searchTerms", "timeoutMs": 98000,
+      "config": { "target": { "ref": "inputs.ai.target" }, "instruction": "提取一个适合查找相关作品的中文搜索词。" }
+    },
+    { "id": "generatedTerm", "type": "data.set", "config": { "name": "term", "value": { "ref": "steps.suggest.term" } } },
+    { "id": "preflight", "type": "search.preflight", "config": { "term": { "ref": "vars.term" } } },
+    { "id": "owner", "type": "account.verify", "config": {} },
+    {
+      "id": "search", "type": "search.submit",
+      "config": { "term": { "ref": "vars.term" }, "selector": "input[data-e2e=\"searchbar-input\"]" },
+      "onError": { "ELEMENT_NOT_FOUND": { "action": "interrupt" } }
+    },
+    {
+      "id": "works", "type": "works.list",
+      "config": { "selector": "#search-result-container a[href*=\"/video/\"]", "maxIterations": 1000 }
+    },
+    { "id": "open", "type": "work.open", "config": { "work": { "ref": "steps.works.item" } } },
+    {
+      "id": "batch", "type": "comments.read",
+      "config": { "work": { "ref": "steps.works.item" }, "batchSize": 20, "maxIterations": 100 }
+    },
+    {
+      "id": "identify", "type": "ai.classify", "timeoutMs": 98000,
+      "config": { "batch": { "ref": "steps.batch.item" }, "settings": { "ref": "inputs.ai" }, "instruction": "结合标题与评论判断目标需求，排除同行推销、明确拒绝和无关闲聊，证据不足标为不确定。独立选择最匹配的回复场景。" }
+    },
+    {
+      "id": "people", "type": "flow.forEach",
+      "config": { "items": { "ref": "steps.identify.matches" }, "maxIterations": 20 }
+    },
+    { "id": "save", "type": "lead.save", "config": { "match": { "ref": "steps.people.item" } } },
+    {
+      "id": "policy", "type": "reply.select",
+      "config": { "lead": { "ref": "steps.save.lead" }, "settings": { "ref": "inputs.ai" }, "channel": { "ref": "inputs.channel" } }
+    },
+    { "id": "fixed", "type": "data.set", "config": { "name": "text", "value": { "ref": "steps.policy.fixedText" } } },
+    {
+      "id": "generate", "type": "ai.reply", "timeoutMs": 98000,
+      "config": { "lead": { "ref": "steps.save.lead" }, "policy": { "ref": "steps.policy.choice" }, "instruction": "先回应具体问题，参考给定短语，不编造价格或承诺。只返回一条简短的中文回复。" }
+    },
+    { "id": "generated", "type": "data.set", "config": { "name": "text", "value": { "ref": "steps.generate.text" } } },
+    { "id": "check", "type": "reply.check", "config": { "text": { "ref": "vars.text" }, "settings": { "ref": "inputs.ai" } } },
+    { "id": "draft", "type": "draft.save", "config": { "lead": { "ref": "steps.save.lead" }, "reply": { "ref": "steps.check.reply" } } },
+    { "id": "quota", "type": "lead.progress", "config": { "target": { "ref": "inputs.targetCount" } } },
+    { "id": "short", "type": "end", "config": { "result": "insufficient" } },
+    { "id": "done", "type": "end", "config": { "result": "completed" } }
+  ],
+  "edges": [
+    { "source": "start", "target": "account" },
+    { "source": "account", "target": "provided" },
+    { "source": "provided", "port": "true", "target": "providedTerm" },
+    { "source": "provided", "port": "false", "target": "suggest" },
+    { "source": "suggest", "target": "generatedTerm" },
+    { "source": "providedTerm", "target": "preflight" },
+    { "source": "generatedTerm", "target": "preflight" },
+    { "source": "preflight", "target": "owner" },
+    { "source": "owner", "target": "search" },
+    { "source": "search", "target": "works" },
+    { "source": "works", "port": "item", "target": "open" },
+    { "source": "works", "port": "done", "target": "short" },
+    { "source": "open", "target": "batch" },
+    { "source": "batch", "port": "item", "target": "identify" },
+    { "source": "batch", "port": "done", "target": "works", "advance": true },
+    { "source": "identify", "target": "people" },
+    { "source": "people", "port": "item", "target": "save" },
+    { "source": "people", "port": "done", "target": "batch", "advance": true },
+    { "source": "save", "port": "added", "target": "policy" },
+    { "source": "save", "port": "duplicate", "target": "quota" },
+    { "source": "policy", "port": "skip", "target": "quota" },
+    { "source": "policy", "port": "fixed", "target": "fixed" },
+    { "source": "policy", "port": "generate", "target": "generate" },
+    { "source": "fixed", "target": "check" },
+    { "source": "generate", "target": "generated" },
+    { "source": "generated", "target": "check" },
+    { "source": "check", "target": "draft" },
+    { "source": "draft", "target": "quota" },
+    { "source": "quota", "port": "reached", "target": "done" },
+    { "source": "quota", "port": "more", "target": "people", "advance": true }
+  ],
+  "layout": {}
+}

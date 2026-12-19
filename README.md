@@ -4,6 +4,10 @@
 
 本机[网页后台](http://127.0.0.1:17839/admin/)使用管理员 `admin`，桌面端开发账号为全小写的 `user`。两者分表存储，登录凭据独立。本版本只适配 PC 浏览器，详见[开发环境规则](AGENTS.md)和[服务端启动方式](apps/service/README.md#启动获客控制服务)。
 
+## 脚本开发规划
+
+[JSON 脚本引擎与本地开发工作台](docs/workflow/README.md) 记录本地调试、通用文件导出、按入口发布与断点恢复方案。可查看[抖音关键词样例](docs/workflow/examples/douyin.keyword.json)。目前仍使用 [v5 签名 JavaScript](apps/service/scripts/behavior-design.md)，规划中的新格式尚不能执行。
+
 ## 桌面端改版
 
 桌面端按 [设计稿](demo/index.html) 提供工作台、平台账号、获客任务、定时任务、线索和设置。本机联调使用软件账号登录，按软件用户隔离本机资料，已领取服务端任务的线索另存一份到本机 Go 控制服务。
