@@ -56,6 +56,8 @@ export interface Account {
 	removed?: boolean;
 }
 export interface Task {
+	workflowVersion?: string;
+	resumable?: boolean;
 	id: number;
 	account: string;
 	mode: Mode;

@@ -75,7 +75,7 @@ func (v Lead) valid(platform string) bool {
 func leadKey(id, subject string) string { return "lead/" + id + "/" + digest([]byte(subject)) }
 
 func archiveBatch(b *bolt.Bucket, rec record, in LeadBatch, now int64) (any, error) {
-	if rec.Attempt == "" || in.Attempt != rec.Attempt || len(in.Leads) < 1 || len(in.Leads) > 20 ||
+	if rec.Attempt == "" || (!validID(in.Attempt) || (in.Attempt != rec.Attempt && b.Get([]byte("workflow-attempt/"+rec.ID+"/"+in.Attempt)) == nil)) || len(in.Leads) < 1 || len(in.Leads) > 20 ||
 		strings.TrimSpace(in.Entry) == "" || utf8.RuneCountInString(in.Entry) > 2048 {
 		return nil, bad
 	}

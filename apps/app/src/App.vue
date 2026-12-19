@@ -166,6 +166,9 @@ async function stopTask(id: number) {
 		busy.value = false;
 	}
 }
+function restartTask(id: number, replace: boolean) {
+	void action<JobResult>('restart_task', { id, replace }, launched);
+}
 function deleteTask(id: number) {
 	void action<{ pending: boolean }>('delete_task', { id }, ({ pending }) => {
 		closeDialog();
@@ -1181,6 +1184,7 @@ const settings = [
 		@run-schedule="runSchedule"
 		@stop="stopTask"
 		@delete-task="deleteTask"
+		@restart-task="restartTask"
 		@copy-lead="copyLead"
 		@update-account="(id, remark, cap) => action('update_account', { id, remark, cap })"
 		@remove-account="(id) => action('remove', { id }, closeDialog)"

@@ -20,6 +20,18 @@ pub fn migrate(db: &Connection) -> Result<(), String> {
             "archive",
             "ALTER TABLE leads ADD COLUMN archive INTEGER NOT NULL DEFAULT 0",
         ),
+        (
+            "workflow_pending",
+            "ALTER TABLE leads ADD COLUMN workflow_pending INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "workflow_scenario",
+            "ALTER TABLE leads ADD COLUMN workflow_scenario INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "acquisition_attempt",
+            "ALTER TABLE leads ADD COLUMN acquisition_attempt TEXT",
+        ),
     ] {
         if !cols.iter().any(|v| v == col) {
             db.execute_batch(sql).map_err(|_| STORE)?;
@@ -39,7 +51,7 @@ pub fn migrate(db: &Connection) -> Result<(), String> {
 // including when the application exits between server commit and local ACK.
 pub fn sync(current: &Connected) -> Result<(), String> {
     let db = jobs::open(&current.store)?;
-    let Some(job)=db.query_row("SELECT job FROM leads WHERE archive>=0 AND archive<=unixepoch() ORDER BY archive,job LIMIT 1",[],|r|r.get::<_,i64>(0)).optional().map_err(|_|STORE)? else{return Ok(())};
+    let Some((job,lead_attempt))=db.query_row("SELECT job,acquisition_attempt FROM leads WHERE workflow_pending=0 AND archive>=0 AND archive<=unixepoch() ORDER BY archive,job LIMIT 1",[],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,Option<String>>(1)?))).optional().map_err(|_|STORE)? else{return Ok(())};
     let (state,acquisition,attempt,source):(String,Option<String>,Option<String>,String)=db.query_row(
  "SELECT state,acquisition_id,attempt_id,coalesce(json_extract(config,'$.source'),'') FROM jobs WHERE id=?",[job],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(|_|STORE)?;
     if state == "running" || state == "stopping" {
@@ -50,7 +62,7 @@ pub fn sync(current: &Connected) -> Result<(), String> {
         .map_err(|_| STORE)?;
         return Ok(());
     }
-    let (Some(acquisition), Some(attempt)) = (acquisition, attempt) else {
+    let (Some(acquisition), Some(attempt)) = (acquisition, lead_attempt.clone().or(attempt)) else {
         db.execute(
             "UPDATE leads SET archive=-2 WHERE job=? AND archive>=0",
             [job],
@@ -58,8 +70,8 @@ pub fn sync(current: &Connected) -> Result<(), String> {
         .map_err(|_| STORE)?;
         return Ok(());
     };
-    let mut stmt=db.prepare("SELECT rowid,subject,name,profile,source,comment_id,comment,coalesce(published,''),coalesce(detail,'{}'),archive FROM leads WHERE job=? AND archive>=0 AND archive<=unixepoch() ORDER BY archive,rowid LIMIT 20").map_err(|_|STORE)?;
-    let mut rows = stmt.query([job]).map_err(|_| STORE)?;
+    let mut stmt=db.prepare("SELECT rowid,subject,name,profile,source,comment_id,comment,coalesce(published,''),coalesce(detail,'{}'),archive FROM leads WHERE job=? AND acquisition_attempt IS ? AND workflow_pending=0 AND archive>=0 AND archive<=unixepoch() ORDER BY archive,rowid LIMIT 20").map_err(|_|STORE)?;
+    let mut rows = stmt.query(params![job, lead_attempt]).map_err(|_| STORE)?;
     let mut ids = Vec::new();
     let mut batch = Vec::new();
     let mut bytes = 0;

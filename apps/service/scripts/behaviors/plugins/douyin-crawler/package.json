@@ -7,7 +7,8 @@
   "exports": {
     ".": "./dist/index.js",
     "./package.json": "./package.json",
-    "./compat": "./dist/compat.js"
+    "./compat": "./dist/compat.js",
+    "./definition": "./dist/douyin.js"
   },
   "engines": {
     "node": ">=20.19"

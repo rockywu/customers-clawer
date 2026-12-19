@@ -32,7 +32,7 @@ export function clean(text: string) {
     .join('')
     .trim();
 }
-export function identifyRequest(ai: Settings, keywords: string[], rows: Row[]) {
+export function identifyRequest(ai: Settings, keywords: string[], rows: Row[], hint?: string) {
   const people = new Map<string, number>();
   const comments = rows.map(({ candidate: c }, i) => {
     if (!people.has(c.subject)) people.set(c.subject, people.size + 1);
@@ -40,7 +40,7 @@ export function identifyRequest(ai: Settings, keywords: string[], rows: Row[]) {
   });
   return {
     version: 4,
-    instruction,
+    instruction: hint ?? instruction,
     persona: { target: clean(ai.target) },
     keywords: keywords.map(clean),
     scenarios: ai.rules.map((rule) => clean(rule.condition)),
@@ -72,12 +72,12 @@ export function select(rows: Row[], decisions: Decision[], rules: Rule[]) {
   }
   return [...best.values()].sort((a, b) => b.decision.score - a.decision.score);
 }
-export async function identify(host: Host, rows: Row[]) {
+export async function identify(host: Host, rows: Row[], hint?: string) {
   const task = host.task!,
     ai = task.ai!;
   rows = rows.filter((r) => clean(r.candidate.text) && host.eligible(r.candidate));
   if (!rows.length) return [];
   host.report('正在分析客户需求');
-  const result = await host.ai('analyze', identifyRequest(ai, task.keywords, rows));
+  const result = await host.ai('analyze', identifyRequest(ai, task.keywords, rows, hint));
   return select(rows, result.decisions, ai.rules);
 }

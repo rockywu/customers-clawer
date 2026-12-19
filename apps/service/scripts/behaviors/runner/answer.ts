@@ -11,13 +11,24 @@ export async function answer(host: Host, row: Row, d: Decision) {
   if (!policy) return '';
   host.report('正在生成回复');
   if (policy.fixed) return checkReply(policy.fixed, ai.forbidden);
+  return checkReply(await generateReply(host, row, policy), ai.forbidden);
+}
+
+export async function generateReply(
+  host: Host,
+  row: Row,
+  policy: NonNullable<ReturnType<typeof strategy>>,
+  hint?: string,
+) {
+  const { channel } = host.task!;
+  host.report('正在生成回复');
   const result = await host.ai('reply', {
-    instruction,
+    instruction: hint ?? instruction,
     channel,
     persona: policy,
     video: { title: clean(row.source.content.title) },
     comment: { id: '1', text: clean(row.candidate.text) },
   });
   if (result.commentId !== '1' || result.channel !== channel) throw Error('AI_INVALID');
-  return checkReply(result.text, ai.forbidden);
+  return result.text;
 }

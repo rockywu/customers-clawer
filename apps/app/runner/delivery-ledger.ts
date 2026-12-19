@@ -32,7 +32,7 @@ export function deliveryLedger(
     if (
       !db
         .prepare(
-          `UPDATE leads SET detail=json_set(detail,'$.draft',?,'$.channel',?,'$.delivery','draft')
+          `UPDATE leads SET detail=json_set(detail,'$.draft',?,'$.channel',?,'$.delivery','draft'), workflow_pending=0
       WHERE job=? AND subject=? AND comment_id=? AND comment=? AND json_extract(detail,'$.delivery') IS NULL
         AND (?=0 OR length(json_extract(detail,'$.scenario'))>0)`,
         )

@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import Workspace from './App.vue';
 import logo from './logo.png';
 
 interface Identity { username: string; sessionId: string; scriptVersion?: number | null }
 const desktop = isTauri();
+const workbenchLabel = import.meta.env.DEV ? '脚本开发' : '';
+const showWorkbench = ref(import.meta.env.DEV && new URLSearchParams(location.search).has('workflow-dev'));
+const Workbench = import.meta.env.DEV ? defineAsyncComponent(() => import('./dev/WorkflowWorkbench.vue')) : undefined;
 const preview = !desktop || import.meta.env.MODE === 'layout';
 const current = ref<Identity | null>(null);
 const username = ref('');
@@ -76,8 +79,10 @@ async function logout() {
 }
 </script>
 <template>
-  <Workspace v-if="!desktop || current" :key="current?.sessionId ?? 'layout'" :username="current?.username ?? 'rocky'" :session-id="current?.sessionId" :script-version="current?.scriptVersion" :preview="preview" :can-logout="desktop" @logout="logout" />
-  <div v-else class="signin-screen">
+  <component v-if="Workbench && showWorkbench" :is="Workbench" @close="showWorkbench = false" />
+  <button v-else-if="Workbench && !current && !desktop" class="btn" @click="showWorkbench = true">{{ workbenchLabel }}</button>
+  <Workspace v-if="!(Workbench && showWorkbench) && (!desktop || current)" :key="current?.sessionId ?? 'layout'" :username="current?.username ?? 'rocky'" :session-id="current?.sessionId" :script-version="current?.scriptVersion" :preview="preview" :can-logout="desktop" @logout="logout" />
+  <div v-else-if="!showWorkbench" class="signin-screen">
     <form class="signin" @submit.prevent="login">
       <div class="brand"><img :src="logo" alt="" width="34" height="34" /> Customers Clawer</div>
       <h1>登录智能获客</h1>

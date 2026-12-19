@@ -32,6 +32,7 @@ const base = "https://127.0.0.1:17837/api/v2"
 
 var unavailable = errors.New("无法连接本地授权服务，请检查服务状态。")
 var revoked = errors.New("软件会话已失效，请重新登录。")
+var workflowChanged = errors.New("脚本版本已变化，请确认是否使用当前版本重新执行剩余目标。")
 var invalid = errors.New("无法核验获客授权。")
 
 type session struct {
@@ -150,6 +151,8 @@ func (c *client) request(path string, body fields, out any) error {
 			return unavailable
 		}
 		switch reason.Error {
+		case "workflow_changed":
+			return workflowChanged
 		case "password_change_required":
 			return errors.New("首次登录或密码已重置，请设置新密码。")
 		case "access_disabled":
@@ -293,16 +296,92 @@ func (c *client) claim(in command, reply fields) error {
 	if c.runs[in.runKey()] != nil {
 		return invalid
 	}
-	input := control.Input{Schema: 3, RequestID: id(), Platform: in.Platform, Mode: in.Mode, Target: in.Target, Filter: in.Filter}
-	var created control.Status
-	if err := c.request("/acquisitions", fields{"schema": 3, "requestId": input.RequestID, "platform": input.Platform, "mode": input.Mode, "target": input.Target, "filter": input.Filter}, &created); err != nil {
-		return err
+	input := control.Input{Schema: 3, RequestID: in.RequestID, Platform: in.Platform, Mode: in.Mode, Target: in.Target, Filter: in.Filter}
+	if input.RequestID == "" {
+		input.RequestID = id()
 	}
-	nonce := id()
+	var created control.Status
+	resuming := in.AcquisitionID != ""
+	eligible := in.Platform == "douyin" && in.Mode == "keyword" && in.Filter == "semantic" && in.AllowWorkflow
+	if eligible || resuming {
+		var release struct {
+			WorkflowEngine int
+			WorkflowActive string
+		}
+		if err := c.request("/acquisitions/release", nil, &release); err != nil {
+			return err
+		}
+		input.Workflow = release.WorkflowEngine == control.WorkflowEngine
+		reply["currentWorkflow"] = release.WorkflowActive
+		if resuming && (!input.Workflow || release.WorkflowActive != in.WorkflowSHA) {
+			return workflowChanged
+		}
+		if in.Replaces != "" {
+			if !input.Workflow || release.WorkflowActive != in.WorkflowSHA {
+				return workflowChanged
+			}
+			input.Replaces, input.ExpectedWorkflow = in.Replaces, in.WorkflowSHA
+			input.PreviousAttempt, input.PreviousSaved = in.AttemptID, in.PreviousSaved
+			var previous control.Status
+			if err := c.request("/acquisitions/"+in.Replaces, nil, &previous); err != nil {
+				return err
+			}
+			if previous.Deleted || previous.Attempt != in.AttemptID {
+				return invalid
+			}
+			if previous.State == "stopping" {
+				if err := c.request("/acquisitions/"+previous.ID+"/stop-ack", fields{"attemptId": in.AttemptID, "type": "stopped"}, &fields{}); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if resuming {
+		if !input.Workflow || len(in.WorkflowSHA) != 64 || len(in.AttemptID) != 32 {
+			return invalid
+		}
+		if err := c.request("/acquisitions/"+in.AcquisitionID, nil, &created); err != nil {
+			return err
+		}
+		if created.WorkflowSHA != in.WorkflowSHA || created.Deleted {
+			return invalid
+		}
+		if created.State == "stopping" && created.Attempt == in.AttemptID {
+			if err := c.request("/acquisitions/"+created.ID+"/stop-ack", fields{"attemptId": in.AttemptID, "type": "stopped"}, &fields{}); err != nil {
+				return err
+			}
+		}
+	} else {
+		body := fields{"schema": 3, "requestId": input.RequestID, "platform": input.Platform, "mode": input.Mode, "target": input.Target, "filter": input.Filter}
+		if input.Workflow {
+			body["workflow"] = true
+		}
+		if input.Replaces != "" {
+			body["replaces"], body["expectedWorkflow"] = input.Replaces, input.ExpectedWorkflow
+			body["previousAttempt"], body["previousSaved"] = input.PreviousAttempt, input.PreviousSaved
+		}
+		if err := c.request("/acquisitions", body, &created); err != nil {
+			return err
+		}
+	}
+	nonce := in.Nonce
+	if nonce == "" {
+		nonce = id()
+	}
 	var job receipt
 	start := time.Now()
-	if err := c.request("/acquisitions/"+created.ID+"/claim", fields{"schema": 3, "nonce": nonce, "saved": 0}, &job); err != nil {
-		return err
+	body := fields{"schema": 3, "nonce": nonce, "saved": in.Saved}
+	if resuming {
+		body["previousAttempt"], body["expectedWorkflow"] = in.AttemptID, in.WorkflowSHA
+	}
+	if err := c.request("/acquisitions/"+created.ID+"/claim", body, &job); err != nil {
+		// A lost response may already have committed a new attempt.
+		if err != unavailable {
+			return err
+		}
+		if err = c.request("/acquisitions/"+created.ID+"/claim", body, &job); err != nil {
+			return err
+		}
 	}
 	signed, err := jose.ParseSignedCompact(job.Envelope, []jose.SignatureAlgorithm{jose.EdDSA})
 	if err != nil {
@@ -320,9 +399,24 @@ func (c *client) claim(in command, reply fields) error {
 	var m control.Manifest
 	if json.Unmarshal(data, &m) != nil || m.Binding == nil || *m.Binding != c.auth.Binding || m.Device != c.auth.DeviceID ||
 		m.Schema != 3 || m.ID != created.ID || m.ID != job.ID || m.Attempt != job.Attempt || m.Version != created.Version || m.Nonce != nonce ||
-		m.Input != input || m.Saved != 0 || m.Expires != job.Until || m.Expires > c.auth.GrantUntil || m.GrantUntil != c.auth.GrantUntil ||
-		m.Expires-m.Issued > 90 || !m.Program.Valid(m.Version, in.Platform+"."+in.Mode) || job.StopToken == "" {
+		m.Input != input || m.Saved != in.Saved || m.Expires != job.Until || m.Expires > c.auth.GrantUntil || m.GrantUntil != c.auth.GrantUntil ||
+		m.Expires-m.Issued > 90 || job.StopToken == "" {
 		return invalid
+	}
+	if m.Workflow != nil {
+		if !input.Workflow || m.Program != nil || !m.Workflow.Valid(in.Platform+"."+in.Mode) ||
+			m.Workflow.SHA256 != job.WorkflowSHA || m.Workflow.Revision != job.WorkflowRevision ||
+			(in.WorkflowSHA != "" && in.WorkflowSHA != m.Workflow.SHA256) {
+			return invalid
+		}
+		reply["scripts"] = m.Workflow
+		reply["workflowSha"] = m.Workflow.SHA256
+		reply["workflowRevision"] = m.Workflow.Revision
+	} else {
+		if in.WorkflowSHA != "" || job.WorkflowSHA != "" || !m.Program.Valid(m.Version, in.Platform+"."+in.Mode) {
+			return invalid
+		}
+		reply["scripts"] = m.Program
 	}
 	deadline := start.Add(time.Duration(m.Expires-m.Issued-1) * time.Second)
 	if !deadline.After(time.Now()) {
@@ -330,7 +424,6 @@ func (c *client) claim(in command, reply fields) error {
 	}
 	job.Envelope = ""
 	c.runs[in.runKey()] = &run{job, deadline}
-	reply["scripts"] = m.Program
 	reply["scriptVersion"] = m.Version
 	reply["leaseMs"] = time.Until(deadline).Milliseconds()
 	reply["acquisitionId"] = job.ID
@@ -348,7 +441,7 @@ func (c *client) event(in command, reply fields) error {
 		if !in.Clean {
 			return errors.New("进程停止状态待核对。")
 		}
-		if in.State == "stopped" {
+		if in.State == "stopped" && (job.WorkflowSHA == "" || in.Cancel || !time.Now().Before(job.deadline)) {
 			if in.Cancel {
 				var status control.Status
 				if err := c.request(path+"/cancel", fields{}, &status); err != nil && err != revoked {
@@ -364,6 +457,9 @@ func (c *client) event(in command, reply fields) error {
 	kind := "progress"
 	if in.Op == "finish" {
 		kind = "failed"
+		if job.WorkflowSHA != "" {
+			kind = "interrupted"
+		}
 		if in.State == "done" {
 			kind = "completed"
 		}
@@ -385,6 +481,9 @@ func (c *client) event(in command, reply fields) error {
 }
 
 type command struct {
+	PreviousSaved                                                      int
+	RequestID, Nonce, WorkflowSHA, Replaces                            string
+	AllowWorkflow                                                      bool
 	Batch                                                              control.LeadBatch
 	AcquisitionID                                                      string
 	AttemptID                                                          string
@@ -493,6 +592,13 @@ func (c *client) handle(in command, reply fields) error {
 		return nil
 	case "platform_login":
 		return c.platformLogin(in, reply)
+	case "workflow_version":
+		var release struct{ WorkflowActive string }
+		if err := c.request("/acquisitions/release", nil, &release); err != nil {
+			return err
+		}
+		reply["workflowSha"] = release.WorkflowActive
+		return nil
 	case "claim":
 		return c.claim(in, reply)
 	case "progress", "finish":
@@ -525,6 +631,9 @@ func main() {
 		err = c.handle(in, reply)
 		if err != nil {
 			reply["error"] = err.Error()
+			if err == workflowChanged {
+				reply["workflowChanged"] = true
+			}
 		} else {
 			reply["userId"] = c.auth.User
 			reply["sessionId"] = c.auth.Session

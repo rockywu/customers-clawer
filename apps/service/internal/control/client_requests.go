@@ -27,6 +27,7 @@ type scriptEnvelopeInfo struct {
 }
 
 type clientRequest struct {
+	Workflow      *WorkflowInfo       `json:"workflow,omitempty"`
 	Program       *ProgramInfo        `json:"program,omitempty"`
 	ID            string              `json:"id"`
 	Time          int64               `json:"time"`

@@ -21,6 +21,8 @@ struct Active {
     input: ChildStdin,
     account_lease: Option<Value>,
     cancelled: bool,
+    stopping: bool,
+    workflow: bool,
 }
 #[derive(Default)]
 pub struct Workers(Arc<Mutex<HashMap<i64, Active>>>);
@@ -52,7 +54,7 @@ impl Workers {
         if let Ok(mut active) = self.0.lock() {
             let db = open(&current.store);
             for (id, run) in active.iter_mut() {
-                if run.cancelled {
+                if run.stopping {
                     continue;
                 }
                 let sent = Instant::now();
@@ -188,13 +190,49 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
             "delete_retry",
             "ALTER TABLE jobs ADD COLUMN delete_retry INTEGER",
         ),
+        (
+            "workflow_sha",
+            "ALTER TABLE jobs ADD COLUMN workflow_sha TEXT",
+        ),
+        (
+            "workflow_revision",
+            "ALTER TABLE jobs ADD COLUMN workflow_revision TEXT",
+        ),
+        ("root_job", "ALTER TABLE jobs ADD COLUMN root_job INTEGER"),
+        (
+            "claim_request",
+            "ALTER TABLE jobs ADD COLUMN claim_request TEXT",
+        ),
+        (
+            "claim_nonce",
+            "ALTER TABLE jobs ADD COLUMN claim_nonce TEXT",
+        ),
+        (
+            "worker_exited",
+            "ALTER TABLE jobs ADD COLUMN worker_exited INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "workflow_steps",
+            "ALTER TABLE jobs ADD COLUMN workflow_steps INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "workflow_ms",
+            "ALTER TABLE jobs ADD COLUMN workflow_ms INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "workflow_node",
+            "ALTER TABLE jobs ADD COLUMN workflow_node TEXT",
+        ),
     ] {
         if !columns.contains(name) {
             db.execute_batch(ddl).map_err(|_| STORAGE)?;
         }
     }
     db.execute_batch(
-        "CREATE INDEX IF NOT EXISTS by_account ON jobs(account_id,id);
+        "CREATE TABLE IF NOT EXISTS workflow_ai(
+           job INTEGER NOT NULL,fingerprint TEXT NOT NULL,request_id TEXT NOT NULL,result TEXT,
+           PRIMARY KEY(job,fingerprint));
+        CREATE INDEX IF NOT EXISTS by_account ON jobs(account_id,id);
         CREATE INDEX IF NOT EXISTS pending_interruptions ON jobs(log_retry,id)
         WHERE log_uploaded=0 AND config IS NOT NULL AND
          (state IN ('failed','stopped') OR (state='done' AND json_extract(diagnostic,'$.rule') IS NOT NULL));",
@@ -225,31 +263,46 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
     Ok(db)
 }
 
-// Keep job identity and source fields that the history and archive use.
-// A delete receipt is queued in the same SQLite write as the local tombstone.
+// Keep job identity and source fields used by the history and archive.
+fn tombstone(db: &Connection, id: i64, queue_sync: bool) -> Result<(), String> {
+    let changed = db.execute(
+        "UPDATE jobs SET deleted_at=unixepoch(),
+          delete_retry=CASE WHEN ?2 AND acquisition_id IS NOT NULL AND attempt_id IS NOT NULL THEN 0 END,
+          workflow_steps=0,workflow_ms=0,workflow_node=NULL,claim_nonce=NULL,claim_request=NULL,
+          config=json_object('platform',platform,'mode',json_extract(config,'$.mode'),
+           'source',json_extract(config,'$.source'),'target',json_extract(config,'$.target'),
+           'channel','manual','keywords',json('[]'),'perVideo',1)
+         WHERE id=?1 AND config IS NOT NULL AND state IN ('failed','stopped') AND deleted_at IS NULL",
+        params![id, queue_sync],
+    ).map_err(|_| STORAGE)?;
+    if changed > 0 {
+        db.execute("DELETE FROM workflow_ai WHERE job=?", [id])
+            .map_err(|_| STORAGE)?;
+        db.execute("UPDATE leads SET workflow_pending=0 WHERE job=?", [id])
+            .map_err(|_| STORAGE)?;
+    }
+    Ok(())
+}
+
+// A delete receipt is queued in the same SQLite transaction as the local tombstone.
 pub(super) fn delete_task(db: &Connection, workers: &Workers, id: i64) -> Result<bool, String> {
     let active = workers.0.lock().map_err(|_| LOCK)?;
     if active.contains_key(&id) {
         return Err("请等待任务进程退出后再删除。".into());
     }
-    db.execute(
-        "UPDATE jobs SET deleted_at=unixepoch(),
-          delete_retry=CASE WHEN acquisition_id IS NOT NULL AND attempt_id IS NOT NULL THEN 0 END,
-          config=json_object('platform',platform,'mode',json_extract(config,'$.mode'),
-           'source',json_extract(config,'$.source'),'target',json_extract(config,'$.target'),
-           'channel','manual','keywords',json('[]'),'perVideo',1)
-         WHERE id=? AND config IS NOT NULL AND state IN ('failed','stopped') AND deleted_at IS NULL",
-        [id],
-    )
-    .map_err(|_| STORAGE)?;
-    db.query_row(
-        "SELECT delete_retry IS NOT NULL FROM jobs WHERE id=? AND deleted_at IS NOT NULL",
-        [id],
-        |row| row.get(0),
-    )
-    .optional()
-    .map_err(|_| STORAGE)?
-    .ok_or_else(|| "只能删除已中断或停止的获客任务。".into())
+    let tx = db.unchecked_transaction().map_err(|_| STORAGE)?;
+    tombstone(&tx, id, true)?;
+    let pending = tx
+        .query_row(
+            "SELECT delete_retry IS NOT NULL FROM jobs WHERE id=? AND deleted_at IS NOT NULL",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| STORAGE)?
+        .ok_or("只能删除已中断或停止的获客任务。")?;
+    tx.commit().map_err(|_| STORAGE)?;
+    Ok(pending)
 }
 
 pub(super) fn sync_deletion(current: &Connected) -> Result<(), String> {
@@ -464,6 +517,119 @@ pub(super) fn launch_authorized(
     draft: Option<Draft>,
     schedule_id: Option<&str>,
 ) -> Result<i64, String> {
+    launch(
+        app,
+        current,
+        workers,
+        account_id,
+        adding,
+        draft,
+        schedule_id,
+        None,
+    )
+}
+
+struct Restart {
+    id: i64,
+    acquisition: String,
+    attempt: String,
+    sha: String,
+    root: i64,
+    replace: bool,
+}
+
+pub(super) fn restart(
+    app: &tauri::AppHandle,
+    current: &Connected,
+    workers: &Workers,
+    id: i64,
+    replace: bool,
+) -> Result<i64, String> {
+    let db = open(&current.store)?;
+    let (account, config, acquisition, attempt, previous, root): (
+        String,
+        String,
+        String,
+        String,
+        String,
+        i64,
+    ) = db
+        .query_row(
+            "SELECT account_id,config,acquisition_id,attempt_id,workflow_sha,coalesce(root_job,id)
+             FROM jobs WHERE id=? AND deleted_at IS NULL AND state IN ('failed','stopped')
+             AND worker_exited=1 AND workflow_sha IS NOT NULL AND schedule_id IS NULL",
+            [id],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|_| STORAGE)?
+        .ok_or("该任务还不能继续，请先核对停止状态。")?;
+    let mut draft: Draft = serde_json::from_str(&config).map_err(|_| STORAGE)?;
+    if db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM workflow_ai WHERE job=? AND result IS NULL)",
+            [id],
+            |r| r.get::<_, bool>(0),
+        )
+        .map_err(|_| STORAGE)?
+    {
+        return Err("已有 AI 请求的结果未确认，已保留线索，请核对用量后处理。".into());
+    }
+    let metadata = session::send(&current.pipe, json!({"op":"workflow_version"}))?;
+    let sha = metadata["workflowSha"]
+        .as_str()
+        .filter(|sha| sha.len() == 64)
+        .ok_or("当前没有可领取的 JSON 脚本。")?;
+    if replace {
+        if sha == previous {
+            return Err("脚本版本未变，请使用继续任务。".into());
+        }
+        let (saved, _) = counts(&db, id)?;
+        draft.target = draft.target.saturating_sub(saved as u16);
+        if draft.target == 0 {
+            return Err("没有需要重开的剩余目标，请查看已保存线索。".into());
+        }
+    } else if sha != previous {
+        return Err("脚本版本已变化，请确认后使用当前版本继续剩余目标。".into());
+    }
+    launch(
+        app,
+        current,
+        workers,
+        &account,
+        false,
+        Some(draft),
+        None,
+        Some(Restart {
+            id,
+            acquisition,
+            attempt,
+            sha: sha.into(),
+            root,
+            replace,
+        }),
+    )
+}
+
+fn launch(
+    app: &tauri::AppHandle,
+    current: &Connected,
+    workers: &Workers,
+    account_id: &str,
+    adding: bool,
+    draft: Option<Draft>,
+    schedule_id: Option<&str>,
+    restart: Option<Restart>,
+) -> Result<i64, String> {
     let store = &current.store;
     let db = open(store)?;
     let (platform, owner): (String, Option<String>) = db
@@ -508,19 +674,54 @@ pub(super) fn launch_authorized(
     };
     let guard = exclusive(store, lock_name)?;
     reconcile(&db, account_id)?;
-    db.execute(
-        "INSERT INTO jobs(platform,config,owner,account_id,schedule_id) VALUES(?,?,?,?,?)",
-        params![platform.key(), config, owner, account_id, schedule_id],
-    )
-    .map_err(|_| STORAGE)?;
-    let id = db.last_insert_rowid();
+    let same = restart.as_ref().filter(|attempt| !attempt.replace);
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let id = if let Some(resume) = same {
+        if db.execute(
+            "UPDATE jobs SET state='running',stage='正在重新领取脚本',claim_nonce=coalesce(claim_nonce,?)
+             WHERE id=? AND deleted_at IS NULL AND state IN ('failed','stopped') AND worker_exited=1 AND workflow_sha=? AND owner=?",
+            params![nonce,resume.id,resume.sha,owner],
+        ).map_err(|_| STORAGE)? != 1 { return Err("任务状态已变化，请刷新。".into()); }
+        resume.id
+    } else {
+        db.execute(
+            "INSERT INTO jobs(platform,config,owner,account_id,schedule_id,root_job,claim_request,claim_nonce)
+             VALUES(?,?,?,?,?,?,?,?)",
+            params![platform.key(),config,owner,account_id,schedule_id,restart.as_ref().map(|r|r.root),
+                uuid::Uuid::new_v4().simple().to_string(),nonce],
+        ).map_err(|_| STORAGE)?;
+        db.last_insert_rowid()
+    };
     let transport = current.pipe.clone();
     let collecting = config.is_some();
     let mut semantic = false;
     let operation = if let Some(raw) = &config {
         let draft: Draft = serde_json::from_str(raw).map_err(|_| STORAGE)?;
         semantic = draft.ai.is_some();
-        json!({"op":"claim","job":id.to_string(),"platform":platform,"mode":draft.mode,"target":draft.target,"filter":if semantic{"semantic"}else if draft.keywords.is_empty(){"none"}else{"local_any"}})
+        let wire_ids: (String, String) = db
+            .query_row(
+                "SELECT claim_request,claim_nonce FROM jobs WHERE id=?",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|_| STORAGE)?;
+        let mut request = json!({"op":"claim","job":id.to_string(),"platform":platform,"mode":draft.mode,
+            "target":draft.target,"filter":if semantic{"semantic"}else if draft.keywords.is_empty(){"none"}else{"local_any"},
+            "allowWorkflow":schedule_id.is_none() && draft.ai.as_ref().is_some_and(|a|!a.send),
+            "requestId":wire_ids.0,"nonce":wire_ids.1,"saved":0});
+        if let Some(run) = &restart {
+            request["workflowSha"] = json!(run.sha);
+            if run.replace {
+                request["replaces"] = json!(run.acquisition);
+                request["attemptId"] = json!(run.attempt);
+                request["previousSaved"] = json!(counts(&db, run.id)?.0);
+            } else {
+                request["acquisitionId"] = json!(run.acquisition);
+                request["attemptId"] = json!(run.attempt);
+                request["saved"] = json!(counts(&db, id)?.0);
+            }
+        }
+        request
     } else {
         json!({"op":"platform_login","platform":platform,"mode":if adding{"add"}else{"verify"}})
     };
@@ -537,16 +738,24 @@ pub(super) fn launch_authorized(
         if !reply["scripts"].is_object() {
             return Err("服务端未下发本次任务脚本。".into());
         }
-        db.execute(
-            "UPDATE jobs SET acquisition_id=?,attempt_id=?,script_version=? WHERE id=?",
+        let tx = db.unchecked_transaction().map_err(|_| STORAGE)?;
+        tx.execute(
+            "UPDATE jobs SET acquisition_id=?,attempt_id=?,script_version=?,workflow_sha=?,workflow_revision=?,
+             worker_exited=0,claim_nonce=NULL,log_uploaded=0,log_retry=0 WHERE id=?",
             params![
                 reply["acquisitionId"].as_str(),
                 reply["attemptId"].as_str(),
                 version,
+                reply["workflowSha"].as_str(),
+                reply["workflowRevision"].as_str(),
                 id
             ],
         )
         .map_err(|_| STORAGE)?;
+        if let Some(previous) = restart.as_ref().filter(|r| r.replace) {
+            tombstone(&tx,previous.id,false)?;
+        }
+        tx.commit().map_err(|_| STORAGE)?;
         Ok((reply, Instant::now() + Duration::from_millis(deadline)))
     });
     let grant = match grant {
@@ -567,6 +776,7 @@ pub(super) fn launch_authorized(
         }
     };
 
+    let workflow = grant.0["workflowSha"].is_string();
     let child = worker_command(dir.join(if cfg!(windows) { "node.exe" } else { "node" }))
         .arg(dir.join("worker.js"))
         .arg(&store.0)
@@ -583,7 +793,7 @@ pub(super) fn launch_authorized(
             );
         }
         db.execute(
-            "UPDATE jobs SET state='failed',stage='采集组件启动失败' WHERE id=?",
+            "UPDATE jobs SET state='failed',stage='采集组件启动失败',worker_exited=1 WHERE id=?",
             [id],
         )
         .map_err(|_| STORAGE)?;
@@ -627,6 +837,8 @@ pub(super) fn launch_authorized(
             input,
             account_lease,
             cancelled: false,
+            stopping: false,
+            workflow,
         },
     );
     let pool = workers.0.clone();
@@ -637,6 +849,10 @@ pub(super) fn launch_authorized(
               stage=CASE WHEN state='stopping' AND ?1 THEN '已停止' ELSE '采集组件意外退出，请重试' END,
               state=CASE WHEN state='stopping' AND ?1 THEN 'stopped' ELSE 'failed' END
               WHERE id=?2 AND state IN ('running','stopping')",params![clean,id]);
+            let _ = db.execute(
+                "UPDATE jobs SET worker_exited=? WHERE id=?",
+                params![clean, id],
+            );
             if result.is_err() {
                 eprintln!("job {id}: could not finalize status");
             }
@@ -672,7 +888,8 @@ pub async fn stop(
             [id],
         )
         .map_err(|_| STORAGE)?;
-        run.cancelled = true;
+        run.stopping = true;
+        run.cancelled = !run.workflow;
         run.input
             .write_all(b"stop\n")
             .map_err(|_| "正在核对停止结果".into())

@@ -136,6 +136,16 @@
 				</div>
 				<div id="stats"></div>
 				<p id="notice" role="status"></p>
+				<section id="workflow-panel" class="panel" hidden>
+					<div class="tools">
+						<h2>JSON 脚本</h2>
+						<label>已签名的候选包 <input id="workflow-file" type="file" accept=".json,application/json" /></label>
+						<button id="workflow-upload" type="button">上传候选</button>
+						<button id="workflow-refresh" type="button">刷新版本</button>
+					</div>
+					<p id="workflow-status" role="status"></p>
+					<div id="workflow-list"></div>
+				</section>
 				<section class="panel">
 					<div class="tools">
 						<h2 id="title"></h2>

@@ -34,14 +34,16 @@ type Server struct {
 }
 
 type Status struct {
-	ID      string `json:"acquisitionId"`
-	Version int    `json:"version"`
-	State   string `json:"state"`
-	Attempt string `json:"attemptId,omitempty"`
-	Until   int64  `json:"leaseUntil,omitempty"`
-	Seq     int    `json:"seq"`
-	Saved   int    `json:"saved"`
-	Deleted bool   `json:"deleted,omitempty"`
+	WorkflowSHA      string `json:"workflowSha,omitempty"`
+	WorkflowRevision string `json:"workflowRevision,omitempty"`
+	ID               string `json:"acquisitionId"`
+	Version          int    `json:"version"`
+	State            string `json:"state"`
+	Attempt          string `json:"attemptId,omitempty"`
+	Until            int64  `json:"leaseUntil,omitempty"`
+	Seq              int    `json:"seq"`
+	Saved            int    `json:"saved"`
+	Deleted          bool   `json:"deleted,omitempty"`
 }
 type record struct {
 	Status
@@ -117,6 +119,9 @@ func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server,
 		s.mux.HandleFunc("GET "+routes+"/{id}/leads/{key}", s.leads)
 		s.mux.HandleFunc("POST "+platformLoginPath, s.platformLogin)
 		s.mux.HandleFunc("POST "+v2+"/platform-accounts/renew", s.renewLogin)
+		for _, path := range []string{"GET " + v2 + "/admin/workflows", "POST " + v2 + "/admin/workflows", "POST " + v2 + "/admin/workflows/activate", "POST " + v2 + "/admin/workflows/revoke"} {
+			s.mux.HandleFunc(path, s.adminWorkflow)
+		}
 		s.mountUI()
 	}
 	s.mux.HandleFunc("GET "+routes+"/release", s.release)
@@ -246,7 +251,7 @@ func (d device) schema() int {
 func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 	s.run(w, r, nil, func(b *bolt.Bucket, d device, now int64) (any, error) {
 		v, err := s.current(b)
-		return map[string]int{"version": v, "schema": d.schema()}, err
+		return map[string]any{"version": v, "schema": d.schema(), "workflowEngine": WorkflowEngine, "workflowActive": activeWorkflow(b)}, err
 	})
 }
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
@@ -274,7 +279,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		if in.Schema == 3 {
+		if in.Schema == 3 && !in.Workflow {
 			if _, err := s.program(b, v, in.Platform+"."+in.Mode); err != nil {
 				return nil, err
 			}
@@ -315,7 +320,13 @@ func (s *Server) get(b *bolt.Bucket, d device, id string, now int64, stopping bo
 			rec.pending()
 		}
 	}
-	if !stopping && !rec.Deleted && (rec.State == "ready" || rec.State == "running" || rec.State == "expired" || rec.State == "interrupted" || rec.Interrupted) {
+	if !stopping && rec.WorkflowSHA != "" && rec.State == "running" {
+		var item workflowRelease
+		if err := load(b, "workflow/"+rec.WorkflowSHA, &item); err != nil || item.Revoked {
+			rec.cancel()
+		}
+	}
+	if !stopping && !rec.Deleted && rec.WorkflowSHA == "" && (rec.State == "ready" || rec.State == "running" || rec.State == "expired" || rec.State == "interrupted" || rec.Interrupted) {
 		p, err := policy(s.dir)
 		if err != nil {
 			return rec, unavailable
@@ -390,9 +401,11 @@ func (s *Server) job(w http.ResponseWriter, r *http.Request, body any, fn change
 }
 
 type claimRequest struct {
-	Nonce  string `json:"nonce"`
-	Schema int    `json:"schema"`
-	Saved  *int   `json:"saved"`
+	PreviousAttempt  string `json:"previousAttempt,omitempty"`
+	ExpectedWorkflow string `json:"expectedWorkflow,omitempty"`
+	Nonce            string `json:"nonce"`
+	Schema           int    `json:"schema"`
+	Saved            *int   `json:"saved"`
 }
 
 type claimResponse struct {
@@ -412,12 +425,57 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 		if rec.Input.Schema == 3 && d.auth != nil {
 			schema = 3
 		}
-		if !validID(req.Nonce) || req.Schema != schema || (d.auth != nil && (req.Saved == nil || *req.Saved != rec.Saved)) || (d.auth == nil && req.Saved != nil) {
+		if !validID(req.Nonce) || req.Schema != schema || (d.auth == nil && req.Saved != nil) ||
+			(d.auth != nil && (req.Saved == nil || *req.Saved < rec.Saved || *req.Saved > rec.Input.Target)) {
 			return nil, bad
+		}
+		if d.auth != nil && *req.Saved != rec.Saved {
+			if rec.WorkflowSHA == "" || rec.State != "interrupted" || req.PreviousAttempt != rec.Attempt ||
+				req.ExpectedWorkflow != rec.WorkflowSHA {
+				return nil, bad
+			}
+			rec.Saved = *req.Saved
 		}
 		key := []byte("nonce/" + rec.ID + "/" + req.Nonce)
 		switch rec.State {
 		case "ready", "interrupted", "expired":
+			if rec.State == "ready" && rec.Input.Workflow {
+				if active := activeWorkflow(b); active != "" {
+					item, err := fetchWorkflow(b, active)
+					if err != nil {
+						return nil, err
+					}
+					rec.WorkflowSHA, rec.WorkflowRevision = item.SHA256, item.Revision
+				} else if b.Get([]byte("workflow-enabled/"+workflowEntry)) != nil {
+					return nil, unavailable
+				}
+			}
+			if rec.State == "ready" && rec.Input.Replaces != "" {
+				old, err := s.get(b, d, rec.Input.Replaces, now, true)
+				if err != nil {
+					return nil, err
+				}
+				if old.Deleted || old.WorkflowSHA == "" || (old.State != "interrupted" && old.State != "failed") ||
+					old.Input.Platform != rec.Input.Platform || old.Input.Mode != rec.Input.Mode ||
+					old.Attempt != rec.Input.PreviousAttempt || rec.Input.PreviousSaved < old.Saved ||
+					rec.Input.Target != old.Input.Target-rec.Input.PreviousSaved || old.WorkflowSHA == rec.WorkflowSHA ||
+					rec.WorkflowSHA != rec.Input.ExpectedWorkflow {
+					return nil, problem{409, "workflow_changed"}
+				}
+				old.Deleted = true
+				old.Saved = rec.Input.PreviousSaved
+				if err = put(b, old); err != nil {
+					return nil, err
+				}
+			}
+			if rec.WorkflowSHA != "" && rec.State != "ready" {
+				if req.PreviousAttempt != rec.Attempt || req.ExpectedWorkflow != rec.WorkflowSHA {
+					return nil, conflict
+				}
+				if activeWorkflow(b) != rec.WorkflowSHA {
+					return nil, problem{409, "workflow_changed"}
+				}
+			}
 			if b.Get(key) != nil {
 				return nil, problem{409, "nonce_reused"}
 			}
@@ -441,7 +499,11 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 			return nil, conflict
 		}
 		var rel Release
-		if err := decode(b.Get(versionKey(rec.Version)), &rel); err != nil {
+		if rec.WorkflowSHA == "" {
+			if err := decode(b.Get(versionKey(rec.Version)), &rel); err != nil {
+				return nil, err
+			}
+		} else if err := b.Put([]byte("workflow-attempt/"+rec.ID+"/"+rec.Attempt), []byte{1}); err != nil {
 			return nil, err
 		}
 		m := Manifest{
@@ -449,7 +511,14 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 			Issued: rec.Issued, Expires: rec.Until, Version: rec.Version, Saved: rec.Saved,
 			Input: rec.Input, Scripts: rel.scripts(rec.Input),
 		}
-		if schema == 3 {
+		if rec.WorkflowSHA != "" {
+			item, err := fetchWorkflow(b, rec.WorkflowSHA)
+			if err != nil {
+				return nil, err
+			}
+			m.Workflow = &item.Workflow
+			m.Scripts = Scripts{}
+		} else if schema == 3 {
 			prog, err := s.program(b, rec.Version, rec.Input.Platform+"."+rec.Input.Mode)
 			if err != nil {
 				return nil, err
@@ -471,6 +540,9 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 			trace.Script = m.Scripts
 			if m.Program != nil {
 				trace.Program = &m.Program.ProgramInfo
+			}
+			if m.Workflow != nil {
+				trace.Workflow = &m.Workflow.WorkflowInfo
 			}
 			trace.KeyThumbprint = d.auth.Thumb
 		}

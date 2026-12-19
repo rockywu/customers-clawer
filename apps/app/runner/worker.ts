@@ -1,6 +1,10 @@
 import { deliveryLedger } from './delivery-ledger.js';
 import { infer, type AISettings, type Selection } from './semantic.js';
 import { JobTrace } from './diagnostics.js';
+import { loadWorkflow, type WorkflowPackage } from './workflow-package.js';
+import { executeWorkflow } from './workflow.mjs';
+import { workflowAI } from './workflow-ai.js';
+import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -27,12 +31,15 @@ const [directory, job] = process.argv.slice(2);
 const db = new DatabaseSync(join(directory, 'collection.sqlite'));
 db.exec('PRAGMA busy_timeout = 3000');
 const row = db
-  .prepare("SELECT platform, config, owner, account_id, schedule_id FROM jobs WHERE id=? AND state='running'")
+  .prepare("SELECT platform, config, owner, account_id, schedule_id, workflow_sha, root_job, attempt_id FROM jobs WHERE id=? AND state='running'")
   .get(job);
 if (!row || !(row.platform === 'douyin' || row.platform === 'kuaishou')) throw Error('INVALID_JOB');
 const platform: AcquisitionPlatform = row.platform;
 const expectedOwner = row.owner;
 const manualStart = row.schedule_id === null;
+const workflowSHA = typeof row.workflow_sha === 'string' ? row.workflow_sha : undefined;
+const lineageRoot = row.root_job;
+const workerAttempt = typeof row.attempt_id === 'string' ? row.attempt_id : null;
 const account = String(row.account_id);
 const legacy = account === 'legacy-' + platform;
 if (!legacy && !/^[0-9a-f]{32}$/.test(account)) throw Error('INVALID_JOB');
@@ -71,7 +78,7 @@ type Frame = {
   op: 'authorize' | 'start';
   scriptVersion: number;
   leaseMs: number;
-  scripts: Program;
+  scripts: Program | WorkflowPackage;
 };
 let resolveRelease: (frame: Frame) => void;
 let rejectRelease: (reason: Error) => void;
@@ -147,7 +154,8 @@ async function run() {
     throw Error('INVALID_JOB');
   if (frame.adding && (task || expectedOwner)) throw Error('INVALID_JOB');
   const entry = platform + '.' + (task?.mode ?? (frame.adding ? 'add' : 'verify'));
-  const execute = await loadProgram(frame.scripts, frame.scriptVersion, entry);
+  const plan = workflowSHA ? loadWorkflow(frame.scripts as WorkflowPackage, entry, workflowSHA) : undefined;
+  const execute = plan ? undefined : await loadProgram(frame.scripts as Program, frame.scriptVersion, entry);
   signal.throwIfAborted();
   const profile = legacy
     ? join(directory, 'profiles', platform)
@@ -172,7 +180,7 @@ async function run() {
   });
   signal.throwIfAborted();
   const page = browser.pages()[0] ?? (await browser.newPage());
-  const deadline = Date.now() + (task ? 3600000 : 330000);
+  const deadline = Date.now() + (plan?.doc.settings.timeoutMs ?? (task ? 3600000 : 330000));
   function authorized() {
     signal.throwIfAborted();
     if (Date.now() >= leaseWall || performance.now() >= leaseMono) throw Error('SCRIPT_EXPIRED');
@@ -261,20 +269,37 @@ async function run() {
     authorized();
   }
   const insert =
-    db.prepare(`INSERT INTO leads(job, subject, name, comment, profile, source, comment_id, published, detail)
-    VALUES (?,?,?,?,?,?,?,?,?)
+    db.prepare(`INSERT INTO leads(job, subject, name, comment, profile, source, comment_id, published, detail,
+      workflow_pending, workflow_scenario, acquisition_attempt)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(job,subject) DO NOTHING`);
-  let saved = 0;
-  const known = db.prepare('SELECT 1 FROM leads WHERE job=? AND subject=?');
+  let saved = plan ? Number(db.prepare('SELECT count(*) AS n FROM leads WHERE job=?').get(job)?.n) : 0;
+  const known = db.prepare('SELECT workflow_pending,workflow_scenario,comment_id,comment,detail FROM leads WHERE job=? AND subject=?');
+  const lineage = new Set<string>();
+  if (plan && lineageRoot) {
+    for (const previous of db.prepare('SELECT id FROM jobs WHERE (root_job=? OR id=?) AND id<>?').all(lineageRoot,lineageRoot,job)) {
+      for (const lead of db.prepare('SELECT subject FROM leads WHERE job=?').all(previous.id))
+        if (typeof lead.subject === 'string') lineage.add(lead.subject);
+    }
+  }
+  function savedDecision(candidate: Candidate): Selection | undefined {
+    if (!plan) return;
+    const item = known.get(job,candidate.subject);
+    if (!item?.workflow_pending || item.comment_id !== candidate.id || item.comment !== candidate.text) return;
+    const detail = JSON.parse(String(item.detail));
+    if (detail.contentId !== candidate.item) return;
+    return {match:'yes',reason:detail.reason,demand:detail.demand,score:detail.score,scenario:Number(item.workflow_scenario)};
+  }
   function eligible(c: Candidate) {
     return (
       !!verified &&
       !!task &&
-      saved < task.target &&
+      (saved < task.target || !!savedDecision(c)) &&
       c.uid !== verified.identity.web_id &&
       c.subject !== verified.identity.web_id &&
       (!verified.webUserId || c.uid !== verified.webUserId) &&
-      !known.get(job, c.subject)
+      !lineage.has(c.subject) &&
+      (!known.get(job, c.subject) || !!savedDecision(c))
     );
   }
   async function recheck(beforeGuard = false) {
@@ -306,11 +331,12 @@ async function run() {
     )
       throw Error('INVALID_JOB');
   }
+  const inferWorkflow = plan && workflowAI(db,job,signal);
   async function ai(op: 'search' | 'analyze' | 'reply', input: object) {
     if (!task?.ai || (op === 'reply' && task.channel === 'manual')) throw Error('INVALID_JOB');
     const beforeGuard = op === 'search' && !guard && task.mode === 'keyword' && !task.source;
     await recheck(beforeGuard);
-    const result = await infer(op, input, signal);
+    const result = await (inferWorkflow ? inferWorkflow(op,input) : infer(op,input,signal));
     await recheck(beforeGuard);
     return result;
   }
@@ -334,7 +360,8 @@ async function run() {
       throw Error('AI_INVALID');
     if (source.content.id !== candidate.item || !candidate.id || !candidate.subject)
       throw Error('INVALID_JOB');
-    if (!task || !verified || saved >= task.target) throw Error('INVALID_JOB');
+    const pending = savedDecision(candidate);
+    if (!task || !verified || (!pending && saved >= task.target)) throw Error('INVALID_JOB');
     const { identity, webUserId, initial } = verified;
     await check();
     if ((await session()) !== initial) throw Error('CHANGED');
@@ -345,6 +372,7 @@ async function run() {
       (webUserId && candidate.uid === webUserId)
     )
       return { event: randomUUID(), added: false };
+    if (pending) return {event:randomUUID(),added:true};
     db.exec('BEGIN IMMEDIATE');
     try {
       report('正在保存线索');
@@ -371,6 +399,9 @@ async function run() {
                 }
               : {}),
           }),
+          plan && task.channel !== 'manual' && decision && (!task.ai?.strict || decision.scenario > 0) ? 1 : 0,
+          plan ? (decision?.scenario ?? 0) : 0,
+          plan ? workerAttempt : null,
         ).changes > 0;
       db.exec('COMMIT');
       if (added) saved++;
@@ -380,8 +411,7 @@ async function run() {
       throw error;
     }
   }
-  await execute(
-    Object.freeze({
+  const host = Object.freeze({
       platform,
       page,
       signal,
@@ -399,6 +429,9 @@ async function run() {
       recordTerm,
       ai,
       draft,
+      savedDecision,
+      savedCount: () => saved,
+      pendingDrafts: () => !!db.prepare('SELECT 1 FROM leads WHERE job=? AND workflow_pending=1').get(job),
       reserve,
       verify,
       observer: () =>
@@ -414,8 +447,39 @@ async function run() {
           0,
           Math.min(30_000, deadline - Date.now(), leaseWall - Date.now(), leaseMono - performance.now()),
         ),
-    }),
-  );
+  });
+  if (plan) {
+    const { browserWorkflow } = await import(new URL('./workflow-platform.mjs',import.meta.url).href);
+    const adapter = browserWorkflow(host);
+    try {
+      const budget = db.prepare('SELECT workflow_steps,workflow_ms FROM jobs WHERE id=?').get(job)!;
+      const usedMs = Number(budget.workflow_ms);
+      const checkpoint = db.prepare("UPDATE jobs SET workflow_steps=?,workflow_ms=?,workflow_node=? WHERE id=? AND state='running'");
+      const started = performance.now();
+      const result = await executeWorkflow(plan,adapter.inputs,adapter.operations,{
+        signal,
+        usedMs,
+        usedSteps: Number(budget.workflow_steps),
+        before: (node: {id: string}, _current: AbortSignal, steps: number) => {
+          authorized();
+          if (!checkpoint.run(steps,usedMs+Math.floor(performance.now()-started),node.id,job).changes)
+            throw Error('STOP');
+        },
+        delay: (ms: number, current: AbortSignal) => delay(ms,undefined,{signal:current}),
+        event: () => {},
+        halt: () => {},
+      });
+      if (result !== 'completed') throw Error('INSUFFICIENT');
+      if (host.pendingDrafts()) throw Error('WORKFLOW_REVIEW_REQUIRED');
+    } catch (error) {
+      if (error instanceof Error) abort(error);
+      throw error;
+    } finally {
+      await adapter.close();
+    }
+  } else {
+    await execute!(host);
+  }
   authorized();
   if (!verified || (task && saved !== task.target)) throw Error('INSUFFICIENT');
 }
@@ -442,6 +506,10 @@ const errors: Record<string, string> = {
   RECHECK_TIMEOUT: '平台要求验证，未能确认搜索结果，请重试',
   TIMEOUT: '任务超时',
   INSUFFICIENT: '可用线索不足',
+  WORKFLOW_REVIEW_REQUIRED: '部分已保存线索的草稿尚待处理。',
+  LIMIT_REACHED: '脚本达到执行上限，已保留当前进度',
+  NODE_TIMEOUT: '脚本节点执行超时，已保留当前进度',
+  WORKFLOW_OPERATION_FAILED: '脚本节点执行异常，已保留当前进度',
   STOP: '已停止',
   SCRIPT_INVALID: '服务端脚本无效，任务已停止',
   LEASE_LOST: '任务续期未获确认，已停止',
@@ -455,7 +523,7 @@ try {
 } catch (err) {
   const reason = signal.reason ?? err;
   trace.failure(reason);
-  const code = reason instanceof Error ? reason.message : '';
+  const code = reason instanceof Error ? ('code' in reason && typeof reason.code === 'string' ? reason.code : reason.message) : '';
   const network = code.match(/net::(ERR_[A-Z_]+)/)?.[1];
   const detail = network
     ? '访问官方页面失败 · ' + network
@@ -487,8 +555,20 @@ try {
   } finally {
     await closeBrowser();
   }
-  db.prepare("UPDATE jobs SET state=?, stage=? WHERE id=? AND state='running'").run(state, message, job);
-  db.close();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const stored = db.prepare("UPDATE jobs SET state=?, stage=? WHERE id=? AND state='running'").run(state, message, job);
+    if (stored.changes && state === 'done' && workflowSHA) {
+      db.prepare('DELETE FROM workflow_ai WHERE job=?').run(job);
+      db.prepare('UPDATE jobs SET workflow_steps=0,workflow_ms=0,workflow_node=NULL WHERE id=?').run(job);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  } finally {
+    db.close();
+  }
   clearTimeout(lease);
   messages.close();
   process.stdin.destroy();

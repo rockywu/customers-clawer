@@ -37,6 +37,11 @@ for (const name of [
     cpSync(src, join(dest, part), { recursive: true });
   }
 }
+const behaviors = fileURLToPath(new URL('../../service/scripts/behaviors/', import.meta.url));
+execFileSync(process.execPath, [join(behaviors, 'build-workflow-host.mjs'), join(output, 'workflow-platform.mjs')], {
+  stdio: 'inherit',
+});
+
 const binary = join(output, process.platform === 'win32' ? 'node.exe' : 'node');
 copyFileSync(process.execPath, binary);
 chmodSync(binary, 0o755);
@@ -46,3 +51,10 @@ execFileSync('go', ['build', '-o', session, './cmd/desktop-session'], {
   cwd: fileURLToPath(new URL('../../service/', import.meta.url)),
   stdio: 'inherit',
 });
+
+if (process.platform === 'darwin' && process.env.APPLE_SIGNING_IDENTITY) {
+  const signing = ['--force', '--options', 'runtime', '--timestamp=none', '--sign', process.env.APPLE_SIGNING_IDENTITY];
+  execFileSync('codesign', [...signing, '--entitlements',
+    fileURLToPath(new URL('./node.entitlements.plist', import.meta.url)), binary], {stdio: 'inherit'});
+  execFileSync('codesign', [...signing, session], {stdio: 'inherit'});
+}

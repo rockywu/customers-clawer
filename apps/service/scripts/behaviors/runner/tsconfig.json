@@ -1,5 +1,5 @@
 {
   "extends": "../plugins/tsconfig.crawler.json",
-  "compilerOptions": { "rootDir": ".", "outDir": "dist", "allowJs": true, "declaration": false },
+  "compilerOptions": { "rootDir": ".", "outDir": "dist", "allowJs": true, "lib": ["ES2024", "DOM"], "noEmitOnError": true, "declaration": false },
   "include": ["*.ts", "platforms.mjs"]
 }

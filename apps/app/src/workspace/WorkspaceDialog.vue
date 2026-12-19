@@ -61,6 +61,7 @@ const emit = defineEmits<{
 	start: [Draft];
 	stop: [number];
 	deleteTask: [number];
+	restartTask: [number, boolean];
 	runSchedule: [string];
 	copyLead: [Lead];
 }>();
@@ -155,6 +156,7 @@ const ruleTypes: [ScheduleRule['type'], string][] = [
 const newTime = ref('12:00');
 const error = ref('');
 const confirmRemoval = ref(false);
+const confirmReplacement = ref(false);
 const confirmAccountRemoval = ref(false);
 const nextRuns = computed(() =>
 	schedule.value.accounts.length
@@ -208,6 +210,7 @@ function keyboard(event: KeyboardEvent) {
 	if (event.key === 'Escape') {
 		event.preventDefault();
 		if (confirmAccountRemoval.value) confirmAccountRemoval.value = false;
+		else if (confirmReplacement.value) confirmReplacement.value = false;
 		else if (confirmRemoval.value) confirmRemoval.value = false;
 		else emit('close');
 	}
@@ -544,6 +547,11 @@ onUnmounted(() => {
 					停止任务
 				</button>
 				<template v-else-if="task.state === 'failed' || task.state === 'stopped'">
+					<template v-if="task.resumable && !confirmRemoval">
+						<button class="btn" :disabled="!live || busy" @click="$emit('restartTask', task.id, false)">继续同版</button>
+						<button v-if="confirmReplacement" class="btn" :disabled="!live || busy" @click="$emit('restartTask', task.id, true)">确认用新版处理剩余目标</button>
+						<button v-else-if="task.saved < task.target" class="btn" :disabled="!live || busy" @click="confirmReplacement = true">改用当前版本</button>
+					</template>
 					<template v-if="confirmRemoval">
 						<button class="btn danger" :disabled="!live || busy" @click="$emit('deleteTask', task.id)">
 							确认删除任务

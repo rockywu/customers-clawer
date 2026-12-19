@@ -6,9 +6,9 @@ import { deliveryLedger } from './dist/delivery-ledger.js';
 test('draft, reservation, uncertain and confirmed are distinct; never resend after lost confirmation', async () => {
   const db = new DatabaseSync(':memory:');
   try {
-    db.exec(`CREATE TABLE leads(job INTEGER,subject TEXT,comment_id TEXT,comment TEXT,detail TEXT);
+    db.exec(`CREATE TABLE leads(job INTEGER,subject TEXT,comment_id TEXT,comment TEXT,detail TEXT,workflow_pending INTEGER DEFAULT 0);
   CREATE TABLE deliveries(platform TEXT,owner TEXT,subject TEXT,job INTEGER,PRIMARY KEY(platform,owner,subject));`);
-    const add = db.prepare("INSERT INTO leads VALUES(?, 's','c','question',?)");
+    const add = db.prepare("INSERT INTO leads(job,subject,comment_id,comment,detail) VALUES(?, 's','c','question',?)");
     for (const i of [1, 2, 3])
       add.run(i, JSON.stringify({ contentId: 'work', scenario: i === 3 ? '' : 'fee' }));
     const c = { subject: 's', id: 'c', text: 'question', item: 'work' };

@@ -30,6 +30,9 @@ const tabs = {
 	],
 }
 const actions = {
+	workflow_upload: '上传脚本候选',
+	workflow_activate: '切换脚本版本',
+	workflow_revoke: '撤销脚本版本',
 	create: '新建账号',
 	reset: '重置密码',
 	enable: '启用获客',
@@ -113,8 +116,9 @@ programDetail.onclose = () => {
 	$('#program-entry').onclick = null
 }
 function showRequest(x) {
-	$('#request-program').hidden = !x.program
-	$('#request-program-entry').textContent = x.program ? x.program.entry + ' · v' + x.program.version + ' · ' + x.program.bytes.toLocaleString() + ' 字节' : ''
+	$('#request-program').hidden = !x.program && !x.workflow
+	$('#request-program-entry').textContent = x.program ? x.program.entry + ' · v' + x.program.version + ' · ' + x.program.bytes.toLocaleString() + ' 字节' : x.workflow ? x.workflow.entry + ' · JSON ' + x.workflow.revision + ' · ' + x.workflow.sha256 : ''
+	$('#view-program').hidden = !x.program
 	$('#view-program').onclick = x.program ? () => showProgram(x.program) : null
 	$('#request-title').textContent = requestName(x)
 	$('#request-meta').textContent = x.method + ' ' + x.path + ' · HTTP ' + x.status + ' · 请求 ' + x.id
@@ -253,6 +257,9 @@ for (const [key, [name]] of Object.entries(tabs)) {
 const valid = (s) => !s.revokedAt && s.sessionUntil > snapshot.serverTime
 const online = (s) => valid(s) && s.lastSeenAt >= snapshot.serverTime - 60
 function render() {
+	if (workflowPanel.hidden && tab === 'programs') void workflowAction(async ()=>'')
+	workflowPanel.hidden = tab !== 'programs'
+
 	if (!snapshot) return
 	const { users, sessions, tasks, serverTime } = snapshot
 	const names = new Map(users.map((u) => [u.userId, u.username]))
@@ -397,7 +404,7 @@ function render() {
 				stack(names.get(x.userId) ?? '—', node('small', x.deviceId.slice(0, 8))),
 				stack(node('b', requestName(x)), node('code', x.method + ' ' + x.path)),
 				badge(String(x.status), x.status < 400 ? 'good' : 'warn'),
-				x.envelope ? stack(badge('已下发 v' + x.response.version, 'good'), node('small', x.program ? '完整代码 · ' + x.program.entry : '仅规则')) : badge('未下发'),
+				x.envelope ? stack(badge(x.workflow ? '已下发 JSON ' + x.workflow.revision : '已下发 v' + x.response.version, 'good'), node('small', x.workflow ? x.workflow.entry : x.program ? '完整代码 · ' + x.program.entry : '仅规则')) : badge('未下发'),
 				view,
 			]
 		} else {
@@ -460,9 +467,71 @@ async function api(path, method = 'GET', body) {
 		})
 	return data
 }
+const workflowPanel = $('#workflow-panel')
+let workflowBusy = false
+async function loadWorkflows() {
+	const previousToken = token
+	const data = await api('workflows')
+	if (!token || previousToken !== token) return
+	const list = $('#workflow-list')
+	list.replaceChildren()
+	for (const item of data.versions) {
+		const {entry,revision,bytes,sha256} = item.version
+		const active = sha256 === data.active
+		const row = node('div')
+		row.className = 'tools'
+		row.append(node('b', entry + ' · ' + revision),node('code',sha256),
+			node('small',bytes.toLocaleString()+' 字节'),node('span',item.revoked?'已撤销':active?'当前生效':'候选或历史版'))
+		if (!item.revoked) {
+			for (const [action,label] of [['activate','设为生效'],['revoke','撤销']]) {
+				if (active && action === 'activate') continue
+				const button = node('button',label)
+				button.type = 'button'
+				button.onclick = () => {
+					if (!window.confirm(label+' '+entry+' '+revision+'？')) return
+					void workflowAction(async () => {
+						await api('workflows/'+action,'POST',{sha256,previous:data.active})
+						return label+'已确认。'
+					})
+				}
+				row.append(button)
+			}
+		}
+		list.append(row)
+	}
+	if (!data.versions.length) list.textContent = '还没有上传已签名的 JSON 脚本。'
+}
+async function workflowAction(task) {
+	if (workflowBusy) return
+	workflowBusy = true
+	const status = $('#workflow-status')
+	status.textContent = ''
+	try {
+		const message = await task()
+		await loadWorkflows()
+		status.textContent = message
+	} catch (error) {
+		if (error.code === 'admin_required') logout(error.message)
+		else status.textContent = error.message || '暂时无法读取脚本版本。'
+	} finally {
+		workflowBusy = false
+	}
+}
+$('#workflow-refresh').onclick = () => workflowAction(async ()=>'已读回当前版本。')
+$('#workflow-upload').onclick = () => workflowAction(async () => {
+	const file = $('#workflow-file').files?.[0]
+	if (!file || file.size > 1024*1024) throw Error('请选择不超过 1 MiB 的签名包。')
+	const signed = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()))
+	const result = await api('workflows','POST',signed)
+	$('#workflow-file').value = ''
+	return '已上传 '+result.revision+'，候选尚未生效。'
+})
 function logout(message = '') {
 	version++
 	token = ''
+	workflowPanel.hidden = true
+	$('#workflow-list').replaceChildren()
+	$('#workflow-file').value = ''
 	if (passwordLogin) sessionStorage.removeItem(sessionKey)
 	snapshot = null
 	dialog.close()

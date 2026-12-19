@@ -36,10 +36,13 @@
 ```sh
 cd apps/app
 pnpm install --frozen-lockfile
+pnpm --dir ../service/scripts/behaviors install --frozen-lockfile
 pnpm dev
 ```
 
 `pnpm build:web` 构建脚本宿主、会话组件和界面，并复制当前机器的 Node 运行时和依赖到 `runner/dist`。构建机和目标系统及架构须一致。`pnpm build` 在当前系统构建应用，分发签名需在各自的构建环境配置。
+
+开发者可从登录页进入脚本工作台，或访问 [本地工作台](http://127.0.0.1:1420/?workflow-dev)。签名、候选发布与恢复流程见 [JSON 工作流文档](docs/workflow/README.md)。
 
 ## 验证
 
@@ -49,7 +52,7 @@ pnpm dev
 pnpm --dir ../service/scripts/behaviors install --frozen-lockfile
 CI=true pnpm test:plugins
 CI=true pnpm build:web
-CI=true node --test runner/program.test.mjs runner/diagnostics.test.mjs runner/delivery-ledger.test.mjs
+CI=true node --test runner/program.test.mjs runner/diagnostics.test.mjs runner/delivery-ledger.test.mjs runner/workflow.test.mjs runner/workflow-worker.test.mjs
 CI=true cargo check --locked --manifest-path src-tauri/Cargo.toml
 ```
 

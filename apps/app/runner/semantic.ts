@@ -14,9 +14,9 @@ export type Selection = { match: string; reason: string; demand: string; scenari
 
 // Only the task host talks to the loopback API. Neither credential is in the
 // signed bundle, browser page, IPC response, diagnostic log or task JSON.
-export async function infer(op: 'search' | 'analyze' | 'reply', input: object, signal: AbortSignal) {
+export async function infer(op: 'search' | 'analyze' | 'reply', input: object, signal: AbortSignal, requestId = randomUUID()) {
   if (op !== 'search' && op !== 'analyze' && op !== 'reply') throw Error('AI_INVALID');
-  const body = JSON.stringify({ ...input, requestId: randomUUID() });
+  const body = JSON.stringify({ ...input, requestId });
   if (Buffer.byteLength(body) > 128 * 1024) throw Error('AI_INVALID');
   try {
     const token = (
