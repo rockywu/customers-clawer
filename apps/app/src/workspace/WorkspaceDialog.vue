@@ -497,9 +497,12 @@ onUnmounted(() => {
 						<tr v-if="task.scriptVersion">
 							<td class="muted">服务端脚本</td>
 							<td>
-								v{{ task.scriptVersion
-								}}<span v-if="task.acquisitionId" class="muted small"> · {{ task.acquisitionId }}</span>
+								{{ task.workflowVersion ? 'JSON ' + task.workflowVersion : 'v' + task.scriptVersion }}<span v-if="task.acquisitionId" class="muted small"> · {{ task.acquisitionId }}</span>
 							</td>
+						</tr>
+						<tr v-if="task.workflowNode || task.diagnosticCode">
+							<td class="muted">执行节点 / 诊断</td>
+							<td>{{ task.workflowNode || '—' }}<span v-if="task.diagnosticCode" class="muted small"> · {{ task.diagnosticCode }}</span></td>
 						</tr>
 						<tr v-if="task.schedule && schedules[task.schedule]">
 							<td class="muted">定时规则</td>

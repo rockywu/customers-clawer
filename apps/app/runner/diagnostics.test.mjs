@@ -28,3 +28,11 @@ test('limit log size and filter unknown fields even for uppercase values', () =>
   assert.doesNotMatch(trace.encode(),/PRIVATE/);
   assert.equal(JSON.parse(trace.encode()).code,'UNEXPECTED');
 });
+
+test('retains a structured, allowlisted workflow error code instead of its node-qualified message', () => {
+  const trace = new JobTrace();
+  trace.failure(Object.assign(Error('RECHECK_RESULTS_MISSING (preflight)'), {code:'RECHECK_RESULTS_MISSING'}));
+  assert.equal(JSON.parse(trace.encode()).code, 'RECHECK_RESULTS_MISSING');
+  trace.failure(Object.assign(Error('private information'), {code:'PRIVATE_TOKEN'}));
+  assert.equal(JSON.parse(trace.encode()).code, 'UNEXPECTED');
+});

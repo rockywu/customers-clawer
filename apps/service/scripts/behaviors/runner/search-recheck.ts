@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Page } from 'playwright';
 import type { Host } from './account.js';
 
-// A separate, read-only check before collection. No challenge interactions or retries.
+// Submit one ordinary search before collection. Verification is handled by the user.
 export async function recheckSearch(
   page: Page,
   keyword: string,
@@ -19,10 +19,11 @@ export async function recheckSearch(
   let clearSince = 0;
   let revision = -1;
   let last = '';
+  let blocked = 'RECHECK_INPUT_UNAVAILABLE';
   try {
     for (;;) {
       signal.throwIfAborted();
-      if (Date.now() > deadline) throw Error('RECHECK_TIMEOUT');
+      if (Date.now() > deadline) throw Error(blocked);
       if (page.isClosed()) throw Error('CLOSED');
       const state = await guard.observe();
       const stage = state.present
@@ -38,27 +39,43 @@ export async function recheckSearch(
         revision = state.revision;
         clearSince = 0;
       }
-      if (!state.present && new URL(page.url()).origin === 'https://www.douyin.com') {
+      if (state.present) {
+        blocked = 'RECHECK_VERIFICATION_PENDING';
+        clearSince = 0;
+      } else if (new URL(page.url()).origin !== 'https://www.douyin.com') {
+        blocked = 'RECHECK_PAGE_CHANGED';
+        clearSince = 0;
+      } else {
+        blocked = 'RECHECK_INPUT_UNAVAILABLE';
         if (!submitted && (await input.count()) === 1 && (await input.isEditable()) &&
             await input.evaluate((element) => element instanceof HTMLInputElement &&
               ['text','search'].includes(element.type) && element.autocomplete !== 'one-time-code' &&
               !element.form?.querySelector('input[type=password]'))) {
           await input.fill(keyword, { timeout: 3000 });
-          if (
-            !(await guard.observe()).present &&
-            (await input.inputValue({ timeout: 1000 })) === keyword
-          ) {
+          const observation = await guard.observe();
+          const matches = !observation.present && (await input.inputValue({ timeout: 1000 })) === keyword;
+          blocked = observation.present ? 'RECHECK_VERIFICATION_PENDING' : 'RECHECK_QUERY_CHANGED';
+          if (matches) {
             signal.throwIfAborted();
             await input.press('Enter', { timeout: 3000 });
             submitted = true;
+            blocked = 'RECHECK_RESULTS_MISSING';
           }
-        } else if (
-          submitted &&
-          (await input.isVisible()) &&
-          (await input.inputValue({ timeout: 1000 })) === keyword &&
-          (await results.count()) === 1 &&
-          (await results.isVisible())
-        ) {
+        } else if (submitted) {
+          if (!(await input.isVisible())) blocked = 'RECHECK_INPUT_UNAVAILABLE';
+          else if ((await input.inputValue({ timeout: 1000 })) !== keyword) blocked = 'RECHECK_QUERY_CHANGED';
+          else {
+            const count = await results.count();
+            blocked = count === 0 ? 'RECHECK_RESULTS_MISSING'
+              : count > 1 ? 'RECHECK_RESULTS_AMBIGUOUS'
+              : !(await results.isVisible()) ? 'RECHECK_RESULTS_HIDDEN'
+              : 'RECHECK_RESULTS_UNSTABLE';
+          }
+          if (blocked !== 'RECHECK_RESULTS_UNSTABLE') {
+            clearSince = 0;
+            await delay(500, undefined, { signal });
+            continue;
+          }
           clearSince ||= Date.now();
           if (
             Date.now() - clearSince >= 2000 &&

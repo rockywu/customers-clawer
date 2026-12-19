@@ -691,7 +691,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
     let mut login_stages = HashMap::new();
     let mut last_run = HashMap::new();
     let mut stmt=db.prepare("SELECT id,account_id,config,state,stage,reads,created,script_version,schedule_id,acquisition_id,
-        deleted_at IS NOT NULL,delete_retry IS NOT NULL,workflow_revision,worker_exited
+        deleted_at IS NOT NULL,delete_retry IS NOT NULL,workflow_revision,worker_exited,workflow_node,json_extract(diagnostic,'$.code')
         FROM jobs WHERE account_id IS NOT NULL ORDER BY id DESC").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     while let Some(r) = rows.next().map_err(|_| STORE)? {
@@ -709,6 +709,8 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
         let pending: bool = r.get(11).map_err(|_| STORE)?;
         let workflow: Option<String> = r.get(12).map_err(|_| STORE)?;
         let exited: bool = r.get(13).map_err(|_| STORE)?;
+        let node: Option<String> = r.get(14).map_err(|_| STORE)?;
+        let error_code: Option<String> = r.get(15).map_err(|_| STORE)?;
         let state = if raw_state == "stopping" {
             "running"
         } else {
@@ -737,7 +739,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                 tasks.push(json!({"id":id,"account":account,"mode":draft.mode,"source":draft.source,
                     "goal":draft.ai.as_ref().map(|a|&a.target),"target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
                     "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition,
-                    "workflowVersion":workflow,"resumable":workflow.is_some() && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
+                    "workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.is_some() && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
                 Some(index)
             };
             jobs_by_id.insert(id, (account, created, index, draft.mode, draft.source));

@@ -57,6 +57,8 @@ export interface Account {
 }
 export interface Task {
 	workflowVersion?: string;
+	workflowNode?: string | null;
+	diagnosticCode?: string | null;
 	resumable?: boolean;
 	id: number;
 	account: string;

@@ -40,7 +40,8 @@ export class JobTrace {
 
   failure(reason: unknown) {
     const message = reason instanceof Error ? reason.message : '';
-    this.code = safe('code', message) ??
+    const tagged = reason instanceof Error && 'code' in reason && typeof reason.code === 'string' ? reason.code : undefined;
+    this.code = safe('code', tagged) ?? safe('code', message) ??
       (/net::ERR_/.test(message) ? 'NETWORK'
         : /Target page, context or browser has been closed|Target closed/.test(message) ? 'CLOSED'
         : message.includes('strict mode violation') ? 'SELECTOR_AMBIGUOUS'
