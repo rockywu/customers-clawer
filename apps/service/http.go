@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"regexp"
@@ -170,6 +171,9 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 			status = 502
 		}
 		value = map[string]string{"error": err.Error()}
+		// These errors originate in the service's fixed error vocabulary. Log
+		// no body, request ID, account, prompt, provider response or credential.
+		log.Printf("model operation=%s http=%d reason=%s", r.URL.Path, status, err.Error())
 	}
 	data, marshalErr := json.Marshal(value)
 	if marshalErr != nil {
