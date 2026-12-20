@@ -74,8 +74,8 @@ const reply = computed(() => {
 				<dt>{{ rule.fixed ? '固定话术' : '参考短语' }}</dt><dd>{{ rule.examples || '未设置' }}</dd>
 			</dl>
 			<dl>
-				<dt>服务端脚本</dt>
-				<dd>{{ task.workflowVersion ? 'JSON ' + task.workflowVersion : task.scriptVersion ? 'v' + task.scriptVersion : '未领取' }}</dd>
+				<dt>{{ task.workflowVersion?.startsWith('local:') ? '本地脚本' : '服务端脚本' }}</dt>
+				<dd>{{ task.workflowVersion ? 'JSON ' + task.workflowVersion.replace(/^local:/, '') : task.scriptVersion ? 'v' + task.scriptVersion : '未领取' }}</dd>
 				<template v-if="task.acquisitionId">
 					<dt>服务端任务编号</dt><dd>{{ task.acquisitionId }}</dd>
 				</template>

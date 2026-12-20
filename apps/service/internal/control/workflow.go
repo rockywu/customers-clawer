@@ -18,6 +18,7 @@ import (
 )
 
 const WorkflowEngine = 1
+const KeywordWorkflowEngine = 2
 const workflowEntry = "douyin.keyword"
 const maxWorkflowBytes = 512 * 1024
 
@@ -45,7 +46,7 @@ func (w Workflow) message() string {
 }
 
 func (w *Workflow) Valid(entry string) bool {
-	if w == nil || entry != workflowEntry || w.Entry != entry || w.Engine != WorkflowEngine ||
+	if w == nil || entry != workflowEntry || w.Entry != entry || (w.Engine != WorkflowEngine && w.Engine != KeywordWorkflowEngine) ||
 		!workflowRevision.MatchString(w.Revision) || w.Bytes < 1 || w.Bytes > maxWorkflowBytes ||
 		len(w.Source) != w.Bytes || !utf8.ValidString(w.Source) || digest([]byte(w.Source)) != w.SHA256 {
 		return false
@@ -72,7 +73,7 @@ func (w *Workflow) Valid(entry string) bool {
 	// independently checks the signed bytes, wire limits, and metadata.
 	return oneWorkflowJSON(w.Source) && decode([]byte(w.Source), &file) == nil &&
 		file.SchemaVersion == 1 && file.ID == entry && file.Version == w.Revision &&
-		file.MinEngineVersion == "1.0.0" && file.Name != "" && len(file.Nodes) >= 2 &&
+		file.MinEngineVersion == fmt.Sprintf("%d.0.0", w.Engine) && file.Name != "" && len(file.Nodes) >= 2 &&
 		len(file.Nodes) <= 128 && len(file.Edges) <= 384 && len(file.Edges) != 0
 }
 

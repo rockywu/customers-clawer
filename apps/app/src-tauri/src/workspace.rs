@@ -65,6 +65,11 @@ pub(super) struct Form {
     accounts: Vec<String>,
     #[serde(default = "manual")]
     channel: Channel,
+    #[serde(default = "default_per_video")]
+    per_video: u8,
+}
+fn default_per_video() -> u8 {
+    1
 }
 fn manual() -> Channel {
     Channel::Manual
@@ -82,7 +87,11 @@ impl Form {
                 .collect(),
             target: self.target,
             channel: self.channel,
-            per_video: 1,
+            per_video: if self.platform == Platform::Douyin && self.mode == Mode::Keyword {
+                self.per_video
+            } else {
+                1
+            },
             ai: self.ai.clone(),
         };
         draft.normalize()?;
@@ -141,6 +150,7 @@ impl Schedule {
             target: f.target,
             accounts: f.accounts.clone(),
             channel: Channel::Manual,
+            per_video: 1,
         }
     }
 }
@@ -774,7 +784,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                         "autoSearch":r.get::<_,Option<bool>>(20).map_err(|_|STORE)?},
                     "target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
                     "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition,
-                    "skipped":r.get::<_,i64>(17).map_err(|_|STORE)?,"skipReason":r.get::<_,Option<String>>(18).map_err(|_|STORE)?,"aiWait":wait,"workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.is_some() && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
+                    "skipped":r.get::<_,i64>(17).map_err(|_|STORE)?,"skipReason":r.get::<_,Option<String>>(18).map_err(|_|STORE)?,"aiWait":wait,"workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.as_deref().is_some_and(|v| !v.starts_with("local:")) && !draft.ai.as_ref().is_some_and(|ai|ai.send) && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
                 Some(index)
             };
             jobs_by_id.insert(id, (account, created, index, draft.mode, draft.source));

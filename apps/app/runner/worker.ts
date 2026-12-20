@@ -32,13 +32,14 @@ const [directory, job] = process.argv.slice(2);
 const db = new DatabaseSync(join(directory, 'collection.sqlite'));
 db.exec('PRAGMA busy_timeout = 3000');
 const row = db
-  .prepare("SELECT platform, config, owner, account_id, schedule_id, workflow_sha, root_job, attempt_id FROM jobs WHERE id=? AND state='running'")
+  .prepare("SELECT platform, config, owner, account_id, schedule_id, workflow_sha, workflow_revision, root_job, attempt_id FROM jobs WHERE id=? AND state='running'")
   .get(job);
 if (!row || !(row.platform === 'douyin' || row.platform === 'kuaishou')) throw Error('INVALID_JOB');
 const platform: AcquisitionPlatform = row.platform;
 const expectedOwner = row.owner;
 const manualStart = row.schedule_id === null;
 const workflowSHA = typeof row.workflow_sha === 'string' ? row.workflow_sha : undefined;
+const localWorkflow = String(row.workflow_revision).startsWith('local:');
 const lineageRoot = row.root_job;
 const workerAttempt = typeof row.attempt_id === 'string' ? row.attempt_id : null;
 const account = String(row.account_id);
@@ -156,6 +157,14 @@ async function run() {
   if (frame.adding && (task || expectedOwner)) throw Error('INVALID_JOB');
   const entry = platform + '.' + (task?.mode ?? (frame.adding ? 'add' : 'verify'));
   const plan = workflowSHA ? loadWorkflow(frame.scripts as WorkflowPackage, entry, workflowSHA) : undefined;
+  if (localWorkflow && (!plan || plan.engine !== 2 || task?.ai?.send))
+    throw Error('INVALID_JOB');
+  if (plan && (!manualStart || !task || (plan.engine === 1 && (!task.ai || task.ai.send))))
+    throw Error('INVALID_JOB');
+  // A delivery run can have effects even if the last receipt was lost. Never rebuild
+  // its in-memory queue from stale drafts or carry a sending grant across attempts.
+  if (plan && task?.ai?.send && (lineageRoot || db.prepare('SELECT 1 FROM leads WHERE job=? LIMIT 1').get(job)))
+    throw Error('WORKFLOW_REVIEW_REQUIRED');
   const execute = plan ? undefined : await loadProgram(frame.scripts as Program, frame.scriptVersion, entry);
   signal.throwIfAborted();
   const profile = legacy
@@ -414,7 +423,8 @@ async function run() {
                 }
               : {}),
           }),
-          plan && task.channel !== 'manual' && decision && (!task.ai?.strict || decision.scenario > 0) ? 1 : 0,
+          // Pending rows are held back from archiving only for resumable drafts.
+          plan && !task.ai?.send && task.channel !== 'manual' && decision && (!task.ai?.strict || decision.scenario > 0) ? 1 : 0,
           plan ? (decision?.scenario ?? 0) : 0,
           plan ? workerAttempt : null,
         ).changes > 0;
@@ -446,6 +456,7 @@ async function run() {
       draft,
       blockDraft,
       savedDecision,
+      recheckOwner: () => recheck(true),
       skippedWork(reason:string) {
         authorized();
         if (!db.prepare("UPDATE jobs SET skipped=skipped+1,skip_reason=? WHERE id=? AND state='running'").run(reason,job).changes)
@@ -594,7 +605,7 @@ try {
   db.exec('BEGIN IMMEDIATE');
   try {
     const stored = db.prepare("UPDATE jobs SET state=?, stage=? WHERE id=? AND state='running'").run(state, message, job);
-    if (stored.changes && state === 'done' && task?.ai) {
+    if (stored.changes && state === 'done' && (task?.ai || workflowSHA)) {
       db.prepare('DELETE FROM workflow_ai WHERE job=?').run(job);
       db.prepare('UPDATE jobs SET workflow_steps=0,workflow_ms=0,workflow_node=NULL WHERE id=?').run(job);
     }

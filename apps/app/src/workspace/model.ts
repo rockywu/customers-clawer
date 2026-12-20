@@ -107,6 +107,7 @@ export interface TaskFields {
 	target: number;
 }
 export interface Draft extends TaskFields {
+	perVideo: number;
 	channel: 'manual' | 'comment_reply' | 'private_message';
 }
 export interface ScheduleRule {

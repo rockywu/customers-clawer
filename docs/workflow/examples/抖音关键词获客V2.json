@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "id": "douyin.keyword",
+  "name": "抖音手动关键词获客与触达",
+  "version": "2.0.3",
+  "minEngineVersion": "2.0.0",
+  "inputs": {
+    "keyword": { "type": "string", "required": false },
+    "targetCount": { "type": "integer", "min": 1, "max": 10000 },
+    "ai": { "type": "aiSettings" },
+    "channel": { "type": "enum", "values": ["manual", "comment_reply", "private_message"] }
+  },
+  "settings": { "timeoutMs": 3600000, "maxSteps": 200000 },
+  "handlers": {
+    "NETWORK_READ_TIMEOUT": { "action": "retry", "maxRetries": 2, "delayMs": 2000, "exhausted": "interrupt" },
+    "AI_UNKNOWN": { "action": "interrupt" },
+    "AI_INVALID": { "action": "interrupt" },
+    "default": { "action": "fail" }
+  },
+  "nodes": [
+    { "id": "start", "type": "start", "config": {} },
+    { "id": "account", "type": "account.verify", "config": {} },
+    { "id": "provided", "type": "flow.if", "config": { "test": { "nonEmpty": { "ref": "inputs.keyword" } } } },
+    { "id": "providedTerm", "type": "data.set", "config": { "name": "term", "value": { "ref": "inputs.keyword" } } },
+    {
+      "id": "suggest", "type": "ai.searchTerms", "timeoutMs": 98000,
+      "config": { "target": { "ref": "inputs.ai.target" }, "instruction": "根据目标客户可能观看的作品提炼一个适合平台搜索的中文短词，2 到 12 个字，保留核心行业和需求，不包含个人信息、排除条件、标点和解释。" }
+    },
+    { "id": "generatedTerm", "type": "data.set", "config": { "name": "term", "value": { "ref": "steps.suggest.term" } } },
+    {
+      "id": "search", "type": "search.submit",
+      "config": { "term": { "ref": "vars.term" }, "beforeInputMs": 1000, "beforeVideoMs": 1500, "selector": "input[data-e2e=\"searchbar-input\"]" },
+      "onError": { "ELEMENT_NOT_FOUND": { "action": "interrupt" } }
+    },
+    {
+      "id": "works", "type": "works.list",
+      "config": { "selector": "#search-result-container :is(a[href*=\"/video/\"], a[href*=\"/note/\"], a[href*=\"modal_id=\"], #waterFallScrollContainer div[id^=\"waterfall_item_\"]):visible", "maxIterations": 1000 }
+    },
+    { "id": "open", "type": "work.open", "config": { "work": { "ref": "steps.works.item" } } },
+    {
+      "id": "batch", "type": "comments.read",
+      "config": { "work": { "ref": "steps.works.item" }, "batchSize": 20, "maxIterations": 100 }
+    },
+    { "id": "semantic", "type": "flow.if", "config": { "test": { "ref": "inputs.useAI" } } },
+    { "id": "local", "type": "filter.local", "config": { "batch": { "ref": "steps.batch.item" } } },
+    { "id": "filtered", "type": "data.set", "config": { "name": "matches", "value": { "ref": "steps.local.matches" } } },
+    { "id": "ranked", "type": "data.set", "config": { "name": "matches", "value": { "ref": "steps.identify.matches" } } },
+    {
+      "id": "identify", "type": "ai.classify", "timeoutMs": 98000,
+      "config": { "batch": { "ref": "steps.batch.item" }, "settings": { "ref": "inputs.ai" }, "instruction": "逐条判断评论作者是否属于 persona.target，结合作品上下文、同一 candidate 的其他评论。keywords 仅提示需求，同义表达也可以入选，不因只命中关键词入选。排除广告、同行推销、否定和闲聊，证据不足标 unsure。\n独立于是否命中回复场景判断客户。yes 的 score 为 1 一般相关、2 明确咨询、3 明确询价、预约或购买。“要准备多少钱”也算明确询价，优先给 3。scenarios 按输入顺序从 1 编号，只选最主要的语义，冲突时优先明确问题，再按配置顺序。未命中为 0。no/unsure 的 score、scenario 都必须为 0。demand 概括需求，reason 说明判断依据，各限 50 字，不复述个人信息。\n每个输入序号必须恰好返回一次，只输出 JSON 对象 {\"decisions\":[{\"index\":1,\"match\":\"yes\",\"score\":2,\"scenario\":0,\"demand\":\"了解课程\",\"reason\":\"咨询开课时间\"}]}。match 仅 yes/no/unsure。" }
+    },
+    {
+      "id": "people", "type": "flow.forEach",
+      "config": { "items": { "ref": "vars.matches" }, "maxIterations": 20 }
+    },
+    { "id": "save", "type": "lead.save", "config": { "match": { "ref": "steps.people.item" } } },
+    {
+      "id": "policy", "type": "reply.select",
+      "config": { "lead": { "ref": "steps.save.lead" }, "settings": { "ref": "inputs.ai" }, "channel": { "ref": "inputs.channel" } }
+    },
+    { "id": "fixed", "type": "data.set", "config": { "name": "text", "value": { "ref": "steps.policy.fixedText" } } },
+    {
+      "id": "generate", "type": "ai.reply", "timeoutMs": 98000,
+      "config": { "lead": { "ref": "steps.save.lead" }, "policy": { "ref": "steps.policy.choice" }, "instruction": "依照 persona.goal 和当前场景 instruction 表达回复意图，优先回应原评论具体问题。keywords 表达希望带入的含义，examples 是可改写的参考短语，禁止使用 forbidden 中的词。公开评论使用独立第三方视角，不假装作者、顾客或店家。私信礼貌说明所问需求。不提供未给出的业务事实。只输出一条可用的单行纯文本，100 字内，不带前缀、引号和解释。" }
+    },
+    { "id": "generated", "type": "data.set", "config": { "name": "text", "value": { "ref": "steps.generate.text" } } },
+    { "id": "check", "type": "reply.check", "config": { "text": { "ref": "vars.text" }, "settings": { "ref": "inputs.ai" } } },
+    { "id": "draft", "type": "draft.save", "config": { "lead": { "ref": "steps.save.lead" }, "reply": { "ref": "steps.check.reply" } } },
+    { "id": "quota", "type": "lead.progress", "config": { "target": { "ref": "inputs.targetCount" } } },
+    { "id": "dispatch", "type": "delivery.select", "config": {} },
+    { "id": "comment", "type": "comment.reply", "config": {} },
+    { "id": "message", "type": "message.send", "config": {} },
+    { "id": "short", "type": "end", "config": { "result": "insufficient" } },
+    { "id": "done", "type": "end", "config": { "result": "completed" } }
+  ],
+  "edges": [
+    { "source": "start", "target": "account" },
+    { "source": "account", "target": "provided" },
+    { "source": "provided", "port": "true", "target": "providedTerm" },
+    { "source": "provided", "port": "false", "target": "suggest" },
+    { "source": "suggest", "target": "generatedTerm" },
+    { "source": "providedTerm", "target": "search" },
+    { "source": "generatedTerm", "target": "search" },
+    { "source": "search", "target": "works" },
+    { "source": "works", "port": "item", "target": "open" },
+    { "source": "works", "port": "done", "target": "short" },
+    { "source": "open", "target": "batch" },
+    { "source": "batch", "port": "item", "target": "semantic" },
+    { "source": "batch", "port": "done", "target": "works", "advance": true },
+    { "source": "semantic", "port": "true", "target": "identify" },
+    { "source": "semantic", "port": "false", "target": "local" },
+    { "source": "local", "target": "filtered" },
+    { "source": "filtered", "target": "people" },
+    { "source": "identify", "target": "ranked" },
+    { "source": "ranked", "target": "people" },
+    { "source": "people", "port": "item", "target": "save" },
+    { "source": "people", "port": "done", "target": "batch", "advance": true },
+    { "source": "save", "port": "added", "target": "policy" },
+    { "source": "save", "port": "duplicate", "target": "quota" },
+    { "source": "policy", "port": "skip", "target": "quota" },
+    { "source": "policy", "port": "fixed", "target": "fixed" },
+    { "source": "policy", "port": "generate", "target": "generate" },
+    { "source": "fixed", "target": "check" },
+    { "source": "generate", "target": "generated" },
+    { "source": "generated", "target": "check" },
+    { "source": "check", "target": "draft" },
+    { "source": "draft", "target": "quota" },
+    { "source": "quota", "port": "reached", "target": "dispatch" },
+    { "source": "dispatch", "port": "draft", "target": "done" },
+    { "source": "dispatch", "port": "comment", "target": "comment" },
+    { "source": "dispatch", "port": "message", "target": "message" },
+    { "source": "comment", "target": "done" },
+    { "source": "message", "target": "done" },
+    { "source": "quota", "port": "more", "target": "people", "advance": true }
+  ],
+  "layout": {}
+}

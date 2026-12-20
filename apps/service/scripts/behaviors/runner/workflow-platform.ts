@@ -3,19 +3,21 @@ import { collectChain } from 'playwright-tools/runtime';
 import { account, type Host } from './account.js';
 import { searchTerm } from './search-term.js';
 import { identify, type Decision, type Row } from './identify.js';
-import { recheckSearch } from './search-recheck.js';
 import { strategy } from './reply-strategy.js';
 import { generateReply } from './answer.js';
+import { deliveryQueue } from './delivery.js';
+import { deliverDouyin } from './douyin-delivery.js';
 import { checkReply } from './reply-check.js';
 
 type WorkflowHost = Host & {
+  recheckOwner():Promise<void>;
   skippedWork(reason:string):void;
   blockDraft(candidate:Row['candidate']):Promise<void>;
   savedCount(): number;
   pendingDrafts(): boolean;
   savedDecision(candidate: Row['candidate']): Omit<Decision,'index'> | undefined;
 };
-type Match = Awaited<ReturnType<typeof identify>>[number];
+type Match = {row:Row; decision?:Decision};
 type Work = Row['source']['content'];
 const ok = { port: 'ok' };
 const done = { port: 'done' };
@@ -36,7 +38,8 @@ const stages: Record<string, string> = {
 
 // A one-batch handoff keeps the page on its verified work while the graph is
 // processing its comments. Only the existing collector can produce rows.
-function stream(host: WorkflowHost, term: string, search: string, cards: string) {
+type SearchWaits = {beforeInputMs: number; beforeVideoMs: number};
+function stream(host: WorkflowHost, term: string, search: string, cards: string, waits: SearchWaits) {
   const stopped = new AbortController();
   const signal = AbortSignal.any([host.signal, stopped.signal]);
   let next = Promise.withResolvers<Row[] | undefined>();
@@ -50,10 +53,12 @@ function stream(host: WorkflowHost, term: string, search: string, cards: string)
   };
   const producer = collectChain(
     {...douyinKeyword, search, cards},
-    {page: host.page, signal, check, remaining: host.remaining},
+    {page: host.page, signal, check, remaining: host.remaining,
+      keywordSearch: {...waits, report: host.report, recheckOwner: host.recheckOwner}},
     term,
     {
       skippedWork:host.skippedWork,
+      commentKeywords: host.task!.ai ? [] : host.task!.keywords,
       untilTarget:true, actions:0, scans:0, target:host.task!.target,
       selectBatch: async (rows) => {
         const ack = Promise.withResolvers<void>();
@@ -66,7 +71,9 @@ function stream(host: WorkflowHost, term: string, search: string, cards: string)
     },
     {items:[], scanned:0, confirmed:0, events:[]},
     async () => { throw Error('SCRIPT_INVALID'); },
-    async (p) => host.report(stages[p.stage ?? ''] ?? '正在采集',p.readCount),
+    async (p) => {
+      if (p.stage !== 'search') host.report(stages[p.stage ?? ''] ?? '正在采集',p.readCount);
+    },
   ).then(() => { next.resolve(undefined); }, (error) => { failure = error; next.resolve(undefined); });
   return {
     async take() {
@@ -91,13 +98,18 @@ function stream(host: WorkflowHost, term: string, search: string, cards: string)
 
 export function browserWorkflow(host: WorkflowHost) {
   const task = host.task;
-  if (host.platform !== 'douyin' || !task?.ai || task.ai.send || task.mode !== 'keyword')
+  if (host.platform !== 'douyin' || !task || task.mode !== 'keyword' || !host.manualStart ||
+      (!task.ai && task.channel !== 'manual') || (task.ai?.send && task.channel === 'manual'))
     throw Error('INVALID_JOB');
   const settings = task.ai;
-  const { page, signal, report } = host;
+  const queue = settings?.send ? deliveryQueue(task.perVideo) : undefined;
+  let dispatch: 'draft' | 'comment' | 'message' | undefined;
+  let reached = false;
+  let needsDraft = false;
+  let waits: SearchWaits | undefined;
   let identity = '';
-  let verifiedAfterPreflight = false;
   let preflightTerm = '';
+  let generatedTerm = '';
   let term = '';
   let search = '';
   let feed: ReturnType<typeof stream> | undefined;
@@ -121,37 +133,62 @@ export function browserWorkflow(host: WorkflowHost) {
     }
     return pending;
   }
+  async function send(channel: 'comment' | 'message', active: AbortSignal) {
+    if (!queue || !identity || dispatch !== channel || !reached ||
+        task!.channel !== (channel === 'comment' ? 'comment_reply' : 'private_message'))
+      throw Error('SCRIPT_INVALID');
+    dispatch = undefined;
+    const sender = {...host, signal:active, check:async () => {
+      active.throwIfAborted();
+      await host.check();
+      active.throwIfAborted();
+    }};
+    for (const {row,text} of queue.pending) {
+      await sender.check();
+      await deliverDouyin(sender, douyinKeyword, identity, row, text);
+    }
+    return ok;
+  }
   const operations = {
     'account.verify': async (_: object, active: AbortSignal) => {
       if (feed || term) throw Error('SCRIPT_INVALID');
-      const result = await account({...host, signal:active}, 120000, 30000);
-      if (identity && identity !== result.identity.web_id) throw Error('CHANGED');
-      identity = result.identity.web_id;
-      verifiedAfterPreflight = !!preflightTerm;
+      if (identity) {
+        // Older graphs include an extra account.verify. Recheck the current
+        // session against the verified owner without navigating to /user/self.
+        await host.recheckOwner();
+      } else {
+        identity = (await account({...host, signal:active}, 300000, 30000)).identity.web_id;
+      }
       return ok;
     },
     'ai.searchTerms': async ({target, instruction}: {target:string; instruction:string}) => {
-      if (!identity || target !== settings.target || term) throw Error('SCRIPT_INVALID');
-      return output('ok','term',await searchTerm(host,instruction));
+      if (!identity || !settings || target !== settings.target || term) throw Error('SCRIPT_INVALID');
+      generatedTerm = await searchTerm(host,instruction);
+      return output('ok','term',generatedTerm);
     },
-    'search.preflight': async ({term: selected}: {term:string}, active: AbortSignal) => {
-      if (!identity || preflightTerm || typeof selected !== 'string' || !selected.trim()) throw Error('SCRIPT_INVALID');
-      await recheckSearch(page, selected, active, report, douyinKeyword.search, host.observer());
+    'search.preflight': async ({term: selected}: {term:string}) => {
+      if (!identity || term || preflightTerm || !selected || selected !== (task.source || generatedTerm))
+        throw Error('SCRIPT_INVALID');
       preflightTerm = selected;
       return ok;
     },
-    'search.submit': async ({term: selected, selector}: {term:string; selector:string}) => {
-      if (term || !verifiedAfterPreflight || selected !== preflightTerm || (task.source && selected !== task.source))
-        throw Error('SCRIPT_INVALID');
+    'search.submit': async ({term: selected, selector, beforeInputMs = 1000, beforeVideoMs = 1500}:
+        {term:string; selector:string} & Partial<SearchWaits>) => {
+      if (!identity || term || !selected || selected !== (task.source || generatedTerm) ||
+          (preflightTerm && selected !== preflightTerm)) throw Error('SCRIPT_INVALID');
       search = css(selector,'search');
+      // Use the same guarded input, Enter and response listener as the formal
+      // collector. No preliminary submission or return to the profile.
+      waits = {beforeInputMs, beforeVideoMs};
+      await host.recheckOwner();
       term = selected;
       host.startGuard();
       await host.check();
       return ok;
     },
     'works.list': async ({selector}: {selector:string}) => {
-      if (!term) throw Error('SCRIPT_INVALID');
-      feed ??= stream(host, term, search, css(selector,'cards'));
+      if (!term || !waits) throw Error('SCRIPT_INVALID');
+      feed ??= stream(host, term, search, css(selector,'cards'), waits);
       const rows = await peek();
       if (!rows) return done;
       work = rows[0].source.content;
@@ -170,8 +207,15 @@ export function browserWorkflow(host: WorkflowHost) {
       if (!rows || rows[0].source.content.id !== selected.id) return done;
       return output('item','item',rows.splice(0,batchSize));
     },
+    'filter.local': async ({batch}: {batch:Row[]}) => {
+      if (settings || !open || !work || !Array.isArray(batch) ||
+          batch.some(r=>r.source.content.id !== work?.id)) throw Error('SCRIPT_INVALID');
+      const selected = batch.filter(row=>host.eligible(row.candidate)).map(row=>({row}));
+      for (const match of selected) matches.add(match);
+      return output('ok','matches',selected);
+    },
     'ai.classify': async ({batch,settings: input,instruction}: {batch:Row[];settings:unknown;instruction:string}) => {
-      if (input !== settings || !Array.isArray(batch) || !work || batch.some((r) => r.source.content.id !== work?.id))
+      if (!settings || !open || input !== settings || !Array.isArray(batch) || !work || batch.some((r) => r.source.content.id !== work?.id))
         throw Error('SCRIPT_INVALID');
       const fresh: Row[] = [];
       const recovered: Match[] = [];
@@ -185,10 +229,11 @@ export function browserWorkflow(host: WorkflowHost) {
       return output('ok','matches',found);
     },
     'lead.save': async ({match}: {match:Match}) => {
-      if (!matches.has(match)) throw Error('SCRIPT_INVALID');
+      if (needsDraft || !matches.has(match)) throw Error('SCRIPT_INVALID');
       const {row,decision} = match;
       const receipt = await host.submit(row.candidate,row.source,decision);
       lead = receipt.added ? match : undefined;
+      needsDraft = !!(queue && lead && decision && (!settings!.strict || decision.scenario > 0));
       choice = undefined;
       candidateText = undefined;
       checked = undefined;
@@ -197,7 +242,9 @@ export function browserWorkflow(host: WorkflowHost) {
     'reply.select': async ({lead: selected, settings: input, channel}: {lead:Match;settings:unknown;channel:string}) => {
       const match = requireLead(selected);
       if (input !== settings || channel !== task.channel) throw Error('SCRIPT_INVALID');
-      choice = channel === 'manual' ? undefined : (strategy(settings,match.decision) ?? undefined);
+      if (channel === 'manual') return {port:'skip'};
+      if (!settings || !match.decision) throw Error('SCRIPT_INVALID');
+      choice = strategy(settings,match.decision) ?? undefined;
       if (!choice) return {port:'skip'};
       if (choice.fixed) {
         candidateText = choice.fixed;
@@ -212,7 +259,7 @@ export function browserWorkflow(host: WorkflowHost) {
       return output('ok','text',candidateText);
     },
     'reply.check': async ({text,settings: input}: {text:string;settings:unknown}) => {
-      if (input !== settings || !lead || !choice || text !== candidateText) throw Error('SCRIPT_INVALID');
+      if (!settings || input !== settings || !lead || !choice || text !== candidateText) throw Error('SCRIPT_INVALID');
       try {
         checked = {owner:lead,text:checkReply(text,settings.forbidden)};
       } catch (error) {
@@ -224,15 +271,34 @@ export function browserWorkflow(host: WorkflowHost) {
     'draft.save': async ({lead: selected,reply}: {lead:Match;reply:unknown}) => {
       const match = requireLead(selected);
       if (!checked || checked !== reply || checked.owner !== match) throw Error('SCRIPT_INVALID');
-      if (checked.text === null) await host.blockDraft(match.row.candidate);
-      else await host.draft(match.row.candidate,checked.text);
+      if (checked.text === null) {
+        if (queue) throw Error('REPLY_BLOCKED');
+        await host.blockDraft(match.row.candidate);
+      } else {
+        await host.draft(match.row.candidate,checked.text);
+        queue?.add(match.row,checked.text);
+        needsDraft = false;
+      }
       checked = undefined;
       return ok;
     },
     'lead.progress': async ({target}: {target:number}) => {
-      if (target !== task.target) throw Error('SCRIPT_INVALID');
-      return {port: host.savedCount() >= task.target && !host.pendingDrafts() ? 'reached' : 'more'};
+      if (needsDraft || target !== task.target) throw Error('SCRIPT_INVALID');
+      reached = host.savedCount() === task.target && !host.pendingDrafts();
+      return {port: reached ? 'reached' : 'more'};
     },
+    'delivery.select': async () => {
+      if (!feed || !reached || !identity || host.savedCount() !== task.target || host.pendingDrafts())
+        throw Error('SCRIPT_INVALID');
+      // Release the collection page before navigating back to original comments or profiles.
+      await feed.close();
+      feed = undefined;
+      await host.check();
+      dispatch = !queue ? 'draft' : task.channel === 'comment_reply' ? 'comment' : 'message';
+      return {port:dispatch};
+    },
+    'comment.reply': (_:object, active:AbortSignal) => send('comment',active),
+    'message.send': (_:object, active:AbortSignal) => send('message',active),
   };
   return {operations, inputs: {keyword:task.source,targetCount:task.target,ai:settings,channel:task.channel},
     close:async () => { await feed?.close(); }};

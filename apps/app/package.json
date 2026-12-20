@@ -10,6 +10,8 @@
   "scripts": {
     "plugins": "node -e \"require('node:fs').rmSync('runner/dist',{recursive:true,force:true})\" && tsc -p runner/tsconfig.json && node runner/stage.mjs",
     "dev": "tauri dev",
+    "keyword:prepare": "node runner/sign-workflow.mjs --local-keyword",
+    "dev:keyword": "pnpm keyword:prepare && tauri dev -- -- --local-keyword",
     "dev:web": "pnpm plugins && vite",
     "build:web": "pnpm plugins && vue-tsc --noEmit && vite build",
     "build": "tauri build",

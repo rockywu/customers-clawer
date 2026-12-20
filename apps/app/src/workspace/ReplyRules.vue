@@ -94,7 +94,15 @@ watch(
 					form.channel === 'private_message' ? '私信' : '评论'
 				}}，不勾选只生成草稿</label
 			>
-			<small v-if="form.ai.send" class="muted">每个作品最多自动发送给 1 人，其余回复保留为草稿。</small>
+			<label v-if="form.platform === 'douyin' && form.mode === 'keyword'" class="f">
+				每个作品最多自动发送人数
+				<select v-model="form.perVideo" class="input">
+					<option v-for="n in 50" :key="n" :value="n">{{ n }} 人</option>
+				</select>
+			</label>
+			<small v-if="form.ai.send" class="muted">每个作品最多自动发送给 {{
+				form.platform === 'douyin' && form.mode === 'keyword' ? form.perVideo : 1
+			}} 人，其余回复保留为草稿。</small>
 		</template>
 	</fieldset>
 </template>

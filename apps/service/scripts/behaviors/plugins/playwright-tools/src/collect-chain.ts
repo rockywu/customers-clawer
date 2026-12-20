@@ -798,13 +798,20 @@ async function collectChainAttempt(
     } else {
       searchResults = chain.observeSearchResults?.(runtime, entry);
       let input = page.locator(chain.search);
+      const pacing = chain.id === 'douyin.keyword' ? runtime.keywordSearch : undefined;
       let inputStage = 'activation';
       try {
-        if (extendedPacing) await pauseCollection('beforeSearch');
+        if (!pacing && extendedPacing) await pauseCollection('beforeSearch');
         if (chain.prepareSearch) input = await operation(chain.prepareSearch(runtime), 15000);
         inputStage = 'visible-editable-input';
         await waitForRule('search', input);
-        if (runtime.release) {
+        if (pacing) {
+          await input.first().waitFor({state: 'visible', timeout: scriptLimit('search.submit', 6000)});
+          pacing.report('正在核验抖音搜索页');
+          await pauseCollectionInteraction(runtime, pacing.beforeInputMs, pacing.beforeInputMs, '准备搜索');
+          await pacing.recheckOwner();
+        }
+        if (runtime.release || pacing) {
           if (!permittedPlatformUrl(chain.platform, page.url()) ||
               (await input.count()) !== 1 || !(await input.isEditable()) ||
               !(await input.evaluate((element) =>
@@ -818,7 +825,8 @@ async function collectChainAttempt(
             timeout: Math.min(6000, Math.max(1, runtime.remaining())),
           });
         if ((await operation(input.count())) !== 1) throw new Error('PLATFORM_SELECTOR_AMBIGUOUS');
-        await pauseCollection('beforeFill', [500, 1500]);
+        if (pacing) pacing.report('正在搜索');
+        else await pauseCollection('beforeFill', [500, 1500]);
         inputStage = 'fill';
         if (chain.retainSearchEditor) {
           xhsEditor = await operation(chain.retainSearchEditor(runtime, input));

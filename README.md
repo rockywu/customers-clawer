@@ -6,7 +6,7 @@
 
 ## 脚本开发规划
 
-[JSON 脚本引擎与本地开发工作台](docs/workflow/README.md) 集中维护[代码减半与模块化](docs/workflow/modularization.md)、本地调试与导出、按入口发布以及[正式端按需领取、中断恢复与清理](docs/workflow/lifecycle.md)的规划。可查看[抖音关键词样例](docs/workflow/examples/douyin.keyword.json)。抖音手动关键词的 AI 筛选和草稿已支持签名 JSON，其余入口沿用 [v5 签名 JavaScript](apps/service/scripts/README.md)。
+[JSON 脚本引擎与本地开发工作台](docs/workflow/README.md) 集中维护[代码减半与模块化](docs/workflow/modularization.md)、本地调试与导出、按入口发布以及[正式端按需领取、中断恢复与清理](docs/workflow/lifecycle.md)的规划。[抖音手动关键词 JSON 2.0.3](docs/workflow/examples/抖音关键词获客V2.json) 已支持一次搜索、普通筛选、AI 画像、评论和私信草稿，已接入发送节点，实发待验。[验收记录](docs/workflow/keyword-v2.md)列出真实任务与版本切换方式。保留[第一版 JSON](docs/workflow/examples/douyin.keyword.json) 和 [v5 签名 JavaScript](apps/service/scripts/README.md)。
 
 ## 桌面端改版
 
@@ -64,10 +64,9 @@ pnpm dev
 
 ```sh
 pnpm --dir ../service/scripts/behaviors install --frozen-lockfile
-CI=true pnpm test:plugins
-CI=true pnpm --dir ../service/scripts/behaviors exec vitest run plugins/playwright-tools/tests/work-recovery.test.ts
+CI=true pnpm check:routes
 CI=true pnpm build:web
-CI=true node --test runner/workflow-ai.test.mjs runner/ai-dialog.test.mjs runner/program.test.mjs runner/diagnostics.test.mjs runner/delivery-ledger.test.mjs runner/workflow.test.mjs runner/workflow-worker.test.mjs
+CI=true node --test runner/keyword-contract.test.mjs
 CI=true cargo check --locked --manifest-path src-tauri/Cargo.toml
 ```
 
@@ -90,6 +89,6 @@ Go 控制服务已实现[软件账号、设备会话、获客授权和管理后�
 | 想报名、询问开课时间 | 先了解学习基础，例如「你之前接触过剪辑吗？」 |
 | 询问学费、预算 | 先确认课程类型，例如「你想了解线上课还是线下课？」 |
 
-参考短语允许改写，固定话术使用第一条非空短语。勾选「仅回复命中场景的客户」后，未匹配场景的目标客户仍会保存。直播和定时任务只筛选。其他任务默认生成草稿，只有本次手动启动时明确勾选自动发送，采集达标后才尝试发送。当前每个任务每个视频最多触达 1 人，超出限额的回复仍保留为草稿。发送结果不明会保留记录，禁止自动重发。
+参考短语允许改写，固定话术使用第一条非空短语。勾选「仅回复命中场景的客户」后，未匹配场景的目标客户仍会保存。直播和定时任务只筛选。其他任务默认生成草稿，只有本次手动启动时明确勾选自动发送，采集达标后才尝试发送。抖音手动关键词任务可在「回复方式」选择每个作品自动发送的上限，默认 1 人，可选 1～50 人。其他入口仍为每作品 1 人。超过名额的回复保留为草稿。上限按账号和任务分别计算，不代表平台许可。发送结果不明会保留记录，禁止自动重发。
 
 启用 AI 后，目标描述、作品标题、评论文本和配置的回复要求可能发送给 MiniMax 并消耗模型额度。脚本以编号代替客户标识，并遮盖常见联系方式，不能保证移除所有个人信息。仅处理获授权的数据。模型判断可能出错，建议先检查草稿。实测范围见[验收记录](apps/service/auth-plan.md#实施与验收记录)。

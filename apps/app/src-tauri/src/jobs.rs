@@ -461,7 +461,26 @@ fn exclusive(store: &DraftStore, profile: &str) -> Result<fs::File, String> {
     file.try_lock().map_err(|_| BUSY)?;
     Ok(file)
 }
+// An interrupted local draft has no resumable online attempt. Keep the
+// collected lead for archiving without inventing a draft or a delivery.
+fn finish_local_draft(db: &Connection, id: i64) -> Result<(), String> {
+    db.execute(
+        "UPDATE leads SET workflow_pending=0 WHERE job=? AND workflow_pending=1",
+        [id],
+    )
+    .map_err(|_| STORAGE)?;
+    Ok(())
+}
+
 fn reconcile(db: &Connection, account: &str) -> Result<(), String> {
+    let mut local = db.prepare("SELECT id FROM jobs WHERE account_id=? AND state IN ('running','stopping') AND workflow_revision LIKE 'local:%'")
+        .map_err(|_| STORAGE)?;
+    for row in local
+        .query_map([account], |r| r.get(0))
+        .map_err(|_| STORAGE)?
+    {
+        finish_local_draft(db, row.map_err(|_| STORAGE)?)?;
+    }
     db.execute(
         "UPDATE jobs SET state='failed', stage='上次运行中断，已保留本地结果'
         WHERE account_id=? AND state IN ('running','stopping')",
@@ -611,7 +630,8 @@ pub(super) fn restart(
         .query_row(
             "SELECT account_id,config,acquisition_id,attempt_id,workflow_sha,coalesce(root_job,id)
              FROM jobs WHERE id=? AND deleted_at IS NULL AND state IN ('failed','stopped')
-             AND worker_exited=1 AND workflow_sha IS NOT NULL AND schedule_id IS NULL",
+             AND worker_exited=1 AND workflow_sha IS NOT NULL AND schedule_id IS NULL
+             AND workflow_revision NOT LIKE 'local:%'",
             [id],
             |r| {
                 Ok((
@@ -628,6 +648,9 @@ pub(super) fn restart(
         .map_err(|_| STORAGE)?
         .ok_or("该任务还不能继续，请先核对停止状态。")?;
     let mut draft: Draft = serde_json::from_str(&config).map_err(|_| STORAGE)?;
+    if draft.ai.as_ref().is_some_and(|ai| ai.send) {
+        return Err("该任务包含自动发送，请先核对已发送记录和草稿。".into());
+    }
     let metadata = session::send(&current.pipe, json!({"op":"workflow_version"}))?;
     let sha = metadata["workflowSha"]
         .as_str()
@@ -662,6 +685,53 @@ pub(super) fn restart(
         }),
     )?;
     Ok(json!({"tasks":[job],"failures":[]}))
+}
+
+// Local preparation uses the publisher CLI. The worker still authenticates the
+// exact bytes before launching a browser. Release builds have no local loader.
+#[cfg(debug_assertions)]
+fn local_keyword(draft: Option<&Draft>) -> Result<Option<Value>, String> {
+    let Some(task) = draft else { return Ok(None) };
+    if task.platform != Platform::Douyin
+        || task.mode != super::Mode::Keyword
+        || !std::env::args_os().any(|arg| arg == "--local-keyword")
+    {
+        return Ok(None);
+    }
+    if task.ai.as_ref().is_some_and(|ai| ai.send) {
+        return Err("本地 JSON 调试只支持采集和草稿，请关闭自动发送。".into());
+    }
+    const PREPARE: &str = "本地关键词脚本缺失或已修改，请在 apps/app 运行 pnpm keyword:prepare。";
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let read = |path: &str, limit: u64| {
+        use std::io::Read;
+        let mut text = String::new();
+        fs::File::open(root.join(path))
+            .map_err(|_| PREPARE)?
+            .take(limit + 1)
+            .read_to_string(&mut text)
+            .map_err(|_| PREPARE)?;
+        if text.len() as u64 > limit {
+            return Err(PREPARE);
+        }
+        Ok(text)
+    };
+    let source = read(
+        "../../../docs/workflow/examples/抖音关键词获客V2.json",
+        512 * 1024,
+    )?;
+    let package: Value =
+        serde_json::from_str(&read("target/debug/keyword.signed.json", 2 * 1024 * 1024)?)
+            .map_err(|_| PREPARE)?;
+    if package["source"] != source
+        || package["entry"] != "douyin.keyword"
+        || package["engine"] != 2
+        || !package["revision"].is_string()
+        || !package["sha256"].as_str().is_some_and(|s| s.len() == 64)
+    {
+        return Err(PREPARE.into());
+    }
+    Ok(Some(package))
 }
 
 fn launch(
@@ -709,6 +779,16 @@ fn launch(
                 .min(super::workspace::capacity(&db, account_id)?);
         }
     }
+    #[cfg(debug_assertions)]
+    let local = if schedule_id.is_none() && restart.is_none() {
+        local_keyword(draft.as_ref())?
+    } else {
+        None
+    };
+    #[cfg(debug_assertions)]
+    let online_workflow = schedule_id.is_none() && local.is_none();
+    #[cfg(not(debug_assertions))]
+    let online_workflow = schedule_id.is_none();
     let config = config(platform, draft)?;
     if config.is_some() && owner.is_none() {
         return Err("请先核验平台账号。".into());
@@ -762,7 +842,8 @@ fn launch(
             .map_err(|_| STORAGE)?;
         let mut request = json!({"op":"claim","job":id.to_string(),"platform":platform,"mode":draft.mode,
             "target":draft.target,"filter":if semantic{"semantic"}else if draft.keywords.is_empty(){"none"}else{"local_any"},
-            "allowWorkflow":schedule_id.is_none() && draft.ai.as_ref().is_some_and(|a|!a.send),
+            "allowKeywordWorkflow":online_workflow,
+            "allowWorkflow":online_workflow && draft.ai.as_ref().is_some_and(|a|!a.send),
             "requestId":wire_ids.0,"nonce":wire_ids.1,"saved":0});
         if let Some(run) = &restart {
             request["workflowSha"] = json!(run.sha);
@@ -793,6 +874,18 @@ fn launch(
         if !reply["scripts"].is_object() {
             return Err("服务端未下发本次任务脚本。".into());
         }
+        // Local tasks keep the online acquisition lease, but never claim an
+        // active JSON revision or resume an online attempt with a local graph.
+        #[cfg(debug_assertions)]
+        let reply = if let Some(package) = local {
+            let mut local_reply = reply;
+            local_reply["workflowRevision"] = json!(format!("local:{}", package["revision"].as_str().ok_or(STORAGE)?));
+            local_reply["workflowSha"] = package["sha256"].clone();
+            local_reply["scripts"] = package;
+            local_reply
+        } else {
+            reply
+        };
         let tx = db.unchecked_transaction().map_err(|_| STORAGE)?;
         tx.execute(
             "UPDATE jobs SET acquisition_id=?,attempt_id=?,script_version=?,workflow_sha=?,workflow_revision=?,
@@ -835,7 +928,10 @@ fn launch(
         }
     };
 
-    let workflow = grant.0["workflowSha"].is_string();
+    let workflow = online_workflow && grant.0["workflowSha"].is_string();
+    let local_draft = grant.0["workflowRevision"]
+        .as_str()
+        .is_some_and(|v| v.starts_with("local:"));
     let child = worker_command(dir.join(if cfg!(windows) { "node.exe" } else { "node" }))
         .arg(dir.join("worker.js"))
         .arg(&store.0)
@@ -904,6 +1000,9 @@ fn launch(
     std::thread::spawn(move || {
         let clean = child.wait().is_ok_and(|s| s.success());
         if let Ok(mut active) = pool.lock() {
+            if local_draft && finish_local_draft(&db, id).is_err() {
+                eprintln!("job {id}: could not release pending local drafts");
+            }
             let result=db.execute("UPDATE jobs SET
               stage=CASE WHEN state='stopping' AND ?1 THEN '已停止' ELSE '采集组件意外退出，请重试' END,
               state=CASE WHEN state='stopping' AND ?1 THEN 'stopped' ELSE 'failed' END

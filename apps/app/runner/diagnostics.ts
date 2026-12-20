@@ -11,6 +11,7 @@ const phases: Record<string, string> = {
   '正在核对抖音本人资料': 'identity', '已核验账号': 'verified',
   '请在 Chrome 手动完成抖音安全验证': 'manual', '正在核验抖音搜索页': 'recheck',
   '等待抖音显示搜索结果，若页面提示重试请在 Chrome 中操作': 'results',
+  '等待切换到视频': 'results', '正在切换到视频': 'list',
   '正在搜索': 'search', '正在打开来源': 'source', '正在读取作品': 'list',
   '正在读取评论': 'comments', '正在读取直播间': 'live', '正在保存线索': 'save',
 };

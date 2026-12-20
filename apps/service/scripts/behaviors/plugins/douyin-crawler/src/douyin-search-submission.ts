@@ -65,7 +65,11 @@ export async function submitDouyinSearch(
       throw new Error('PLATFORM_SEARCH_CONTEXT_MISMATCH');
   };
   signal.throwIfAborted();
-  if (runtime.remaining() >= 20000)
+  const pacing = runtime.keywordSearch;
+  if (pacing) {
+    await pacing.recheckOwner();
+    await verifyQuery();
+  } else if (runtime.remaining() >= 20000)
     await pauseCollectionInteraction(runtime, 2500, 3500, '切换视频前');
   activateResults?.();
   // Enter can already produce the video response when the tab is selected.
@@ -96,6 +100,11 @@ export async function submitDouyinSearch(
         throw new Error('PLATFORM_VIDEO_TAB_UNCONFIRMED', { cause: error });
       throw error;
     }
+    if (pacing) {
+      pacing.report('等待切换到视频');
+      await pauseCollectionInteraction(active, pacing.beforeVideoMs, pacing.beforeVideoMs, '切换视频前');
+      await pacing.recheckOwner();
+    }
     await verifyQuery(active);
     if (
       (await boundedOperation(
@@ -106,6 +115,7 @@ export async function submitDouyinSearch(
       )) !== 1
     )
       throw new Error('PLATFORM_VIDEO_TAB_UNCONFIRMED');
+    pacing?.report('正在切换到视频');
     await tab.click({ timeout: timeout(3000) });
   });
   await verifyQuery();

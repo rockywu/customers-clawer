@@ -1,5 +1,6 @@
 // The workflow uses JSON data, registered operations and named ports.
-export const engineVersion = 1;
+export const engineVersion = 2;
+const v2Nodes = new Set(['filter.local','delivery.select','comment.reply','message.send']);
 export const maxScriptBytes = 512 * 1024;
 const idPattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const versionPattern = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
@@ -22,6 +23,10 @@ const catalog = {
   'works.list': ['selector maxIterations', {item: 'item', done: ''}],
   'work.open': ['work', {ok: ''}],
   'comments.read': ['work batchSize maxIterations', {item: 'item', done: ''}],
+  'filter.local': ['batch', {ok:'matches'}],
+  'delivery.select': ['', {draft:'', comment:'', message:''}],
+  'comment.reply': ['', {ok:''}],
+  'message.send': ['', {ok:''}],
   'ai.classify': ['batch settings instruction', {ok: 'matches'}],
   'flow.forEach': ['items maxIterations', {item: 'item', done: ''}],
   'lead.save': ['match', {added: 'lead', duplicate: ''}],
@@ -91,7 +96,7 @@ function expr(v, path, refs) {
   const [kind, value] = Object.entries(v)[0];
   switch (kind) {
     case 'ref':
-      assert(typeof value === 'string' && (inputPaths.has(value) || /^vars\.[A-Za-z]\w{0,63}$/.test(value) ||
+      assert(typeof value === 'string' && (inputPaths.has(value) || value === 'inputs.useAI' || /^vars\.[A-Za-z]\w{0,63}$/.test(value) ||
         /^steps\.[A-Za-z]\w{0,63}\.[A-Za-z]\w{0,63}$/.test(value)), path);
       refs.push(value);
       break;
@@ -115,7 +120,8 @@ export function parseWorkflow(source, expectedEntry = 'douyin.keyword') {
   keys(doc, words('schemaVersion id name version minEngineVersion inputs settings handlers nodes edges'), ['layout'], '$');
   assert(doc.schemaVersion === 1 && doc.id === expectedEntry && expectedEntry === 'douyin.keyword' &&
     text(doc.name, 120) && versionPattern.test(doc.version) && typeof doc.version === 'string' &&
-    doc.minEngineVersion === '1.0.0' && (!Object.hasOwn(doc, 'layout') || plain(doc.layout)), '$.metadata');
+    ['1.0.0','2.0.0'].includes(doc.minEngineVersion) && (!Object.hasOwn(doc, 'layout') || plain(doc.layout)), '$.metadata');
+  const engine = Number(doc.minEngineVersion[0]);
   keys(doc.inputs, inputKeys, [], '$.inputs');
   for (const [key, type] of [['keyword','string'],['targetCount','integer'],['ai','aiSettings'],['channel','enum']]) {
     const path = '$.inputs.' + key;
@@ -139,8 +145,10 @@ export function parseWorkflow(source, expectedEntry = 'douyin.keyword') {
     keys(n, ['id','type','config'], ['timeoutMs','onError'], '$.nodes');
     const at = `nodes.${identifier(n.id) ? n.id : '?'}`;
     assert(identifier(n.id) && !nodes.has(n.id) && typeof n.type === 'string' && Object.hasOwn(catalog, n.type), at);
+    assert(engine === 2 || !v2Nodes.has(n.type), at);
     const c = n.config;
-    keys(c, words(catalog[n.type][0]), [], at + '.config');
+    const waits = engine === 2 && n.type === 'search.submit' ? ['beforeInputMs','beforeVideoMs'] : [];
+    keys(c, words(catalog[n.type][0]), waits, at + '.config');
     if (Object.hasOwn(n, 'timeoutMs')) assert(integer(n.timeoutMs, 1, 120000), at + '.timeoutMs');
     if (Object.hasOwn(n, 'onError')) handlers(n.onError, at + '.onError');
     if (n.type === 'start') starts.push(n.id);
@@ -148,6 +156,7 @@ export function parseWorkflow(source, expectedEntry = 'douyin.keyword') {
     for (const [key, value] of Object.entries(c)) {
       const path = `${at}.config.${key}`;
       if (key === 'maxIterations') assert(integer(value, 1, n.type === 'flow.forEach' ? 20 : 1000), path);
+      else if (waits.includes(key)) assert(integer(value, 500, 5000), path);
       else if (key === 'batchSize') assert(integer(value, 1, 20), path);
       else if (key === 'instruction') assert(text(value, 2000), path);
       else if (key === 'selector') assert(selector(value), path);
@@ -187,6 +196,7 @@ export function parseWorkflow(source, expectedEntry = 'douyin.keyword') {
   for (const id of ordered) {
     const n = nodes.get(id), incoming = n.incoming.map(({node, port}) => output.get(node).get(port));
     const available = new Set(incoming[0]?.available ?? inputPaths);
+    if (!incoming.length && engine === 2) available.add('inputs.useAI');
     for (const state of incoming) for (const name of available) if (!state.available.has(name)) available.delete(name);
     const scope = incoming[0]?.scope ?? [];
     assert(incoming.every((state) => state.scope.join('.') === scope.join('.')), `nodes.${id}.scope`);
@@ -203,7 +213,26 @@ export function parseWorkflow(source, expectedEntry = 'douyin.keyword') {
     }
     output.set(id, ports);
   }
-  return {doc, nodes, start};
+  if (engine === 2) {
+    const unique = (type) => {
+      const matches = [...nodes.values()].filter(n=>n.type === type);
+      assert(matches.length === 1, type);
+      return matches[0];
+    };
+    const dispatch = unique('delivery.select');
+    const quota = unique('lead.progress');
+    const completed = nodes.get(dispatch.exits.get('draft').target);
+    assert(completed.type === 'end' && completed.config.result === 'completed' &&
+      quota.exits.get('reached').target === dispatch.id && dispatch.incoming.length === 1 &&
+      completed.incoming.length === 3 && [...nodes.values()].every(n=>n.type !== 'end' ||
+        n.config.result !== 'completed' || n === completed), 'delivery.select');
+    for (const [port,type] of [['comment','comment.reply'],['message','message.send']]) {
+      const send = unique(type);
+      assert(dispatch.exits.get(port).target === send.id && send.incoming.length === 1 &&
+        send.exits.get('ok').target === completed.id && !send.timeoutMs && !send.onError, type);
+    }
+  }
+  return {doc, nodes, start, engine};
 }
 
 function read(v, data) {
@@ -254,9 +283,13 @@ export async function executeWorkflow(plan, inputs, operations, control) {
   assert(typeof keyword === 'string' && keyword.length <= 2048 &&
     (!doc.inputs.keyword.required || !!keyword.trim()) &&
     integer(targetCount, doc.inputs.targetCount.min, doc.inputs.targetCount.max) &&
-    plain(ai) && text(ai.target, 2000) && ai.send === false && doc.inputs.channel.values.includes(channel), 'inputs');
+    doc.inputs.channel.values.includes(channel) &&
+    (ai == null ? plan.engine === 2 && channel === 'manual' && !!keyword.trim() :
+      plain(ai) && text(ai.target, 2000) &&
+      (ai.send === false || (ai.send === true && plan.engine === 2 && channel !== 'manual'))), 'inputs');
   let data = new Map(Object.entries({keyword, targetCount, ai, channel}).map(([k,v]) => ['inputs.'+k,v]));
-  data.set('inputs.ai.target', ai.target);
+  if (ai) data.set('inputs.ai.target', ai.target);
+  if (plan.engine === 2) data.set('inputs.useAI', !!ai);
   const loops = [];
   let id = start, advancing = false;
   const stop = () => {
@@ -322,6 +355,10 @@ export async function executeWorkflow(plan, inputs, operations, control) {
         halt?.(error, interrupted);
         throw error;
       }
+    }
+    if (n.type === 'delivery.select') {
+      const expected = !ai?.send ? 'draft' : channel === 'comment_reply' ? 'comment' : 'message';
+      assert(result?.port === expected, 'delivery.select');
     }
     const edge = n.exits.get(result?.port);
     assert(edge, `nodes.${id}.port`);

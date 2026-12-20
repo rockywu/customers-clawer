@@ -265,6 +265,13 @@ export interface ChainRuntime {
   verificationRevision?(): number;
   activeNow?(): number;
   remaining(): number;
+  /** Optional waits for the single formal Douyin keyword search. */
+  keywordSearch?: {
+    beforeInputMs: number;
+    beforeVideoMs: number;
+    report(stage: string): void;
+    recheckOwner(): Promise<void>;
+  };
   searchContext?(entry: string | null): void;
   observeSearch?(value: DouyinSearchObservation): void;
   observeReply?(

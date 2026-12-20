@@ -13,7 +13,7 @@ export type WorkflowPackage = {
 };
 
 export function loadWorkflow(file: WorkflowPackage, entry: string, expected: string) {
-  if (!file || file.entry !== entry || file.sha256 !== expected || file.engine !== engineVersion ||
+  if (!file || file.entry !== entry || file.sha256 !== expected || (file.engine !== 1 && file.engine !== engineVersion) ||
       typeof file.source !== 'string' || typeof file.signature !== 'string' || typeof file.revision !== 'string' ||
       !/^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/.test(file.revision) ||
       !Number.isSafeInteger(file.bytes) || file.bytes < 1 || file.bytes > 512*1024 ||
@@ -23,6 +23,6 @@ export function loadWorkflow(file: WorkflowPackage, entry: string, expected: str
   if (!verify(null,Buffer.from(message),readFileSync(new URL('./publisher.pub',import.meta.url)),
       Buffer.from(file.signature,'base64'))) throw Error('SCRIPT_INVALID');
   const plan = parseWorkflow(file.source,entry);
-  if (plan.doc.version !== file.revision) throw Error('SCRIPT_INVALID');
+  if (plan.engine !== file.engine || plan.doc.version !== file.revision) throw Error('SCRIPT_INVALID');
   return plan;
 }

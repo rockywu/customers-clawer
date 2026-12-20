@@ -121,7 +121,7 @@ const original = props.query.new ? task.value : undefined;
 function initialDraft(): Draft {
 	if (original?.config && taskAccount.value) {
 		const account = taskAccount.value;
-		const { ai, keywords, channel, requestedTarget, autoSearch } = original.config;
+		const { ai, keywords, channel, perVideo, requestedTarget, autoSearch } = original.config;
 		return {
 			platform: account.platform,
 			mode: original.mode,
@@ -130,11 +130,12 @@ function initialDraft(): Draft {
 			target: requestedTarget ?? original.target,
 			accounts: !account.removed && account.verified && account.state !== 'relogin' ? [account.id] : [],
 			channel,
+			perVideo,
 			ai: structuredClone(toRaw(ai)),
 		};
 	}
-	if (preselected) return { ...defaultFields, platform: preselected.platform, accounts: [preselected.id], channel: 'manual' };
-	return props.draft ? structuredClone(toRaw(props.draft)) : { ...defaultFields, channel: 'manual' };
+	if (preselected) return { ...defaultFields, platform: preselected.platform, accounts: [preselected.id], channel: 'manual', perVideo: 1 };
+	return props.draft ? structuredClone(toRaw(props.draft)) : { ...defaultFields, channel: 'manual', perVideo: 1 };
 }
 const taskDraft = ref<Draft>(initialDraft());
 if (taskDraft.value.ai) taskDraft.value.ai.send = false;

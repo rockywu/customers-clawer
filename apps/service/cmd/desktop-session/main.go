@@ -302,7 +302,7 @@ func (c *client) claim(in command, reply fields) error {
 	}
 	var created control.Status
 	resuming := in.AcquisitionID != ""
-	eligible := in.Platform == "douyin" && in.Mode == "keyword" && in.Filter == "semantic" && in.AllowWorkflow
+	eligible := in.Platform == "douyin" && in.Mode == "keyword" && (in.AllowKeywordWorkflow || (in.Filter == "semantic" && in.AllowWorkflow))
 	if eligible || resuming {
 		var release struct {
 			WorkflowEngine int
@@ -311,7 +311,8 @@ func (c *client) claim(in command, reply fields) error {
 		if err := c.request("/acquisitions/release", nil, &release); err != nil {
 			return err
 		}
-		input.Workflow = release.WorkflowEngine == control.WorkflowEngine
+		input.KeywordWorkflow = in.AllowKeywordWorkflow && release.WorkflowEngine == control.KeywordWorkflowEngine && release.WorkflowActive != ""
+		input.Workflow = input.KeywordWorkflow || (release.WorkflowEngine == control.WorkflowEngine && in.AllowWorkflow && in.Filter == "semantic")
 		reply["currentWorkflow"] = release.WorkflowActive
 		if resuming && (!input.Workflow || release.WorkflowActive != in.WorkflowSHA) {
 			return workflowChanged
@@ -355,6 +356,9 @@ func (c *client) claim(in command, reply fields) error {
 		body := fields{"schema": 3, "requestId": input.RequestID, "platform": input.Platform, "mode": input.Mode, "target": input.Target, "filter": input.Filter}
 		if input.Workflow {
 			body["workflow"] = true
+		}
+		if input.KeywordWorkflow {
+			body["keywordWorkflow"] = true
 		}
 		if input.Replaces != "" {
 			body["replaces"], body["expectedWorkflow"] = input.Replaces, input.ExpectedWorkflow
@@ -404,7 +408,7 @@ func (c *client) claim(in command, reply fields) error {
 		return invalid
 	}
 	if m.Workflow != nil {
-		if !input.Workflow || m.Program != nil || !m.Workflow.Valid(in.Platform+"."+in.Mode) ||
+		if !input.Workflow || input.KeywordWorkflow != (m.Workflow.Engine == control.KeywordWorkflowEngine) || m.Program != nil || !m.Workflow.Valid(in.Platform+"."+in.Mode) ||
 			m.Workflow.SHA256 != job.WorkflowSHA || m.Workflow.Revision != job.WorkflowRevision ||
 			(in.WorkflowSHA != "" && in.WorkflowSHA != m.Workflow.SHA256) {
 			return invalid
@@ -413,7 +417,7 @@ func (c *client) claim(in command, reply fields) error {
 		reply["workflowSha"] = m.Workflow.SHA256
 		reply["workflowRevision"] = m.Workflow.Revision
 	} else {
-		if in.WorkflowSHA != "" || job.WorkflowSHA != "" || !m.Program.Valid(m.Version, in.Platform+"."+in.Mode) {
+		if input.KeywordWorkflow || in.WorkflowSHA != "" || job.WorkflowSHA != "" || !m.Program.Valid(m.Version, in.Platform+"."+in.Mode) {
 			return invalid
 		}
 		reply["scripts"] = m.Program
@@ -483,7 +487,7 @@ func (c *client) event(in command, reply fields) error {
 type command struct {
 	PreviousSaved                                                      int
 	RequestID, Nonce, WorkflowSHA, Replaces                            string
-	AllowWorkflow                                                      bool
+	AllowWorkflow, AllowKeywordWorkflow                                bool
 	Batch                                                              control.LeadBatch
 	AcquisitionID                                                      string
 	AttemptID                                                          string

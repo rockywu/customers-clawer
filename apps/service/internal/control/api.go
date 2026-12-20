@@ -251,7 +251,15 @@ func (d device) schema() int {
 func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 	s.run(w, r, nil, func(b *bolt.Bucket, d device, now int64) (any, error) {
 		v, err := s.current(b)
-		return map[string]any{"version": v, "schema": d.schema(), "workflowEngine": WorkflowEngine, "workflowActive": activeWorkflow(b)}, err
+		active, engine := activeWorkflow(b), WorkflowEngine
+		if active != "" {
+			item, fetchErr := fetchWorkflow(b, active)
+			if fetchErr != nil {
+				return nil, fetchErr
+			}
+			engine = item.Engine
+		}
+		return map[string]any{"version": v, "schema": d.schema(), "workflowEngine": engine, "workflowActive": active}, err
 	})
 }
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
@@ -445,8 +453,11 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 					if err != nil {
 						return nil, err
 					}
+					if rec.Input.KeywordWorkflow != (item.Engine == KeywordWorkflowEngine) {
+						return nil, problem{409, "workflow_changed"}
+					}
 					rec.WorkflowSHA, rec.WorkflowRevision = item.SHA256, item.Revision
-				} else if b.Get([]byte("workflow-enabled/"+workflowEntry)) != nil {
+				} else if rec.Input.KeywordWorkflow || b.Get([]byte("workflow-enabled/"+workflowEntry)) != nil {
 					return nil, unavailable
 				}
 			}

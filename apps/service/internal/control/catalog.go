@@ -14,6 +14,7 @@ import (
 )
 
 type Input struct {
+	KeywordWorkflow  bool   `json:"keywordWorkflow,omitempty"`
 	PreviousAttempt  string `json:"previousAttempt,omitempty"`
 	PreviousSaved    int    `json:"previousSaved,omitempty"`
 	Replaces         string `json:"replaces,omitempty"`
@@ -28,7 +29,10 @@ type Input struct {
 }
 
 func (in Input) valid() bool {
-	return ((in.Replaces == "" && in.ExpectedWorkflow == "" && in.PreviousAttempt == "" && in.PreviousSaved == 0) || (in.Workflow && validID(in.Replaces) && len(in.ExpectedWorkflow) == 64 && validID(in.PreviousAttempt) && in.PreviousSaved >= 0 && in.PreviousSaved < 10000)) && (!in.Workflow || (in.Schema == 3 && in.Platform == "douyin" && in.Mode == "keyword" && in.Filter == "semantic")) && (in.Schema == 0 || in.Schema == 3) && validID(in.RequestID) && (in.Platform == "douyin" || in.Platform == "kuaishou") &&
+	if in.KeywordWorkflow && !in.Workflow {
+		return false
+	}
+	return ((in.Replaces == "" && in.ExpectedWorkflow == "" && in.PreviousAttempt == "" && in.PreviousSaved == 0) || (in.Workflow && validID(in.Replaces) && len(in.ExpectedWorkflow) == 64 && validID(in.PreviousAttempt) && in.PreviousSaved >= 0 && in.PreviousSaved < 10000)) && (!in.Workflow || (in.Schema == 3 && in.Platform == "douyin" && in.Mode == "keyword" && (in.Filter == "semantic" || in.KeywordWorkflow))) && (in.Schema == 0 || in.Schema == 3) && validID(in.RequestID) && (in.Platform == "douyin" || in.Platform == "kuaishou") &&
 		operations[in.Mode] != nil && in.Target >= 1 && in.Target <= 10000 && (in.Filter == "none" || in.Filter == "local_any" || (in.Schema == 3 && in.Filter == "semantic"))
 }
 
