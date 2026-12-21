@@ -107,8 +107,8 @@ function openRow(event: MouseEvent, id: number) {
 .task-table td.empty { cursor: default; }
 .task-table tbody tr:focus-within { background: var(--panel-2); }
 .task-number, .task-mono { font-variant-numeric: tabular-nums; }
-.task-number { color: var(--muted); font: 600 12px var(--mono); text-decoration: none; }
-.task-number:hover { color: var(--accent-text); text-decoration: underline; }
+.task-number { color: var(--muted); font: 600 12px var(--mono); }
+.task-number:hover { color: var(--accent-text); }
 .task-time { white-space: nowrap; }
 .task-account { display: flex; align-items: center; gap: 9px; }
 .task-account > div, .task-source > * { min-width: 0; }

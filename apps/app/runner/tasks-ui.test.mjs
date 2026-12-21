@@ -75,8 +75,8 @@ test('任务列表和整页详情', { timeout: 40000 }, async (suite) => {
       const lead = detail.locator('.lead-mini').first();
       await lead.click();
       await page.waitForURL(current => /^#\/leads\?open=\d+$/.test(current.hash));
-      const leadDetail = page.getByRole('region', { name: '线索详情' });
-      await leadDetail.getByRole('link', { name: /的任务 #/ }).click();
+      const leadDetail = page.getByRole('dialog', { name: '客户详情' });
+      await leadDetail.getByRole('link', { name: /查看任务 #/ }).click();
       await page.waitForURL(current => current.hash === selected.split('?')[0]);
       await detail.waitFor();
       assert.equal(await detail.locator('.radar-sweep').evaluate(element => getComputedStyle(element).animationName), 'none');

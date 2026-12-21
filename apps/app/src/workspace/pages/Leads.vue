@@ -1,45 +1,75 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import Avatar from '../Avatar.vue';
-import LeadSource from '../LeadSource.vue';
-import { ARCHIVE, DELIVERY, INTENT, MODES, PLATFORMS, taskHref, when, workspaceHref, type Lead } from '../model';
-import { deliveryLimitCheck, taskWhen } from '../taskDisplay';
+import Icon from '../Icon.vue';
+import LeadSummary from '../LeadSummary.vue';
+import LeadDetail from '../LeadDetail.vue';
+import LeadScore from '../LeadScore.vue';
+import { ARCHIVE, DELIVERY, INTENT, MODES, PLATFORMS, workspaceHref, type Lead } from '../model';
+import { LEAD_DAYS, leadDateBounds, leadDateKey, leadDemand, leadScore, minimumLeadScore, parseLeadSearch } from '../leadDisplay';
+import { taskTitle, taskWhen } from '../taskDisplay';
 import { useWorkspace } from '../useWorkspace';
 
-const { accounts, clock, copyLead, data, leadView, live, patch, query, ready } = useWorkspace();
-const openedLead = computed(() => data.leads.find(lead => String(lead.id) === query.value.open));
-const sourceTask = computed(() => data.tasks.find(task => task.id === openedLead.value?.task));
-const atDeliveryLimit = computed(() => deliveryLimitCheck(sourceTask.value, data.leads));
-function sourceLabel(lead: Lead) {
-	return `${accounts.value[lead.account]?.name ?? '已移除的账号'} 的任务 #${lead.task}`;
+const { accounts, clock, data, live, navigate, patch, query, ready } = useWorkspace();
+const leadLimit = ref(30);
+const searchText = ref('');
+const searchMessage = ref('');
+const tasks = computed(() => new Map(data.tasks.map(task => [task.id, task])));
+const dateRange = computed(() => leadDateBounds(query.value.day, clock.value));
+const minimumFit = computed(() => minimumLeadScore(query.value.min));
+const filterKeys = ['day', 'date', 'min', 'intent', 'task', 'account', 'q', 'search'] as const;
+const listView = computed(() => query.value.view === 'list' || !!query.value.open || filterKeys.some(key => !!query.value[key]));
+const chips = computed(() => filterKeys.flatMap(key => {
+	const value = query.value[key];
+	if (!value) return [];
+	const label = { day: LEAD_DAYS[value as keyof typeof LEAD_DAYS], date: value, min: minimumFit.value ? `${minimumFit.value} 分以上` : undefined,
+		intent: INTENT[Number(value)], task: `任务 #${value}`, account: accounts.value[value]?.name ?? '已移除的账号', q: `提到：${value.replaceAll(',', '、')}`, search: `搜索：${value}` }[key];
+	return label ? [{ key, label }] : [];
+}));
+const examples = ['今天 80 分以上的客户', '最近 3 天问报价的', '本周找设计师的客户'];
+watch(() => query.value.ask, value => { searchText.value = value ?? ''; searchMessage.value = ''; }, { immediate: true });
+watch(filterKeys.map(key => () => query.value[key]), () => { leadLimit.value = 30; });
+function search(text: string) {
+	const parsed = parseLeadSearch(text, { tasks: [...new Set([...data.tasks.map(task => task.id), ...data.leads.map(lead => lead.task)])], accounts: data.accounts });
+	if (!Object.keys(parsed).length) {
+		searchMessage.value = '没能找到支持的筛选条件。可以说日期、最低分、任务编号、账号名称或用引号指定关键词。';
+		return;
+	}
+	searchMessage.value = '';
+	navigate('leads', { ...parsed, min: parsed.min === undefined ? undefined : String(parsed.min), view: 'list', ask: text.trim() });
 }
-const { intent, leadLimit, leadSearch, minimumFit } = leadView;
-const filteredLeads = computed(() =>
-	data.leads.filter(
+function removeCondition(key: string) { patch({ [key]: undefined, view: 'list' }); }
+function updateFilter(key: string, value: string) {
+	patch({ [key]: value, ...(key === 'account' ? { task: '' } : key === 'date' ? { day: '' } : key === 'day' ? { date: '' } : {}), view: 'list' });
+}
+const taskOptions = computed(() => {
+	const ids = new Set(data.tasks.filter(task => !query.value.account || query.value.account === task.account).map(task => task.id));
+	for (const lead of data.leads) if (!query.value.account || query.value.account === lead.account) ids.add(lead.task);
+	return [...ids];
+});
+const filteredLeads = computed(() => {
+	const search = query.value.search?.trim().toLowerCase();
+	const words = (query.value.q ?? '').split(/[,，、]/).map(word => word.trim().toLowerCase()).filter(Boolean);
+	return data.leads.filter(
 		(lead) =>
-			(!intent.value || String(lead.detail?.score ?? 0) === intent.value) &&
-			(!minimumFit.value || (lead.detail?.fit?.total ?? 0) >= minimumFit.value) &&
-			(!leadSearch.value.trim() ||
-				[
-					lead.name,
-					lead.entry,
-					lead.comment,
-					lead.source,
-					lead.commentId,
-					lead.detail?.title,
-					lead.detail?.demand,
-					lead.detail?.scenario,
-				].some((v) => v?.toLowerCase().includes(leadSearch.value.trim().toLowerCase()))) &&
+			(!query.value.intent || String(lead.detail?.score ?? 0) === query.value.intent) &&
+			(!minimumFit.value || (leadScore(lead) ?? 0) >= minimumFit.value) &&
+			(!search || [lead.name, lead.entry, lead.comment, lead.source, lead.commentId, lead.detail?.title, lead.detail?.demand, lead.detail?.scenario]
+				.some(value => value?.toLowerCase().includes(search))) &&
+			(!words.length || [lead.comment, lead.detail?.demand, lead.detail?.reason].some(value => {
+				const text = value?.toLowerCase();
+				return text && words.some(word => text.includes(word));
+			})) &&
 			(!query.value.account || lead.account === query.value.account) &&
 			(!query.value.task || String(lead.task) === query.value.task) &&
-			(!query.value.date || fromDate(lead.at) === query.value.date),
-	),
-);
-function fromDate(timestamp: number) {
-	const date = new Date(timestamp);
-	return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
-		.map((part) => String(part).padStart(2, '0'))
-		.join('-');
+			(!query.value.date || leadDateKey(lead.at) === query.value.date) &&
+			(!dateRange.value || (lead.at >= dateRange.value[0] && lead.at < dateRange.value[1])),
+	);
+});
+function openRow(event: MouseEvent, lead: Lead) {
+	if ((event.target as HTMLElement).closest('a')) return;
+	(event.currentTarget as HTMLElement).querySelector('a')?.focus({ preventScroll: true });
+	patch({ open: String(lead.id) });
 }
 const sentinel = ref<HTMLElement>();
 watch(sentinel, (element, _, cleanup) => {
@@ -111,32 +141,36 @@ function exportLeads() {
 </script>
 
 <template>
-	<section v-if="query.open !== undefined" class="card lead-detail" aria-label="线索详情">
-		<header><a class="text-action" :href="workspaceHref('leads', { ...query, open: undefined })">返回线索列表</a></header>
-		<div v-if="openedLead" class="lead">
-			<Avatar :name="openedLead.name" />
-			<div style="min-width: 0">
-				<h2>{{ openedLead.name }}</h2>
-				<p class="small muted">{{ taskWhen(openedLead.at, clock) }}</p>
-				<LeadSource :lead="openedLead" :at-delivery-limit="atDeliveryLimit(openedLead)" />
-				<p class="small muted">来自 <a class="text-action" :href="taskHref(openedLead.task)">{{ sourceLabel(openedLead) }}</a></p>
-			</div>
-			<button class="btn sm" :disabled="!openedLead.profile" @click="copyLead(openedLead)">复制主页</button>
+	<div class="lead-navigation">
+		<div class="seg" role="group" aria-label="查看线索">
+			<a :class="{ active: !listView }" href="#/leads">汇总</a>
+			<a :class="{ active: listView }" href="#/leads?view=list">客户列表</a>
 		</div>
-		<p v-else class="empty">{{ ready ? '没有找到这条线索' : '正在读取线索…' }}</p>
+		<span class="small muted">共 {{ data.leads.length }} 条线索</span>
+	</div>
+	<section class="card lead-search" :class="{ compact: listView }">
+		<div v-if="!listView" class="search-heading"><span class="search-icon"><Icon name="spark" :size="22" /></span><div><h2>想找哪些客户？直接问</h2><p class="small muted">一句话转换成筛选条件，只查询已有客户，不重新分析或发送消息。</p></div></div>
+		<form class="search-form" @submit.prevent="search(searchText)">
+			<Icon name="search" :size="18" /><input v-model="searchText" maxlength="200" placeholder="例如：今天 80 分以上、问过报价的客户" aria-label="用一句话找客户" />
+			<button type="submit" class="btn primary sm">搜索客户</button>
+		</form>
+		<p v-if="searchMessage" class="small warn-text" role="status">{{ searchMessage }}</p>
+		<div v-else-if="!listView" class="search-examples"><span class="small muted">试试：</span><button v-for="example in examples" :key="example" class="btn sm quiet" @click="search(example)">{{ example }}</button></div>
 	</section>
+	<LeadSummary v-if="!listView" />
 	<template v-else>
-	<div class="toolbar" style="flex-wrap: wrap">
+	<section class="card lead-filters">
+	<div class="lead-toolbar">
+		<div class="seg date-seg" role="group" aria-label="时间范围">
+			<button type="button" :aria-pressed="!query.day && !query.date" @click="updateFilter('day', '')">全部</button>
+			<button v-for="(label, day) in LEAD_DAYS" :key="day" type="button" :aria-pressed="query.day === day && !query.date" @click="updateFilter('day', day)">{{ label }}</button>
+		</div>
 		<input
-			v-model="leadSearch"
-			class="input select-inline"
-			type="search"
-			size="22" placeholder="搜索昵称、原评论或作品"
-			aria-label="搜索线索"
+			:value="query.search ?? ''" class="input select-inline lead-keyword" type="search" placeholder="搜索昵称、原评论或作品" aria-label="搜索线索"
+			@input="updateFilter('search', ($event.target as HTMLInputElement).value)"
 		/>
-		<input v-if="data.leads.some(lead => lead.detail?.fit)" class="input" style="width:124px" type="number"
-			min="1" max="100" v-model.number="minimumFit" placeholder="最低匹配分" aria-label="最低匹配分" />
-		<select class="input select-inline" v-model="intent" aria-label="按意向筛选">
+		<input class="input minimum-fit" type="number" min="1" max="100" :value="query.min ?? ''" placeholder="最低匹配分" aria-label="最低匹配分" @input="updateFilter('min', ($event.target as HTMLInputElement).value)" />
+		<select class="input select-inline" :value="query.intent ?? ''" aria-label="按意向筛选" @change="updateFilter('intent', ($event.target as HTMLSelectElement).value)">
 			<option value="">全部意向</option>
 			<option v-for="(label, i) in INTENT" :value="String(i)" :key="i">{{ label }}</option>
 		</select>
@@ -144,7 +178,7 @@ function exportLeads() {
 			class="input select-inline"
 			:value="query.account ?? ''"
 			aria-label="按账号筛选"
-			@change="patch({ account: ($event.target as HTMLSelectElement).value, task: '' })"
+			@change="updateFilter('account', ($event.target as HTMLSelectElement).value)"
 		>
 			<option value="">全部账号</option>
 			<option v-for="a in data.accounts" :key="a.id" :value="a.id">
@@ -152,66 +186,103 @@ function exportLeads() {
 			</option>
 		</select>
 		<select
-			v-if="live"
 			class="input select-inline"
 			:value="query.task ?? ''"
 			aria-label="按任务筛选"
-			@change="patch({ task: ($event.target as HTMLSelectElement).value })"
+			@change="updateFilter('task', ($event.target as HTMLSelectElement).value)"
 		>
 			<option value="">全部任务</option>
 			<option
-				v-for="task in data.tasks.filter((item) => !query.account || query.account === item.account)"
-				:key="task.id"
-				:value="task.id"
+				v-for="id in taskOptions" :key="id" :value="id"
 			>
-				#{{ task.id }} · {{ MODES[task.mode] }}
+				#{{ id }}{{ tasks.has(id) ? ` · ${MODES[tasks.get(id)!.mode]}` : '' }}
 			</option>
 		</select>
 		<input
-			v-if="live"
 			class="input select-inline"
 			type="date"
 			:value="query.date ?? ''"
 			aria-label="按日期筛选"
-			@change="patch({ date: ($event.target as HTMLInputElement).value })"
+			@change="updateFilter('date', ($event.target as HTMLInputElement).value)"
 		/>
-		<span class="muted small">共 {{ filteredLeads.length }} 条</span>
-		<div class="right">
+		<div class="lead-toolbar-end">
+			<span class="muted small">共 {{ filteredLeads.length }} 位客户</span>
 			<button class="btn" :disabled="!live || !filteredLeads.length" @click="exportLeads">
 				导出表格
 			</button>
 		</div>
 	</div>
-	<section class="card">
-		<div class="list">
-			<div v-for="lead in filteredLeads.slice(0, leadLimit)" :key="lead.id" class="lead">
-				<Avatar :name="lead.name" />
-				<div style="min-width: 0">
-					<b>{{ lead.name }}</b> <span class="faint small">· {{ when(lead.at, clock) }}</span>
-					<LeadSource :lead="lead" />
-					<p class="muted small">
-						来自 <a class="text-action" :href="taskHref(lead.task)">{{ sourceLabel(lead) }}</a>
-						<template v-if="accounts[lead.account]"> · {{ PLATFORMS[accounts[lead.account].platform] }}</template>
-					</p>
-				</div>
-				<button class="btn sm" :disabled="!lead.profile" @click="copyLead(lead)">复制主页</button>
-			</div>
-		</div>
-		<p v-if="!filteredLeads.length" class="empty">没有符合条件的线索</p>
-		<div
-			v-else-if="leadLimit < filteredLeads.length"
-			ref="sentinel"
-			:key="leadLimit"
-			class="sentinel"
-		>
+	<div v-if="chips.length" class="lead-chips"><span class="small muted">{{ query.ask ? '搜索条件' : '当前条件' }}</span><span v-for="chip in chips" :key="chip.key" class="lead-chip">{{ chip.label }}<button type="button" :aria-label="`去掉条件：${chip.label}`" @click="removeCondition(chip.key)"><Icon name="x" :size="13" /></button></span><a class="text-action small" href="#/leads?view=list">清空</a></div>
+	</section>
+	<section class="card lead-list">
+		<table class="lead-table" aria-label="客户列表">
+			<colgroup><col class="score-col"/><col class="customer-col"/><col class="demand-col"/><col class="comment-col"/><col class="task-col"/><col class="account-col"/><col class="time-col"/></colgroup>
+			<thead><tr><th>分数</th><th>客户</th><th>客户需求</th><th>原评论</th><th>来源任务</th><th>账号</th><th>时间</th></tr></thead>
+			<tbody>
+				<tr v-for="lead in filteredLeads.slice(0, leadLimit)" :key="lead.id" @click="openRow($event, lead)">
+					<td><LeadScore v-if="leadScore(lead) !== undefined" :score="leadScore(lead)!" /><span v-else class="tag">{{ INTENT[lead.detail?.score ?? 0] ?? INTENT[0] }}</span></td>
+					<td><a class="customer-link" :href="workspaceHref('leads', { ...query, open: String(lead.id) })" :title="lead.name"><Avatar :name="lead.name" :size="28" /><b>{{ lead.name }}</b></a></td>
+					<td class="lead-need-cell" :title="leadDemand(lead)">{{ leadDemand(lead) }}</td>
+					<td class="muted" :title="lead.comment">{{ lead.comment }}</td>
+					<td :title="tasks.has(lead.task) ? taskTitle(tasks.get(lead.task)!) : ''">#{{ lead.task }}<span v-if="tasks.has(lead.task)" class="small muted task-label">{{ taskTitle(tasks.get(lead.task)!) }}</span></td>
+					<td :title="accounts[lead.account]?.name">{{ accounts[lead.account]?.name ?? '已移除的账号' }}<span v-if="accounts[lead.account]" class="small muted task-label">{{ PLATFORMS[accounts[lead.account].platform] }}</span></td>
+					<td class="small muted lead-time">{{ taskWhen(lead.at, clock) }}</td>
+				</tr>
+			</tbody>
+		</table>
+		<p v-if="!filteredLeads.length" class="empty">{{ ready ? '没有符合条件的客户' : '正在读取线索…' }}</p>
+		<div v-else-if="leadLimit < filteredLeads.length" ref="sentinel" :key="leadLimit" class="sentinel">
 			正在加载更多…
 		</div>
 		<div v-else class="sentinel">已经到底了</div>
 	</section>
 	</template>
+	<LeadDetail v-if="query.open !== undefined" :id="query.open" />
 </template>
 
 <style scoped>
-.lead-detail > .lead { padding: 16px 20px; }
-.lead-detail h2 { overflow-wrap: anywhere; }
+.lead-navigation, .lead-toolbar, .lead-toolbar-end, .lead-chips, .search-examples { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.lead-navigation { justify-content: space-between; }
+.lead-navigation .seg a { padding: 5px 14px; border-radius: 6px; color: var(--muted); }
+.lead-navigation .seg a:is(.active, :hover) { color: var(--accent-text); background: var(--accent-soft); }
+.lead-search { padding: 20px 22px; display: grid; gap: 14px; background: radial-gradient(ellipse at top left, var(--accent-soft), transparent 55%), var(--panel); }
+.lead-search.compact { padding: 12px 16px; }
+.search-heading { display: flex; align-items: center; gap: 12px; }
+.search-heading h2 { font-size: 16px; }
+.search-heading p, .lead-search > p { margin: 0; }
+.search-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; color: var(--accent-text); background: var(--accent-soft); }
+.search-form { display: flex; align-items: center; gap: 12px; padding: 7px 8px 7px 14px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--field); color: var(--accent-text); }
+.search-form input { flex: 1; min-width: 0; padding: 6px 0; background: transparent; border: none; color: var(--text); font: inherit; }
+.search-form input:focus { outline: none; }
+.search-form:focus-within { outline: 1px solid var(--accent); }
+.lead-filters { padding: 12px 16px; }
+.lead-toolbar { gap: 6px; }
+.date-seg button { padding-inline: 7px; white-space: nowrap; }
+.lead-toolbar .input { max-width: 134px; min-width: 0; padding: 7px 8px; }
+.lead-toolbar .lead-keyword { flex: 1 1 150px; min-width: 150px; max-width: none; }
+.lead-toolbar .minimum-fit { width: 105px; }
+.lead-toolbar-end { margin-left: auto; gap: 8px; flex-wrap: nowrap; white-space: nowrap; }
+.lead-toolbar-end .btn { padding: 7px 10px; }
+.lead-chips { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.lead-chip { display: inline-flex; align-items: center; gap: 7px; padding: 3px 7px 3px 10px; border-radius: 7px; background: var(--accent-soft); color: var(--accent-text); overflow-wrap: anywhere; max-width: 100%; }
+.lead-chip button { display: grid; place-items: center; flex: none; padding: 3px; color: inherit; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
+.lead-chip button:hover { background: var(--panel-hi); }
+.lead-list { overflow-x: auto; }
+.lead-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.score-col { width: 96px; }
+.customer-col { width: 13%; }
+.task-col { width: 13%; }
+.account-col { width: 13%; }
+.time-col { width: 142px; }
+.lead-table :is(th, td) { padding: 10px clamp(6px, 1vw, 18px); text-align: left; border-bottom: 1px solid var(--border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lead-table th { font-size: 12px; color: var(--muted); font-weight: 500; }
+.lead-table tbody tr { cursor: pointer; }
+.lead-table tbody tr:hover, .lead-table tbody tr:focus-within { background: var(--accent-soft); }
+.customer-link { display: flex; align-items: center; gap: 8px; color: var(--text); min-width: 0; }
+.lead-table tr:hover .customer-link { color: var(--accent-text); }
+.customer-link b, .task-label { overflow: hidden; text-overflow: ellipsis; }
+.task-label { display: block; }
+.lead-need-cell { font-weight: 600; }
+.lead-time { font-variant-numeric: tabular-nums; }
+@media (max-width: 820px) { .lead-table { min-width: 760px; } }
 </style>

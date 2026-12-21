@@ -1,4 +1,4 @@
-import { computed, inject, onMounted, onUnmounted, provide, reactive, ref, watch, type InjectionKey, type Ref } from 'vue';
+import { computed, inject, onMounted, onUnmounted, provide, reactive, ref, type InjectionKey, type Ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { PREVIEW_DATE, previewData } from './fixtures';
 import {
@@ -252,11 +252,6 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 		closeDialog();
 	}
 
-	const leadView = { leadLimit: ref(30), leadSearch: ref(''), intent: ref(''), minimumFit: ref<number | ''>('') };
-	watch([leadView.intent, leadView.minimumFit, leadView.leadSearch, () => query.value.account, () => query.value.task, () => query.value.date], () => {
-		leadView.leadLimit.value = 30;
-	});
-
 	onMounted(() => { void refresh(); });
 	onUnmounted(() => {
 		alive = false;
@@ -264,7 +259,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	});
 	const workspace = {
 		identity: props, accounts, addAccount, busy, changeSettings, clock, continueAi, copyLead, data, deleteTask,
-		issues, leadView, live, moveAccount, navigate, openAccountFix, openSchedule, patch, query, ready, removeAccount, removeSchedule,
+		issues, live, moveAccount, navigate, openAccountFix, openSchedule, patch, query, ready, removeAccount, removeSchedule,
 		replacement, restartTask, running, runSchedule, savedDraft, saveDraft, scheduled, schedulePrefill,
 		schedules, startTask, status, stopTask, storeSchedule, toggleSchedule, updateAccount, verify, visibleAccounts,
 	};

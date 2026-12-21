@@ -170,8 +170,8 @@ function sourceText(item: Schedule) {
 .schedule-info { min-width: 0; }
 .schedule-info p { margin: 4px 0 0; }
 .schedule-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.schedule-name a { max-width: 100%; overflow-wrap: anywhere; color: var(--text); font-weight: 700; text-decoration: none; }
-.schedule-name a:hover { text-decoration: underline; }
+.schedule-name a { max-width: 100%; overflow-wrap: anywhere; color: var(--text); font-weight: 700; }
+.schedule-name a:hover { color: var(--accent-text); }
 .schedule-avatars { display: flex; flex-wrap: wrap; align-items: center; padding-left: 8px; }
 .schedule-avatars > span { display: flex; margin-left: -8px; border: 2px solid var(--panel-solid); border-radius: 50%; }
 .schedule-avatars :deep(.avatar) { border-radius: 50% !important; }
