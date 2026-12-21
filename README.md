@@ -6,7 +6,7 @@
 
 ## 脚本开发规划
 
-[JSON 脚本引擎与本地开发工作台](docs/workflow/README.md) 集中维护[代码减半与模块化](docs/workflow/modularization.md)、本地调试与导出、按入口发布以及[正式端按需领取、中断恢复与清理](docs/workflow/lifecycle.md)的规划。[抖音手动关键词 JSON 2.0.3](docs/workflow/examples/抖音关键词获客V2.json) 已支持一次搜索、普通筛选、AI 画像、评论和私信草稿，已接入发送节点，实发待验。[验收记录](docs/workflow/keyword-v2.md)列出真实任务与版本切换方式。保留[第一版 JSON](docs/workflow/examples/douyin.keyword.json) 和 [v5 签名 JavaScript](apps/service/scripts/README.md)。
+[JSON 脚本引擎与本地开发工作台](docs/workflow/README.md) 集中维护[代码减半与模块化](docs/workflow/modularization.md)、本地调试与导出、按入口发布以及[正式端按需领取、中断恢复与清理](docs/workflow/lifecycle.md)的规划。[抖音手动关键词 JSON 2.0.4](docs/workflow/examples/抖音关键词获客V2.json) 已支持一次搜索、普通筛选、AI 画像、评论和私信草稿，已接入发送节点，实发待验。[验收记录](docs/workflow/keyword-v2.md)列出真实任务与版本切换方式。保留[第一版 JSON](docs/workflow/examples/douyin.keyword.json) 和 [v5 签名 JavaScript](apps/service/scripts/README.md)。
 
 ## 桌面端改版
 
@@ -18,7 +18,7 @@
    0.2.0 新增可选的[客户画像优化和匹配评分](docs/workflow/customer-profile.md)。点击「AI 优化客户画像」查看原描述清晰度、缺失项与建议，编辑后点击「应用画像」。精准 70、均衡 60、广泛 30，也可自定义 1～100 分。修改原描述会移除已应用画像。不点击优化沿用原有筛选逻辑。
 
 3. 点击「开始获客」后，桌面端领取、验签和解密本轮脚本，通过进程管道传给采集组件。任务详情展示服务端脚本版本和任务编号。
-4. 手动执行抖音关键词获客时，先检查搜索页。若抖音要求验证，采集暂停，请本人在 Chrome 官方页面处理。状态解除后再核对账号并开始正式采集。可从[中断日志](http://127.0.0.1:17839/admin/#interruptions)查看中断或验证后恢复的任务，详情关联当次脚本请求。
+4. 手动执行抖音关键词 JSON 2.0.4 时，出现验证会暂停采集并保留任务窗口。请在该 Chrome 窗口完成平台验证，再点右上角「重新开始任务」。程序会复核账号后继续原任务。每次最多等待 5 分钟，任务到期或手动停止会提前结束。可从[中断日志](http://127.0.0.1:17839/admin/#interruptions)查看中断或验证后恢复的任务，详情关联当次脚本请求。
 5. 可在「定时任务」保存规则，手动运行一次，或打开设置中的「自动执行定时任务」。在「线索」或任务详情查看来源作品标题、可复制的网址、原评论和发布时间，以及 AI 判断、草稿、发送结果和归档状态。可搜索、按意向或最低匹配分筛选和导出 CSV，旧记录没有的字段保留为空。
 
 ### 查看与复用任务

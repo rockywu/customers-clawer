@@ -483,7 +483,11 @@ async function run() {
   });
   if (plan) {
     const { browserWorkflow } = await import(new URL('./workflow-platform.mjs',import.meta.url).href);
-    const adapter = browserWorkflow(host);
+    const adapter = browserWorkflow({
+      ...host,
+      startVerificationGuard() { startGuard(); return guard!; },
+      abortVerification: () => abort(Error('RECHECK_VERIFICATION_PENDING')),
+    });
     try {
       const budget = db.prepare('SELECT workflow_steps,workflow_ms FROM jobs WHERE id=?').get(job)!;
       const usedMs = Number(budget.workflow_ms);
@@ -549,7 +553,7 @@ const errors: Record<string, string> = {
   RECHECK_RESULTS_AMBIGUOUS: '搜索预检超时：出现多个搜索结果区域',
   RECHECK_RESULTS_HIDDEN: '搜索预检超时：搜索结果区域不可见',
   RECHECK_RESULTS_UNSTABLE: '搜索预检超时：结果区域未连续稳定 2 秒',
-  RECHECK_VERIFICATION_PENDING: '搜索预检超时：检测到验证尚未完成',
+  RECHECK_VERIFICATION_PENDING: '平台要求验证，等待人工验证超时，已保留本地结果',
   RECHECK_PAGE_CHANGED: '搜索预检超时：页面已离开抖音官方站点',
   TIMEOUT: '任务超时',
   INSUFFICIENT: '可用线索不足',

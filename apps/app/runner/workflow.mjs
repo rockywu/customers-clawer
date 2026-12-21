@@ -1,6 +1,6 @@
 // The workflow uses JSON data, registered operations and named ports.
 export const engineVersion = 2;
-const v2Nodes = new Set(['filter.local','delivery.select','comment.reply','message.send']);
+const v2Nodes = new Set(['verification.wait','filter.local','delivery.select','comment.reply','message.send']);
 export const maxScriptBytes = 512 * 1024;
 const idPattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const versionPattern = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
@@ -19,6 +19,7 @@ const catalog = {
   'data.set': ['name value', {ok: ''}],
   'ai.searchTerms': ['target instruction', {ok: 'term'}],
   'search.preflight': ['term', {ok: ''}],
+  'verification.wait': ['maxWaitMs', {ok: ''}],
   'search.submit': ['term selector', {ok: ''}],
   'works.list': ['selector maxIterations', {item: 'item', done: ''}],
   'work.open': ['work', {ok: ''}],
@@ -156,6 +157,7 @@ export function parseWorkflow(source, expectedEntry = 'douyin.keyword') {
     for (const [key, value] of Object.entries(c)) {
       const path = `${at}.config.${key}`;
       if (key === 'maxIterations') assert(integer(value, 1, n.type === 'flow.forEach' ? 20 : 1000), path);
+      else if (key === 'maxWaitMs') assert(integer(value, 10000, 600000), path);
       else if (waits.includes(key)) assert(integer(value, 500, 5000), path);
       else if (key === 'batchSize') assert(integer(value, 1, 20), path);
       else if (key === 'instruction') assert(text(value, 2000), path);
@@ -219,6 +221,12 @@ export function parseWorkflow(source, expectedEntry = 'douyin.keyword') {
       assert(matches.length === 1, type);
       return matches[0];
     };
+    if (doc.nodes.some(n=>n.type === 'verification.wait')) {
+      const wait = unique('verification.wait');
+      const search = unique('search.submit');
+      assert(wait.exits.get('ok').target === search.id && search.incoming.length === 1, 'verification.wait');
+      assert(!wait.timeoutMs && !wait.onError, 'verification.wait');
+    }
     const dispatch = unique('delivery.select');
     const quota = unique('lead.progress');
     const completed = nodes.get(dispatch.exits.get('draft').target);

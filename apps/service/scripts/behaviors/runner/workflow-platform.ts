@@ -1,6 +1,6 @@
 import { douyinKeyword } from 'douyin-crawler/definition';
 import { collectChain } from 'playwright-tools/runtime';
-import { account, type Host } from './account.js';
+import { account } from './account.js';
 import { searchTerm } from './search-term.js';
 import { identify, type Decision, type Row } from './identify.js';
 import { strategy } from './reply-strategy.js';
@@ -8,9 +8,9 @@ import { generateReply } from './answer.js';
 import { deliveryQueue } from './delivery.js';
 import { deliverDouyin } from './douyin-delivery.js';
 import { checkReply } from './reply-check.js';
+import { verificationWait, type VerificationHost } from './verification-wait.js';
 
-type WorkflowHost = Host & {
-  recheckOwner():Promise<void>;
+type WorkflowHost = VerificationHost & {
   skippedWork(reason:string):void;
   blockDraft(candidate:Row['candidate']):Promise<void>;
   savedCount(): number;
@@ -39,7 +39,8 @@ const stages: Record<string, string> = {
 // A one-batch handoff keeps the page on its verified work while the graph is
 // processing its comments. Only the existing collector can produce rows.
 type SearchWaits = {beforeInputMs: number; beforeVideoMs: number};
-function stream(host: WorkflowHost, term: string, search: string, cards: string, waits: SearchWaits) {
+function stream(host: WorkflowHost, term: string, search: string, cards: string, waits: SearchWaits,
+    pause?: ReturnType<typeof verificationWait>) {
   const stopped = new AbortController();
   const signal = AbortSignal.any([host.signal, stopped.signal]);
   let next = Promise.withResolvers<Row[] | undefined>();
@@ -54,6 +55,7 @@ function stream(host: WorkflowHost, term: string, search: string, cards: string,
   const producer = collectChain(
     {...douyinKeyword, search, cards},
     {page: host.page, signal, check, remaining: host.remaining,
+      verificationPending: pause?.verificationPending, verificationRevision: pause?.verificationRevision,
       keywordSearch: {...waits, report: host.report, recheckOwner: host.recheckOwner}},
     term,
     {
@@ -107,6 +109,8 @@ export function browserWorkflow(host: WorkflowHost) {
   let reached = false;
   let needsDraft = false;
   let waits: SearchWaits | undefined;
+  let pause: ReturnType<typeof verificationWait> | undefined;
+  let maxWaitMs: number | undefined;
   let identity = '';
   let preflightTerm = '';
   let generatedTerm = '';
@@ -170,6 +174,14 @@ export function browserWorkflow(host: WorkflowHost) {
       if (!identity || term || preflightTerm || !selected || selected !== (task.source || generatedTerm))
         throw Error('SCRIPT_INVALID');
       preflightTerm = selected;
+      // The original signed 1.0.0 graph already requests a manual preflight.
+      // Arm the same gate without submitting an extra search.
+      maxWaitMs ??= 300000;
+      return ok;
+    },
+    'verification.wait': async (config: {maxWaitMs:number}) => {
+      if (!identity || term || feed || maxWaitMs !== undefined) throw Error('SCRIPT_INVALID');
+      maxWaitMs = config.maxWaitMs;
       return ok;
     },
     'search.submit': async ({term: selected, selector, beforeInputMs = 1000, beforeVideoMs = 1500}:
@@ -182,13 +194,14 @@ export function browserWorkflow(host: WorkflowHost) {
       waits = {beforeInputMs, beforeVideoMs};
       await host.recheckOwner();
       term = selected;
-      host.startGuard();
+      if (maxWaitMs !== undefined) pause = verificationWait(host, identity, maxWaitMs);
+      else host.startGuard();
       await host.check();
       return ok;
     },
     'works.list': async ({selector}: {selector:string}) => {
       if (!term || !waits) throw Error('SCRIPT_INVALID');
-      feed ??= stream(host, term, search, css(selector,'cards'), waits);
+      feed ??= stream(host, term, search, css(selector,'cards'), waits, pause);
       const rows = await peek();
       if (!rows) return done;
       work = rows[0].source.content;
@@ -294,6 +307,10 @@ export function browserWorkflow(host: WorkflowHost) {
       await feed.close();
       feed = undefined;
       await host.check();
+      // The manual gate can recover collection reads only. Do not replay a delivery.
+      pause?.dispose();
+      pause = undefined;
+      await host.check();
       dispatch = !queue ? 'draft' : task.channel === 'comment_reply' ? 'comment' : 'message';
       return {port:dispatch};
     },
@@ -301,5 +318,8 @@ export function browserWorkflow(host: WorkflowHost) {
     'message.send': (_:object, active:AbortSignal) => send('message',active),
   };
   return {operations, inputs: {keyword:task.source,targetCount:task.target,ai:settings,channel:task.channel},
-    close:async () => { await feed?.close(); }};
+    close:async () => {
+      pause?.dispose();
+      await feed?.close();
+    }};
 }

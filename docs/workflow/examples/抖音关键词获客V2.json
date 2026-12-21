@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "douyin.keyword",
   "name": "抖音手动关键词获客与触达",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "minEngineVersion": "2.0.0",
   "inputs": {
     "keyword": { "type": "string", "required": false },
@@ -27,6 +27,10 @@
       "config": { "target": { "ref": "inputs.ai.target" }, "instruction": "根据目标客户可能观看的作品提炼一个适合平台搜索的中文短词，2 到 12 个字，保留核心行业和需求，不包含个人信息、排除条件、标点和解释。" }
     },
     { "id": "generatedTerm", "type": "data.set", "config": { "name": "term", "value": { "ref": "steps.suggest.term" } } },
+    {
+      "id": "verification", "type": "verification.wait",
+      "config": { "maxWaitMs": 300000 }
+    },
     {
       "id": "search", "type": "search.submit",
       "config": { "term": { "ref": "vars.term" }, "beforeInputMs": 1000, "beforeVideoMs": 1500, "selector": "input[data-e2e=\"searchbar-input\"]" },
@@ -79,8 +83,9 @@
     { "source": "provided", "port": "true", "target": "providedTerm" },
     { "source": "provided", "port": "false", "target": "suggest" },
     { "source": "suggest", "target": "generatedTerm" },
-    { "source": "providedTerm", "target": "search" },
-    { "source": "generatedTerm", "target": "search" },
+    { "source": "providedTerm", "target": "verification" },
+    { "source": "generatedTerm", "target": "verification" },
+    { "source": "verification", "target": "search" },
     { "source": "search", "target": "works" },
     { "source": "works", "port": "item", "target": "open" },
     { "source": "works", "port": "done", "target": "short" },

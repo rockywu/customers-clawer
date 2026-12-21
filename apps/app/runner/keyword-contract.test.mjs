@@ -13,7 +13,10 @@ test('保留第一版，第二版在一次账号核验后只提交一次搜索',
   assert.deepEqual(doc.nodes.filter(n=>['account.verify','search.preflight','search.submit'].includes(n.type))
     .map(n=>n.type), ['account.verify','search.submit']);
   for (const input of ['providedTerm','generatedTerm'])
-    assert.equal(nodes.get(input).exits.get('ok').target, 'search');
+    assert.equal(nodes.get(input).exits.get('ok').target, 'verification');
+  assert.equal(nodes.get('verification').type, 'verification.wait');
+  assert.equal(nodes.get('verification').config.maxWaitMs, 300000);
+  assert.equal(nodes.get('verification').exits.get('ok').target, 'search');
   assert.equal(nodes.get('search').config.beforeInputMs, 1000);
   assert.equal(nodes.get('search').config.beforeVideoMs, 1500);
   assert.equal(nodes.get('search').exits.get('ok').target, 'works');
@@ -27,6 +30,11 @@ test('线索数达标后只允许按已确认的渠道执行，旧引擎和错�
   for (const [port,target] of [['draft','done'],['comment','comment'],['message','message']])
     assert.equal(nodes.get('dispatch').exits.get(port).target, target);
   for (const change of [
+    doc=>doc.nodes.find(n=>n.id==='verification').config.maxWaitMs=0,
+    doc=>doc.nodes.find(n=>n.id==='verification').config.maxWaitMs=600001,
+    doc=>doc.nodes.find(n=>n.id==='verification').config.autoResume=true,
+    doc=>doc.nodes.find(n=>n.id==='verification').timeoutMs=10000,
+    doc=>doc.edges.find(e=>e.source==='providedTerm').target='search',
     doc=>doc.nodes.find(n=>n.id==='search').config.beforeInputMs=0,
     doc=>doc.nodes.find(n=>n.id==='search').config.beforeVideoMs=5001,
     doc=>doc.minEngineVersion='1.0.0',

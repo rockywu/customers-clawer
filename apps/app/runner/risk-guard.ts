@@ -124,6 +124,9 @@ export class PlatformRiskGuard {
     else void dialog.dismiss().catch(() => {});
   };
   private readonly inspect = () => {
+    // The pause is latched. Leave the document alone until the operator requests
+    // a fresh observation. Explicit observe() still scans before resuming.
+    if (this.options.mode === 'task-pause' && this.checkpoint && this.risk) return;
     void this.poll().catch(() => {});
   };
   private timer: ReturnType<typeof setInterval>;
@@ -1089,13 +1092,14 @@ export class PlatformRiskGuard {
   state(): { present: boolean; revision: number } {
     return { present: this.risk !== null, revision: this.revision };
   }
-  /** Only the current outreach execution may retain a challenge for manual handling. */
+  /** Only the current task may retain a challenge for manual handling. */
   enableTaskPause(
     onChange: NonNullable<RiskOptions['onChange']>,
     checkpoint?: () => Promise<void>,
   ): void {
     const previous = this.options.onChange;
     this.options = {
+      ...this.options,
       mode: 'task-pause',
       onChange: (value) => {
         previous?.(value);
@@ -1107,7 +1111,7 @@ export class PlatformRiskGuard {
   /** Restore ordinary fail-closed execution before a different delivery path. */
   disableTaskPause(): void {
     if (this.options.mode !== 'task-pause') return;
-    this.options = {};
+    this.options = {onEvidence: this.options.onEvidence};
     this.checkpoint = undefined;
     if (this.risk && !this.closing) {
       this.requestClose(this.risk);
