@@ -1656,10 +1656,14 @@ function viewSchedules(r) {
 }
 let se = null;
 function freshSE(id, q) {
-  const base = { id: null, name: '', on: true, pf: 'douyin', way: 'keyword', source: '', target: 30, ai: true, desc: '', accs: [], rule: { type: 'daily', times: ['09:00'], weekdays: [1, 2, 3, 4, 5], at: localIso(atTime(dayStart(new Date(), 1), '09:00')), every: 120, from: '09:00', to: '21:00' }, jitter: 5, missed: 'catch_up', grace: 30, conflict: 'wait', err: '', addT: '12:00', confirmDel: false };
+  const base = { id: null, name: '', on: true, pf: 'douyin', way: 'keyword', source: '', target: 30, ai: true, desc: '', accs: [], rule: { type: 'daily', times: ['09:00'], weekdays: [1, 2, 3, 4, 5], at: localIso(atTime(dayStart(new Date(), 1), '09:00')), every: 120, from: '09:00', to: '21:00' }, jitter: 5, missed: 'catch_up', grace: 30, conflict: 'wait', err: '', addT: '12:00', confirmDel: false,
+    phase: 'idle', profile: null, editing: false, voided: false, analyzed: '' };
   const s = sched(id);
-  if (s) Object.assign(base, { id: s.id, name: s.name, on: s.on, pf: s.pf, way: s.way, source: s.source, target: s.target, ai: s.ai, desc: s.desc, accs: [...s.accs], rule: { ...base.rule, ...JSON.parse(JSON.stringify(s.rule)) }, jitter: s.jitter, missed: s.missed, grace: s.grace, conflict: s.conflict });
-  else if (q.from === 'nt' && ui.schedPrefill) Object.assign(base, ui.schedPrefill);
+  if (s) {
+    Object.assign(base, { id: s.id, name: s.name, on: s.on, pf: s.pf, way: s.way, source: s.source, target: s.target, ai: s.ai, desc: s.desc, accs: [...s.accs], rule: { ...base.rule, ...JSON.parse(JSON.stringify(s.rule)) }, jitter: s.jitter, missed: s.missed, grace: s.grace, conflict: s.conflict });
+    // 已保存的 AI 规则：筛选标准在保存时已确认过
+    if (s.ai) Object.assign(base, s.raw ? { phase: 'raw' } : { phase: 'ready', profile: { ...(s.profile || PROFILE_HOME) } }, { analyzed: s.desc });
+  } else if (q.from === 'nt' && ui.schedPrefill) Object.assign(base, ui.schedPrefill);
   base._key = id + (q.from || '');
   return base;
 }
@@ -1690,10 +1694,12 @@ function paintSE() {
     <div class="fs"><h4>${icon('radar', 15)}找客内容</h4>
       <div class="fr"><div class="f">平台<div class="seg">${Object.entries(PF).map(([k, n]) => `<button data-act="se-pf" data-v="${k}" aria-pressed="${se.pf === k}">${n}</button>`).join('')}</div></div>
       <div class="f">找客方式<div class="seg">${Object.entries(WAYS).map(([k, n]) => `<button data-act="se-way" data-v="${k}" aria-pressed="${se.way === k}">${icon(WAY_IC[k], 13).replace('class="ic"', 'class="ic" style="display:inline;vertical-align:-2px;margin-right:4px"')}${n.replace('找客', '')}</button>`).join('')}</div></div></div>
-      <label class="f">${SRC_LABEL[se.way]}<input class="input" data-se="source" value="${esc(se.source)}" maxlength="2048" placeholder="${srcPh(se.pf, se.way, se.ai)}"></label>
+      <div class="f"><div class="field-head" style="margin:0"><span>你想找什么样的客户？</span><button class="link" style="margin-left:auto;font-size:12.5px" data-act="se-mode">${se.ai ? '不用 AI，保存全部' : '改用 AI 筛选'}</button></div>
+        ${se.ai ? `<textarea class="textarea" rows="3" id="seDesc" data-se="desc" maxlength="1000" placeholder="例如：想找准备装修、在问设计师或整装报价的人，排除同行。">${esc(se.desc)}</textarea><small>写完后自动整理筛选标准，核对后才能保存。MiniMax 按次计费。</small>`
+          : `<p class="small muted" style="margin:0">不用 AI 时不做筛选，会保存${se.way === 'live' ? '直播间里所有发弹幕的观众' : se.way === 'peer' ? '同行作品下的全部评论者' : '搜到作品下的全部评论者'}。</p>`}</div>
+      <div id="seProf">${seProfHtml()}</div>
+      <label class="f">${se.way === 'keyword' && se.ai ? '搜索词 <span class="faint" style="font-weight:400">选填，留空时运行时由 AI 生成</span>' : `${SRC_LABEL[se.way]} <span class="tag warn" style="height:18px">必填</span>`}<input class="input" data-se="source" value="${esc(se.source)}" maxlength="2048" placeholder="${srcPh(se.pf, se.way, se.ai)}"></label>
       <label class="f" style="max-width:260px">每个账号的目标线索数<input class="input" type="number" min="1" max="10000" data-se="target" value="${se.target}"></label>
-      <label class="chk"><input type="checkbox" data-act="se-ai" ${se.ai ? 'checked' : ''}>用 AI 筛选目标客户</label>
-      ${se.ai ? `<label class="f">目标客户描述<textarea class="textarea" rows="2" data-se="desc" maxlength="1000" placeholder="例如：想找准备装修、在问设计师或整装报价的人，排除同行。">${esc(se.desc)}</textarea><small>按作品分批分析，只有符合条件的不同客户计入目标。MiniMax 将处理任务描述、作品文字和评论文本，按调用计费。</small></label>` : ''}
       <p class="small faint" style="margin:0">定时任务只保存客户，不会自动发送消息。</p></div>
     <div class="fs"><h4>${icon('users', 15)}执行账号 <span class="small muted" style="font-weight:400">已选 ${se.accs.length} 个</span><a class="link" style="margin-left:auto" href="#/accounts?add=1&pf=${se.pf}">＋ 添加账号</a></h4>
       ${seAccChips(ACCOUNTS, se.pf, se.accs, 'se-acc')}
@@ -1718,17 +1724,62 @@ function paintSE() {
   <footer>${se.id ? `<button class="btn sm ${se.confirmDel ? 'danger solid' : 'danger'}" data-act="se-del">${se.confirmDel ? '确认删除' : '删除'}</button><button class="btn sm" data-act="se-run">${icon('play', 13)}立即运行一次</button>` : ''}<span class="grow"></span><button class="btn sm" data-act="close-ov">取消</button><button class="btn sm primary" data-act="se-save">保存</button></footer>`;
   $('.db', el).scrollTop = keep;
 }
+// 定时规则的筛选标准：和新建任务同一套「先确认标准」流程
+function seProfHtml() {
+  if (!se.ai) return '';
+  const p = se.phase;
+  if (p === 'idle') return se.voided ? `<div class="pbox void">${icon('alert', 20)}<div>原话已修改，旧的筛选标准已作废。写完后会重新整理。</div></div>`
+    : `<div class="pbox">${icon('spark', 22)}<div style="flex:1">${se.desc.trim() ? '写完后点输入框外任意位置，或点右侧按钮，这里会出现筛选标准。' : '写下你想找的客户，这里会整理出筛选标准，供你核对。'}</div>${se.desc.trim() ? `<button class="btn sm" data-act="se-analyze">${icon('spark', 14)}查看筛选标准</button>` : ''}</div>`;
+  if (p === 'loading') return `<div class="scanner" style="min-height:96px"><div class="sh"><span class="spinner"></span>正在整理筛选标准</div><div class="term">› 读取你的描述（${se.desc.trim().length} 字）<br>› 整理想找的人和需要排除的</div></div>`;
+  if (p === 'error') return `<div class="err"><b>${icon('alert', 16)} 没能整理出筛选标准</b><p class="small muted" style="margin:6px 0 14px">模型服务暂时不可用。原话已保留，没有自动重试，也不会再次计费。</p><div style="display:flex;gap:10px"><button class="btn sm" data-act="se-analyze">重试</button><button class="btn sm" data-act="se-raw">按原描述筛选</button></div></div>`;
+  if (p === 'raw') return `<div class="pf-card" style="border-color:color-mix(in srgb,var(--warn) 45%,transparent)"><div class="pf-top"><b>按原描述筛选</b><span class="tag warn">不使用筛选标准</span><span class="grow"></span><button class="link" data-act="se-analyze">重新整理筛选标准</button></div><div class="pf-row"><span class="k">说明</span><p>AI 直接按你的原话判断客户，不带筛选标准，也不设最低分。</p></div></div>`;
+  const f = se.profile;
+  if (se.editing) return `<div class="pf-card"><div class="pf-top"><b>修改筛选标准</b><span class="small muted">不会重新调用模型，也不会计费</span><span class="grow"></span><button class="btn sm primary" data-act="se-pf-done">完成</button></div>
+    <div class="pf-row"><span class="k">行业</span><input class="input" data-sp="industry" value="${esc(f.industry)}"></div>
+    <div class="pf-row"><span class="k yes">想找</span><textarea class="textarea" rows="2" data-sp="want">${esc(f.want)}</textarea></div>
+    <div class="pf-row"><span class="k no">排除</span><textarea class="textarea" rows="2" data-sp="exclude">${esc(f.exclude)}</textarea></div>
+    <div class="pf-row"><span class="k">门槛</span><div class="thr"><div class="seg">${LEVELS.map(([n, v]) => `<button data-act="se-lvl" data-l="${n}" aria-pressed="${f.level === n}">${n} ${v}</button>`).join('')}</div></div></div></div>`;
+  return `<div class="pf-card"><div class="pf-top"><b>筛选标准</b><span class="tag ok">${icon('check', 11)}已确认</span><span class="grow"></span><button class="link" data-act="se-pf-edit">${icon('edit', 13)} 修改</button></div>
+    <div class="pf-row"><span class="k">行业</span><p><b>${esc(f.industry)}</b></p></div>
+    <div class="pf-row"><span class="k">门槛</span><div class="thr"><b>${f.level} · 最低 ${f.min} 分</b><div class="meter"><i style="left:calc(${f.min}% - 1px)"></i></div></div></div>
+    <div class="pf-row"><span class="k yes">想找</span><p>${esc(f.want)}</p></div>
+    <div class="pf-row"><span class="k no">排除</span><p>${esc(f.exclude)}</p></div></div>`;
+}
+const paintSEProf = () => { const p = $('#seProf'); if (p && se) p.innerHTML = seProfHtml(); };
+function seAnalyze() {
+  if (!se || !se.ai || se.phase === 'loading') return;
+  const text = se.desc.trim();
+  if (!text) { toast('先写一句你想找什么样的客户', 'warn'); $('#seDesc')?.focus(); return; }
+  const me = se;
+  se.phase = 'loading'; se.voided = false; se.editing = false; paintSEProf();
+  later(() => {
+    if (se !== me || !se.ai) return; // 抽屉已关闭或已改为不用 AI，丢弃结果
+    if (se.desc.trim() !== text) { se.phase = 'idle'; se.voided = true; paintSEProf(); return; } // 分析期间原话被改，结果作废
+    if (ui.failNext) { ui.failNext = false; se.phase = 'error'; } else { se.phase = 'ready'; se.profile = makeProfile(text); se.analyzed = text; }
+    paintSEProf();
+  }, 1400);
+}
 function seInput(e) {
   const k = e.target.dataset.se; if (!k || !se) return;
   let v = e.target.value;
   if (['target', 'jitter', 'grace', 'rule.every'].includes(k)) v = +v;
   if (k.startsWith('rule.')) se.rule[k.slice(5)] = v; else se[k] = v;
+  if (k === 'desc') {
+    if (['ready', 'raw', 'error'].includes(se.phase) && v.trim() !== se.analyzed) { se.phase = 'idle'; se.profile = null; se.editing = false; se.voided = true; }
+    paintSEProf();
+  }
   const p = $('#sePreview'); if (p) p.innerHTML = sePreview();
 }
 function seSave() {
   const err = !se.name.trim() ? '请填写名称。' : !se.accs.length ? '请至少选择一个执行账号。' : !nextRuns(se.rule, 1).length ? '请检查运行时间。' : (se.source.trim() ? !srcOk(se.pf, se.way, se.source.trim()) : !(se.ai && se.way === 'keyword')) ? '请检查找客关键词或对应平台的链接。' : se.ai && !se.desc.trim() ? '请填写目标客户描述（最多 1000 字）。' : !(se.target >= 1 && se.target <= 10000) ? '目标线索数应在 1 到 10000 之间。' : '';
   if (err) { se.err = err; paintSE(); $('#seDrawer .db').scrollTop = 0; return; }
-  const data = { name: se.name.trim(), on: se.on, pf: se.pf, way: se.way, source: se.source.trim(), target: se.target, ai: se.ai, desc: se.desc.trim(), accs: se.accs, rule: JSON.parse(JSON.stringify(se.rule)), jitter: se.jitter, missed: se.missed, grace: se.grace, conflict: se.conflict };
+  if (se.ai) { // 和新建任务一致：筛选标准确认后才能保存
+    if (se.phase === 'idle') { seAnalyze(); toast('已开始整理筛选标准，核对后再点保存'); return; }
+    if (se.phase === 'loading') { toast('正在整理筛选标准，完成后核对再保存', 'warn'); return; }
+    if (se.phase === 'error') { toast('请重试，或选择「按原描述筛选」', 'warn'); return; }
+    if (se.editing) { toast('请先点「完成」结束修改', 'warn'); return; }
+  }
+  const data = { name: se.name.trim(), on: se.on, pf: se.pf, way: se.way, source: se.source.trim(), target: se.target, ai: se.ai, desc: se.ai ? se.desc.trim() : '', profile: se.ai && se.phase === 'ready' ? { ...se.profile } : null, raw: se.ai && se.phase === 'raw', accs: se.accs, rule: JSON.parse(JSON.stringify(se.rule)), jitter: se.jitter, missed: se.missed, grace: se.grace, conflict: se.conflict };
   if (se.id) Object.assign(sched(se.id), data); else SCHEDS.push({ id: 's' + (SCHEDS.length + 10), last: null, ...data });
   toast(`定时规则「${data.name}」已保存`);
   se = null; closeOverlay(); lastKey = '';
@@ -2468,7 +2519,12 @@ function act(k, el, e) {
     case 'se-on': se.on = !se.on; paintSE(); break;
     case 'se-pf': if (se.pf !== el.dataset.v) { se.pf = el.dataset.v; se.accs = []; if (se.way !== 'keyword') se.source = ''; } paintSE(); break;
     case 'se-way': if (se.way !== el.dataset.v) { se.way = el.dataset.v; se.source = ''; } paintSE(); break;
-    case 'se-ai': se.ai = el.checked; paintSE(); break;
+    case 'se-mode': se.ai = !se.ai; paintSE(); if (se.ai) $('#seDesc')?.focus(); break;
+    case 'se-analyze': seAnalyze(); break;
+    case 'se-raw': se.phase = 'raw'; se.analyzed = se.desc.trim(); paintSEProf(); break;
+    case 'se-pf-edit': se.editing = true; paintSEProf(); break;
+    case 'se-pf-done': se.editing = false; paintSEProf(); break;
+    case 'se-lvl': { const l = el.dataset.l; se.profile.level = l; se.profile.min = LEVELS.find(([n]) => n === l)[1]; paintSEProf(); break; }
     case 'se-acc': se.accs = se.accs.includes(id) ? se.accs.filter((x) => x !== id) : [...se.accs, id]; paintSE(); break;
     case 'se-type': se.rule.type = el.dataset.v; paintSE(); break;
     case 'se-day': { const d = +el.dataset.v; se.rule.weekdays = se.rule.weekdays.includes(d) ? se.rule.weekdays.filter((x) => x !== d) : [...se.rule.weekdays, d]; paintSE(); break; }
@@ -2480,7 +2536,7 @@ function act(k, el, e) {
     case 'se-run': {
       const s = sched(se.id); const ok = s.accs.filter((x) => pickable(acc(x)));
       s.accs.filter((x) => !ok.includes(x)).forEach((x) => RUNS.push({ sched: s.id, acc: x, at: new Date(), state: 'skipped', reason: `${ACC_STATE[acc(x).state][0]}，本次跳过` }));
-      const made = ok.map((x) => createTask({ pf: s.pf, way: s.way, acc: x, mode: s.ai ? 'ai' : 'kw', desc: s.ai ? s.desc : '', raw: s.ai, source: s.source, target: s.target, sched: s.id }));
+      const made = ok.map((x) => createTask({ pf: s.pf, way: s.way, acc: x, mode: s.ai ? 'ai' : 'kw', desc: s.ai ? s.desc : '', profile: s.ai && !s.raw ? { ...(s.profile || PROFILE_HOME) } : null, raw: !!(s.ai && s.raw), source: s.source, target: s.target, sched: s.id }));
       made.forEach((m) => RUNS.push({ sched: s.id, acc: m.acc, at: new Date(), state: m.status === 'running' ? 'started' : 'pending', reason: '手动启动' }));
       toast(made.length ? `已立即运行一次：开始 ${made.length} 个任务${ok.length < s.accs.length ? `，${s.accs.length - ok.length} 个账号跳过` : ''}` : '没有可用的账号，本次全部跳过', made.length ? '' : 'warn');
       paintSE(); lastKey = ''; render(); break;
@@ -2509,7 +2565,7 @@ function act(k, el, e) {
     case 'save-draft': { const ready = nt.mode === 'ai' && nt.phase === 'ready'; toast(ready ? '任务草稿已保存，包含已确认的筛选标准' : '任务草稿已保存'); closeNT(); break; }
     case 'to-sched': {
       const ai = nt.mode === 'ai';
-      ui.schedPrefill = { pf: nt.pf, way: nt.way, source: !linkWay() && !nt.srcOpen && ai ? '' : nt.source, target: nt.per, ai, desc: ai ? nt.text : '', accs: nt.accs.filter((x) => acc(x).state !== 'unverified' && acc(x).state !== 'relogin'), name: '' };
+      ui.schedPrefill = { pf: nt.pf, way: nt.way, source: !linkWay() && !nt.srcOpen && ai ? '' : nt.source, target: nt.per, ai, desc: ai ? nt.text : '', phase: ai && nt.phase === 'ready' && !nt.editing ? 'ready' : ai && nt.phase === 'raw' ? 'raw' : 'idle', profile: ai && nt.phase === 'ready' ? { ...nt.profile } : null, analyzed: ai ? nt.text.trim() : '', accs: nt.accs.filter((x) => acc(x).state !== 'unverified' && acc(x).state !== 'relogin'), name: '' };
       toast('已带入定时设置。定时任务只保存客户，不会发送消息'); $('#ntHost')?.remove(); nt = null; ovKey = ''; se = null; location.hash = '#/schedules?edit=new&from=nt'; break;
     }
   }
@@ -2539,7 +2595,10 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.dataset?.se) seInput(e);
+  const sp = e.target.dataset?.sp; if (sp && se?.profile) se.profile[sp] = e.target.value;
 });
+// 定时规则：写完描述、离开输入框后自动整理筛选标准
+document.addEventListener('focusout', (e) => { if (e.target.id === 'seDesc' && se && se.ai && se.desc.trim() && se.phase === 'idle') seAnalyze(); });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if ($('#demoPop')) $('#demoPop').remove(); else if ($('#entryPop')) $('#entryPop').remove();
