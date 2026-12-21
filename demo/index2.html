@@ -394,6 +394,38 @@ html[data-theme="light"] .scrim{background:rgba(20,30,60,.25)}
 .mini-verify[hidden]{display:none}
 .mini-verify svg{filter:drop-shadow(0 0 12px #ffb547)}
 .mini-idle{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:6px;color:#7d87a3;font-size:12.5px;background:radial-gradient(circle,#121a2e,#070a12)}
+/* 多任务：任务条 + 平铺 */
+.mini.grid{width:640px}
+.mini-tabs{display:none;gap:4px;padding:6px;background:#0d1322;border-bottom:1px solid rgba(255,255,255,.06);overflow-x:auto;scrollbar-width:none}
+.mini.multi:not(.collapsed):not(.grid) .mini-tabs{display:flex}
+.mt{flex:none;display:flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:7px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:#9aa6c4;font-size:11.5px;cursor:pointer}
+.mt:hover{color:#fff}
+.mt[aria-pressed="true"]{color:#fff;border-color:rgba(34,228,255,.55);background:rgba(34,228,255,.1)}
+.mt i{width:6px;height:6px;border-radius:50%;background:#34f5a5}
+.mt b{font:600 11px var(--mono);color:#cfd6e6}
+.mt.attn{border-color:rgba(255,181,71,.6);color:#ffcf85}
+.mt.attn i{background:#ffb547;box-shadow:0 0 6px #ffb547;animation:blink 1s infinite}
+.mt.q{border-style:dashed;color:#7d87a3}
+.mg.q{display:grid;place-content:center;color:#7d87a3;font-size:12px;border-style:dashed;min-height:80px}
+.mini-grid{display:none;grid-template-columns:1fr 1fr;gap:6px;padding:6px;background:#070a12}
+.mini.grid:not(.collapsed) .mini-grid{display:grid}
+.mini.grid .mini-view{display:none}
+.mg{display:block;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;background:#0b0f19;padding:0;color:inherit;text-align:left;cursor:pointer;font:inherit}
+.mg:hover{border-color:rgba(34,228,255,.5)}
+.mg.attn{border-color:#ffb547;box-shadow:0 0 12px rgba(255,181,71,.35)}
+.mg-scr{position:relative;aspect-ratio:16/10;display:grid;grid-template-columns:1.1fr 1fr;background:#161823}
+.mg-vid{background:radial-gradient(circle at 70% 30%,#f2d9bd 0,#d6b591 35%,#8f6f52 80%)}
+.mg-scr.live .mg-vid{background:radial-gradient(circle at 50% 35%,#ffcfb0 0,#b7795a 40%,#3a2230 85%)}
+.mg-cm{padding:4px;display:flex;flex-direction:column;justify-content:flex-end;gap:3px;font-size:8.5px;color:#e3e5ee;overflow:hidden;border-left:1px solid #262838}
+.mg-cm p{margin:0;display:flex;gap:4px;line-height:1.3}
+.mg-cm p:last-child{outline:1px solid #22e4ff;border-radius:3px;background:rgba(34,228,255,.1)}
+.mg-cm .a{width:9px;height:9px;border-radius:50%;flex:none;background:hsl(var(--h) 60% 55%);margin-top:1px}
+.mg-attn{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:4px;background:rgba(10,8,2,.72);color:#ffcf85;font-size:11.5px}
+.mg-st{display:flex;align-items:center;gap:6px;padding:5px 8px;font-size:11px;color:#c9cbd6;white-space:nowrap}
+.mg-st .nm{flex:1;overflow:hidden;text-overflow:ellipsis}
+.mg-st b{font:600 11px var(--mono)}
+.mg-st i{width:6px;height:6px;border-radius:50%;background:#34f5a5;flex:none}
+.mg.attn .mg-st i{background:#ffb547}
 
 /* ---------- 其他页 ---------- */
 .acc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:18px}
@@ -554,7 +586,6 @@ html[data-theme="light"] .entry.kuaishou{color:#d45a00}
 .entry-pop .eg button{display:grid;justify-items:start;gap:3px;padding:10px;border-radius:11px;border:1px solid var(--line);background:var(--field);font-size:13px;width:auto}
 .entry-pop .eg button[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 3px rgba(var(--accent-rgb),.1)}
 .entry-pop .eg small{color:var(--faint);font-size:11px}
-.legacy-note{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:var(--field);border:1px dashed var(--line-2);font-size:12.5px;color:var(--muted);margin-bottom:16px}
 .home-auth .dl{padding:14px 20px 18px}
 .acc-dots{position:absolute;right:16px;bottom:16px;display:flex;gap:5px}
 .acc-dots i{width:10px;height:10px;border-radius:3px;background:var(--ok);box-shadow:0 0 6px var(--ok)}
@@ -568,8 +599,9 @@ html[data-theme="light"] .entry.kuaishou{color:#d45a00}
 .dy .host{display:none;position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:44%;height:62%;border-radius:50% 50% 8px 8px/40% 40% 8px 8px;background:linear-gradient(#2b2d3a,#15161d)}
 .dy .host::before{content:"";position:absolute;left:50%;top:-34%;transform:translateX(-50%);width:46%;aspect-ratio:1;border-radius:50%;background:#f0c8a4}
 .dy.live .host{display:block}
-.mini-bar #miniSwap{display:none}
-.mini.multi #miniSwap{display:grid}
+.mini-bar #miniGrid{display:none}
+.mini.multi #miniGrid{display:grid}
+.mini.grid #miniGrid{color:#22e4ff;background:rgba(34,228,255,.12)}
 .ov.still .drawer,.ov.still .modal,.ov.still .scrim{animation:none}
 #toasts{position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:100;display:grid;gap:8px;justify-items:center}
 .toast{display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:12px;background:var(--panel-solid);border:1px solid var(--line-2);box-shadow:var(--shadow),0 0 0 1px rgba(var(--accent-rgb),.12);font-size:13.5px;animation:toastIn .35s var(--ease) both;max-width:560px}
@@ -638,10 +670,11 @@ html.calm *,html.calm *::before,html.calm *::after{animation-duration:.01ms!impo
     <span class="ld" id="miniLd"></span>
     <span id="miniTitle">任务画面</span>
     <span class="mini-badge" id="miniBadge" hidden></span>
-    <button id="miniSwap" aria-label="切换任务" title="切换到另一个运行中的任务"></button>
+    <button id="miniGrid" aria-label="平铺所有任务" title="平铺所有任务" aria-pressed="false"></button>
     <button id="miniCollapse" aria-label="收起画面" title="收起画面"></button>
     <button id="miniClose" aria-label="关闭画面预览" title="关闭画面预览"></button>
   </div>
+  <div class="mini-tabs" id="miniTabs" role="tablist" aria-label="运行中的任务"></div>
   <button class="mini-view" id="miniView" aria-label="打开任务浏览器" title="打开任务浏览器">
     <div class="dy" id="miniDy">
       <div class="dy-url"><i></i><i></i><i></i><span id="miniUrl">www.douyin.com/search/装修设计</span></div>
@@ -656,6 +689,7 @@ html.calm *,html.calm *::before,html.calm *::after{animation-duration:.01ms!impo
     <div class="mini-status" id="miniStatusWrap"><span class="spinner"></span><span id="miniStatus">状态待同步</span></div>
     <div class="mini-verify" id="miniVerify" hidden></div>
   </button>
+  <div class="mini-grid" id="miniGridView"></div>
 </aside>
 
 <div id="toasts" role="status" aria-live="polite"></div>
@@ -714,6 +748,7 @@ const IC = {
   refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/>',
   play: '<path d="M7 5l12 7-12 7z"/>',
   swap: '<path d="M7 4L3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7"/>',
+  grid: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   wait: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/>',
@@ -825,7 +860,7 @@ function makeLead(t, e, at, score, extra = {}) {
   return { id: 'L' + leadSeq++, task: t.id, acc: t.acc, nick, h: Math.floor(rnd() * 360), need: e.need, text: e.text, hits: e.hits, why: e.why, score: s, intent: s == null ? (rnd() > .45 ? '高' : '中') : (s >= 80 ? '高' : '中'), work: t.workList[(t.works - 1) % t.workList.length], at, ...extra };
 }
 function makeTask(o) {
-  const t = Object.assign({ pf: 'douyin', way: 'keyword', mode: 'ai', profile: null, raw: false, source: '', words: [], target: 30, saved: 0, read: 0, works: 1, channel: 'manual', send: false, limit: 1, sent: 0, draft: 0, perWork: {}, stream: [], blips: [], log: [], rate: [], workList: WORKS, verify: false, sched: null, aiWait: null, deleted: false, resumable: false, scriptChanged: false, skipped: 0, reason: '' }, o);
+  const t = Object.assign({ pf: 'douyin', way: 'keyword', mode: 'ai', profile: null, raw: false, source: '', target: 30, saved: 0, read: 0, works: 1, channel: 'manual', send: false, limit: 1, sent: 0, draft: 0, perWork: {}, stream: [], blips: [], log: [], rate: [], workList: WORKS, verify: false, sched: null, aiWait: null, deleted: false, resumable: false, scriptChanged: false, skipped: 0, reason: '' }, o);
   t.version = t.version || VERSION[t.pf + '/' + t.way];
   return t;
 }
@@ -833,15 +868,15 @@ const poolOf = (t) => t.way === 'live' ? [LIVE_HITS, LIVE_MISSES] : [HITS, MISSE
 const NOWD = new Date();
 const TASKS = [
   makeTask({ id: 18, pf: 'kuaishou', way: 'live', acc: 'k1', status: 'running', desc: '想找在直播间问装修报价、想预约上门量房的人，排除同行。', profile: { ...PROFILE_HOME, want: '在直播间询问装修报价、费用，或想预约上门量房的人。', exclude: '排除同行互推、单纯刷屏和闲聊的弹幕。' }, source: 'https://live.kuaishou.com/u/3xwang_reno', target: 20, started: ago(9), workList: LIVE_KS }),
-  makeTask({ id: 17, pf: 'douyin', way: 'peer', acc: 'a2', status: 'queued', mode: 'kw', desc: '', source: 'https://www.douyin.com/user/MS4wLjABAAAAx7JmQe', words: ['多少钱', '怎么联系'], target: 30, started: ago(2), reason: '「设计师阿杰」正在执行任务 #16，结束后自动开始', workList: PEER_WORKS }),
+  makeTask({ id: 17, pf: 'douyin', way: 'peer', acc: 'a2', status: 'queued', mode: 'kw', desc: '', source: 'https://www.douyin.com/user/MS4wLjABAAAAx7JmQe', target: 30, started: ago(2), reason: '「设计师阿杰」正在执行任务 #16，结束后自动开始', workList: PEER_WORKS }),
   makeTask({ id: 16, acc: 'a2', status: 'running', desc: '想找准备装修、在问设计师或整装报价的人，排除同行。', profile: { ...PROFILE_HOME }, target: 30, started: ago(18) }),
   makeTask({ id: 15, acc: 'a1', status: 'done', desc: '想找在问全屋设计价格的业主，排除同行。', profile: { ...PROFILE_HOME }, target: 2, channel: 'private_message', send: true, limit: 1, started: ago(60 * 26), ended: ago(60 * 25 + 41) }),
-  makeTask({ id: 14, acc: 'a3', status: 'done', mode: 'kw', desc: '', source: '旧房翻新', words: ['多少钱', '报价', '求推荐'], target: 30, sched: 's4', started: ago(60 * 50), ended: ago(60 * 48 + 12) }),
+  makeTask({ id: 14, acc: 'a3', status: 'done', mode: 'kw', desc: '', source: '旧房翻新', target: 30, sched: 's4', started: ago(60 * 50), ended: ago(60 * 48 + 12) }),
   makeTask({ id: 13, acc: 'a4', status: 'failed', raw: true, desc: '找最近要装修的业主', target: 30, reason: '平台弹出验证，任务已中断', resumable: true, scriptChanged: true, skipped: 2, node: '读取评论 · captcha_required', started: ago(60 * 74), ended: ago(60 * 73) }),
   makeTask({ id: 12, acc: 'a1', status: 'done', raw: true, desc: '找想做老房翻新的人', target: 8, channel: 'comment_reply', send: false, started: ago(60 * 98), ended: ago(60 * 97) }),
-  makeTask({ id: 11, way: 'peer', acc: 'a3', status: 'done', mode: 'kw', desc: '', source: 'https://www.douyin.com/user/MS4wLjABAAAAq2LwR8', words: ['报价', '多少钱', '求推荐'], target: 12, sched: 's2', started: ago(60 * 120), ended: ago(60 * 119), workList: PEER_WORKS }),
-  makeTask({ id: 10, pf: 'kuaishou', acc: 'k2', status: 'stopped', mode: 'kw', desc: '', source: '全屋定制', words: [], target: 30, reason: '已手动停止', resumable: true, started: ago(60 * 140), ended: ago(60 * 139), workList: KS_WORKS }),
-  makeTask({ id: 9, way: 'live', acc: 'a1', status: 'done', mode: 'kw', desc: '', source: 'https://live.douyin.com/881234556120', words: ['多少钱', '报价', '量房'], target: 10, started: ago(60 * 170), ended: ago(60 * 168), workList: LIVE_DY }),
+  makeTask({ id: 11, way: 'peer', acc: 'a3', status: 'done', mode: 'kw', desc: '', source: 'https://www.douyin.com/user/MS4wLjABAAAAq2LwR8', target: 12, sched: 's2', started: ago(60 * 120), ended: ago(60 * 119), workList: PEER_WORKS }),
+  makeTask({ id: 10, pf: 'kuaishou', acc: 'k2', status: 'stopped', mode: 'kw', desc: '', source: '全屋定制', target: 30, reason: '已手动停止', resumable: true, started: ago(60 * 140), ended: ago(60 * 139), workList: KS_WORKS }),
+  makeTask({ id: 9, way: 'live', acc: 'a1', status: 'done', mode: 'kw', desc: '', source: 'https://live.douyin.com/881234556120', target: 10, started: ago(60 * 170), ended: ago(60 * 168), workList: LIVE_DY }),
 ];
 const task = (id) => TASKS.find((t) => t.id === +id);
 const LEADS = [];
@@ -897,11 +932,11 @@ function streamFrom(t, e, old) {
 /* 定时规则（规则只保存在这台电脑上） */
 
 const SCHEDS = [
-  { id: 's1', name: '每天早上找装修意向客户', on: true, pf: 'douyin', way: 'keyword', source: '', words: ['多少钱', '报价'], target: 30, ai: true, desc: '想找准备装修、在问设计师或整装报价的人，排除同行。', accs: ['a1', 'a3'], rule: { type: 'daily', times: ['09:30'] }, jitter: 5, missed: 'catch_up', grace: 30, conflict: 'wait', last: { at: atTime(dayStart(NOWD, -1), '09:33'), result: 'done', saved: 26 } },
-  { id: 's2', name: '周末老房翻新专场', on: true, pf: 'douyin', way: 'peer', source: 'https://www.douyin.com/user/MS4wLjABAAAAq2LwR8', words: ['报价', '多少钱', '求推荐'], target: 12, ai: false, desc: '', accs: ['a4', 'a3'], rule: { type: 'weekly', weekdays: [6, 0], times: ['14:00'] }, jitter: 10, missed: 'skip', grace: 30, conflict: 'skip', last: { at: atTime(dayStart(NOWD, -1), '14:06'), result: 'failed', saved: 12, reason: '部分失败' } },
-  { id: 's3', name: '晚间直播间蹲守', on: false, pf: 'kuaishou', way: 'live', source: 'https://live.kuaishou.com/u/3xwang_reno', words: [], target: 20, ai: true, desc: '想找在直播间问装修报价、想预约上门量房的人，排除同行。', accs: ['k1'], rule: { type: 'interval', every: 120, from: '19:00', to: '23:00' }, jitter: 0, missed: 'skip', grace: 30, conflict: 'wait', last: null },
-  { id: 's4', name: '周三旧房翻新关键词', on: true, pf: 'douyin', way: 'keyword', source: '旧房翻新', words: ['多少钱', '报价', '求推荐'], target: 30, ai: false, desc: '', accs: ['a3'], rule: { type: 'weekly', weekdays: [3], times: ['11:00', '16:00'] }, jitter: 5, missed: 'catch_up', grace: 60, conflict: 'wait', last: { at: ago(60 * 50), result: 'done', saved: 30 } },
-  { id: 's5', name: '快手全屋定制试跑', on: true, pf: 'kuaishou', way: 'keyword', source: '全屋定制', words: [], target: 20, ai: false, desc: '', accs: ['k2'], rule: { type: 'once', at: localIso(atTime(dayStart(NOWD, 1), '10:00')) }, jitter: 0, missed: 'catch_up', grace: 30, conflict: 'wait', last: null },
+  { id: 's1', name: '每天早上找装修意向客户', on: true, pf: 'douyin', way: 'keyword', source: '', target: 30, ai: true, desc: '想找准备装修、在问设计师或整装报价的人，排除同行。', accs: ['a1', 'a3'], rule: { type: 'daily', times: ['09:30'] }, jitter: 5, missed: 'catch_up', grace: 30, conflict: 'wait', last: { at: atTime(dayStart(NOWD, -1), '09:33'), result: 'done', saved: 26 } },
+  { id: 's2', name: '周末老房翻新专场', on: true, pf: 'douyin', way: 'peer', source: 'https://www.douyin.com/user/MS4wLjABAAAAq2LwR8', target: 12, ai: false, desc: '', accs: ['a4', 'a3'], rule: { type: 'weekly', weekdays: [6, 0], times: ['14:00'] }, jitter: 10, missed: 'skip', grace: 30, conflict: 'skip', last: { at: atTime(dayStart(NOWD, -1), '14:06'), result: 'failed', saved: 12, reason: '部分失败' } },
+  { id: 's3', name: '晚间直播间蹲守', on: false, pf: 'kuaishou', way: 'live', source: 'https://live.kuaishou.com/u/3xwang_reno', target: 20, ai: true, desc: '想找在直播间问装修报价、想预约上门量房的人，排除同行。', accs: ['k1'], rule: { type: 'interval', every: 120, from: '19:00', to: '23:00' }, jitter: 0, missed: 'skip', grace: 30, conflict: 'wait', last: null },
+  { id: 's4', name: '周三旧房翻新关键词', on: true, pf: 'douyin', way: 'keyword', source: '旧房翻新', target: 30, ai: false, desc: '', accs: ['a3'], rule: { type: 'weekly', weekdays: [3], times: ['11:00', '16:00'] }, jitter: 5, missed: 'catch_up', grace: 60, conflict: 'wait', last: { at: ago(60 * 50), result: 'done', saved: 30 } },
+  { id: 's5', name: '快手全屋定制试跑', on: true, pf: 'kuaishou', way: 'keyword', source: '全屋定制', target: 20, ai: false, desc: '', accs: ['k2'], rule: { type: 'once', at: localIso(atTime(dayStart(NOWD, 1), '10:00')) }, jitter: 0, missed: 'catch_up', grace: 30, conflict: 'wait', last: null },
 ];
 const sched = (id) => SCHEDS.find((s) => s.id === id);
 const RUN_STATE = { done: ['已完成', 'ok'], started: ['运行中', 'acc run'], failed: ['失败', 'bad'], skipped: ['已跳过', 'warn'], missed: ['错过', ''], pending: ['等待中', 'acc'] };
@@ -969,6 +1004,7 @@ function render() {
   const issues = ACCOUNTS.filter(accIssue).length;
   $('#nav').innerHTML = Object.entries(PAGES).map(([k, [t, i]]) => `<button class="nav" data-href="#/${k}" ${r.page === k ? 'aria-current="page"' : ''} title="${k === 'accounts' && issues ? `${issues} 个账号需要处理` : t}">${icon(i, 20)}<span class="lbl">${t}</span>${k === 'accounts' && issues ? `<span class="cnt">${issues}</span>` : ''}</button>`).join('');
   const detail = r.page === 'tasks' && r.id;
+  if (detail) { const dt = task(r.id); if (dt && dt.status === 'running' && !dt.deleted && ui.mini.task !== dt.id && !ui.mini.grid) { ui.mini.task = dt.id; $('#miniList').innerHTML = ''; syncMini(); } } // 小窗跟随当前打开的任务
   $('#title').textContent = detail ? `任务 #${r.id}` : PAGES[r.page][0];
   $('#eyebrow').textContent = detail ? `MISSION · ${pad(r.id)}` : `${PAGES[r.page][2]} · ${fmt(new Date())}`;
   // 页面主体：查询参数中只有弹层变化时不重绘底层页面
@@ -1071,7 +1107,7 @@ function statusTag(t) {
   return { running: '<span class="tag acc run"><i></i>运行中</span>', queued: '<span class="tag acc">排队中</span>', done: '<span class="tag ok">已完成</span>', failed: '<span class="tag bad">已中断</span>', stopped: '<span class="tag">已停止</span>' }[t.status];
 }
 function modeText(t) {
-  if (t.mode === 'kw') return t.words.length ? `关键词筛选 · 评论含 ${t.words.length} 个词` : (t.way === 'keyword' ? '关键词筛选' : '全部评论');
+  if (t.mode === 'kw') return '不用 AI · 保存全部';
   if (t.raw || !t.profile) return '按原描述筛选';
   return `AI 筛选 · ${t.profile.level} ${t.profile.min} 分`;
 }
@@ -1082,8 +1118,8 @@ function afterText(t) {
 }
 function taskTitle(t) {
   if (t.desc) return t.desc;
-  if (t.way === 'keyword') return `关键词「${t.source}」${t.words.length ? `，评论含 ${t.words.join('、')}` : ''}`;
-  return t.words.length ? `评论或弹幕含 ${t.words.join('、')}` : '保存全部评论者';
+  if (t.way === 'keyword') return `关键词「${t.source}」`;
+  return t.way === 'live' ? '保存全部发弹幕的观众' : '保存全部评论者';
 }
 const srcText = (t) => t.way === 'keyword' ? (t.source ? `「${t.source}」` : '由 AI 生成搜索词') : shortUrl(t.source);
 const liveTasks = () => TASKS.filter((t) => !t.deleted);
@@ -1275,7 +1311,6 @@ function configDl(t) {
   const ch = live => live ? '只保存客户（直播找客仅支持手动触达）' : t.channel === 'manual' ? '仅采集' : t.send ? `自动发送${t.channel === 'private_message' ? '私信' : '评论'}${t.limit ? ` · 每个作品最多 ${t.limit} 人` : ''}` : `${t.channel === 'private_message' ? '私信' : '评论'}仅生成草稿`;
   return `<dl class="dl"><dt>找客方式</dt><dd>${entryChip(t.pf, t.way)}</dd><dt>执行账号</dt><dd>${esc(a.name)}${a.handle ? ' @' + esc(a.handle) : ''}</dd><dt>线索目标</dt><dd>${t.target} 人</dd>
     <dt>${SRC_LABEL[t.way]}</dt><dd>${t.source ? esc(t.source) : '<span class="muted">尚未生成</span> <span class="tag">AI 自动生成</span>'}</dd>
-    <dt>评论关键词</dt><dd>${t.words.length ? esc(t.words.join('、')) : '未设置'}</dd>
     ${t.mode === 'ai' ? `<dt>目标客户</dt><dd>${esc(t.desc)}</dd><dt>客户画像</dt><dd>${t.profile && !t.raw ? `画像 v1 · 原描述清晰度 ${t.profile.clarity * 20}/100` : '按原描述筛选'}</dd>` : ''}
     <dt>找到客户后</dt><dd>${ch(t.way === 'live')}</dd>
     <dt>脚本</dt><dd class="mono">服务端脚本 · ${t.version}</dd><dt>服务端任务编号</dt><dd class="mono">ACQ-2026${pad(t.id)}-${(t.id * 7919).toString(16)}</dd>
@@ -1283,7 +1318,7 @@ function configDl(t) {
     ${t.sched ? `<dt>定时规则</dt><dd>${s ? `<a class="link" href="#/schedules?edit=${s.id}">${esc(s.name)} ›</a>` : '已删除的规则'}</dd>` : ''}</dl>`;
 }
 function stdBlock(t) {
-  if (t.mode === 'kw') return `<div class="std"><span class="k">方式</span><span>${t.words.length ? '关键词筛选（不使用 AI）' : '保存全部评论者（不使用 AI）'}</span><span class="k">${t.way === 'keyword' ? '找客词' : '来源'}</span><span>${esc(t.way === 'keyword' ? t.source : shortUrl(t.source))}</span><span class="k">评论词</span><span>${t.words.map((w) => `<span class="tag" style="margin:0 4px 4px 0">${esc(w)}</span>`).join('') || '不限'}<span class="small muted">命中任一即可</span></span></div>`;
+  if (t.mode === 'kw') return `<div class="std"><span class="k">方式</span><span>不用 AI，保存全部${t.way === 'live' ? '发弹幕的观众' : '评论者'}</span><span class="k">${t.way === 'keyword' ? '找客词' : '来源'}</span><span>${esc(t.way === 'keyword' ? t.source : shortUrl(t.source))}</span></div>`;
   if (t.raw || !t.profile) return `<div class="std"><span class="k">方式</span><span>按原描述筛选（未使用筛选标准和最低分）</span><span class="k">原话</span><span>${esc(t.desc)}</span></div><button class="link" style="margin-top:10px" data-href="#/tasks?new=1&clone=${t.id}">改用筛选标准，克隆为新任务</button>`;
   const p = t.profile;
   return `<div class="std"><span class="k">原话</span><span>${esc(t.desc)}</span><span class="k">行业</span><span>${esc(p.industry)}</span><span class="k">门槛</span><span>${p.level} · 最低 ${p.min} 分</span><span class="k" style="color:var(--ok)">想找</span><span>${esc(p.want)}</span><span class="k" style="color:var(--danger)">排除</span><span>${esc(p.exclude)}</span></div>`;
@@ -1470,9 +1505,9 @@ function viewSchedules(r) {
 }
 let se = null;
 function freshSE(id, q) {
-  const base = { id: null, name: '', on: true, pf: 'douyin', way: 'keyword', source: '', words: '', target: 30, ai: true, desc: '', accs: [], rule: { type: 'daily', times: ['09:00'], weekdays: [1, 2, 3, 4, 5], at: localIso(atTime(dayStart(new Date(), 1), '09:00')), every: 120, from: '09:00', to: '21:00' }, jitter: 5, missed: 'catch_up', grace: 30, conflict: 'wait', err: '', addT: '12:00', confirmDel: false };
+  const base = { id: null, name: '', on: true, pf: 'douyin', way: 'keyword', source: '', target: 30, ai: true, desc: '', accs: [], rule: { type: 'daily', times: ['09:00'], weekdays: [1, 2, 3, 4, 5], at: localIso(atTime(dayStart(new Date(), 1), '09:00')), every: 120, from: '09:00', to: '21:00' }, jitter: 5, missed: 'catch_up', grace: 30, conflict: 'wait', err: '', addT: '12:00', confirmDel: false };
   const s = sched(id);
-  if (s) Object.assign(base, { id: s.id, name: s.name, on: s.on, pf: s.pf, way: s.way, source: s.source, words: s.words.join('，'), target: s.target, ai: s.ai, desc: s.desc, accs: [...s.accs], rule: { ...base.rule, ...JSON.parse(JSON.stringify(s.rule)) }, jitter: s.jitter, missed: s.missed, grace: s.grace, conflict: s.conflict });
+  if (s) Object.assign(base, { id: s.id, name: s.name, on: s.on, pf: s.pf, way: s.way, source: s.source, target: s.target, ai: s.ai, desc: s.desc, accs: [...s.accs], rule: { ...base.rule, ...JSON.parse(JSON.stringify(s.rule)) }, jitter: s.jitter, missed: s.missed, grace: s.grace, conflict: s.conflict });
   else if (q.from === 'nt' && ui.schedPrefill) Object.assign(base, ui.schedPrefill);
   base._key = id + (q.from || '');
   return base;
@@ -1505,8 +1540,7 @@ function paintSE() {
       <div class="fr"><div class="f">平台<div class="seg">${Object.entries(PF).map(([k, n]) => `<button data-act="se-pf" data-v="${k}" aria-pressed="${se.pf === k}">${n}</button>`).join('')}</div></div>
       <div class="f">找客方式<div class="seg">${Object.entries(WAYS).map(([k, n]) => `<button data-act="se-way" data-v="${k}" aria-pressed="${se.way === k}">${icon(WAY_IC[k], 13).replace('class="ic"', 'class="ic" style="display:inline;vertical-align:-2px;margin-right:4px"')}${n.replace('找客', '')}</button>`).join('')}</div></div></div>
       <label class="f">${SRC_LABEL[se.way]}<input class="input" data-se="source" value="${esc(se.source)}" maxlength="2048" placeholder="${srcPh(se.pf, se.way, se.ai)}"></label>
-      <div class="fr"><label class="f">评论关键词<input class="input" data-se="words" value="${esc(se.words)}" placeholder="用逗号分隔，例如：价格，怎么联系"><small>${se.ai ? '选填，辅助判断语义' : '选填，最多 10 个，命中任意一个即保存'}</small></label>
-      <label class="f">每个账号的目标线索数<input class="input" type="number" min="1" max="10000" data-se="target" value="${se.target}"></label></div>
+      <label class="f" style="max-width:260px">每个账号的目标线索数<input class="input" type="number" min="1" max="10000" data-se="target" value="${se.target}"></label>
       <label class="chk"><input type="checkbox" data-act="se-ai" ${se.ai ? 'checked' : ''}>用 AI 筛选目标客户</label>
       ${se.ai ? `<label class="f">目标客户描述<textarea class="textarea" rows="2" data-se="desc" maxlength="1000" placeholder="例如：想找准备装修、在问设计师或整装报价的人，排除同行。">${esc(se.desc)}</textarea><small>按作品分批分析，只有符合条件的不同客户计入目标。MiniMax 将处理任务描述、作品文字和评论文本，按调用计费。</small></label>` : ''}
       <p class="small faint" style="margin:0">定时任务只保存客户，不会自动发送消息。</p></div>
@@ -1541,10 +1575,9 @@ function seInput(e) {
   const p = $('#sePreview'); if (p) p.innerHTML = sePreview();
 }
 function seSave() {
-  const words = se.words.split(/[,，、\s]+/).filter(Boolean);
-  const err = !se.name.trim() ? '请填写名称。' : !se.accs.length ? '请至少选择一个执行账号。' : !nextRuns(se.rule, 1).length ? '请检查运行时间。' : (se.source.trim() ? !srcOk(se.pf, se.way, se.source.trim()) : !(se.ai && se.way === 'keyword')) ? '请检查找客关键词或对应平台的链接。' : words.length > 10 ? '评论关键词最多 10 个，每个最多 100 字。' : se.ai && !se.desc.trim() ? '请填写目标客户描述（最多 1000 字）。' : !(se.target >= 1 && se.target <= 10000) ? '目标线索数应在 1 到 10000 之间。' : '';
+  const err = !se.name.trim() ? '请填写名称。' : !se.accs.length ? '请至少选择一个执行账号。' : !nextRuns(se.rule, 1).length ? '请检查运行时间。' : (se.source.trim() ? !srcOk(se.pf, se.way, se.source.trim()) : !(se.ai && se.way === 'keyword')) ? '请检查找客关键词或对应平台的链接。' : se.ai && !se.desc.trim() ? '请填写目标客户描述（最多 1000 字）。' : !(se.target >= 1 && se.target <= 10000) ? '目标线索数应在 1 到 10000 之间。' : '';
   if (err) { se.err = err; paintSE(); $('#seDrawer .db').scrollTop = 0; return; }
-  const data = { name: se.name.trim(), on: se.on, pf: se.pf, way: se.way, source: se.source.trim(), words, target: se.target, ai: se.ai, desc: se.desc.trim(), accs: se.accs, rule: JSON.parse(JSON.stringify(se.rule)), jitter: se.jitter, missed: se.missed, grace: se.grace, conflict: se.conflict };
+  const data = { name: se.name.trim(), on: se.on, pf: se.pf, way: se.way, source: se.source.trim(), target: se.target, ai: se.ai, desc: se.desc.trim(), accs: se.accs, rule: JSON.parse(JSON.stringify(se.rule)), jitter: se.jitter, missed: se.missed, grace: se.grace, conflict: se.conflict };
   if (se.id) Object.assign(sched(se.id), data); else SCHEDS.push({ id: 's' + (SCHEDS.length + 10), last: null, ...data });
   toast(`定时规则「${data.name}」已保存`);
   se = null; closeOverlay(); lastKey = '';
@@ -1718,16 +1751,15 @@ function paintCaptcha(host, a) {
 /* ======================================================================
    新建任务（交接文档第 3～5 节）
    ====================================================================== */
-const isNewFlow = () => nt.pf === 'douyin' && nt.way === 'keyword';
+const linkWay = () => nt.way !== 'keyword'; // 同行、直播需要填写来源链接
 function freshNT(q) {
-  const base = { pf: q.pf || 'douyin', way: q.way || 'keyword', text: '', ver: 0, reqVer: -1, phase: 'idle', voided: false, profile: null, editing: false, mode: 'ai', accs: [], per: 30, source: '', srcOpen: false, words: '', moreOpen: false, after: 'save', channel: 'private_message', limit: 1, afterOpen: false, intent: '', replyAdv: false, composing: false, clone: null,
-    ai: false, pe: { phase: 'idle' }, peNote: '', reply: 'none', rKeys: '', rForbid: '', scenes: [], onlyScene: false, autoSend: false, lerr: '' };
+  const base = { pf: q.pf || 'douyin', way: q.way || 'keyword', text: '', ver: 0, reqVer: -1, phase: 'idle', voided: false, profile: null, editing: false, mode: 'ai', accs: [], per: 30, source: '', srcOpen: false, after: 'save', channel: 'private_message', limit: 1, afterOpen: false, intent: '', replyAdv: false, composing: false, clone: null, lerr: '' };
   const src = q.clone && task(q.clone);
   if (src) {
-    Object.assign(base, { clone: src.id, pf: src.pf, way: src.way, text: src.desc, mode: src.mode, source: src.source, words: src.words.join('，'), per: src.target, srcOpen: !!src.source, ai: src.mode === 'ai' });
-    if (src.mode === 'ai' && src.profile && !src.raw) { base.phase = 'ready'; base.profile = { ...src.profile }; base.analyzed = src.desc; base.pe = { phase: 'applied', ...peFrom(src.desc, src.profile) }; }
+    Object.assign(base, { clone: src.id, pf: src.pf, way: src.way, text: src.desc, mode: src.mode, source: src.source, per: src.target, srcOpen: !!src.source });
+    if (src.mode === 'ai' && src.profile && !src.raw) { base.phase = 'ready'; base.profile = { ...src.profile }; base.analyzed = src.desc; }
     if (src.raw) base.phase = 'raw';
-    if (src.channel !== 'manual') { base.after = 'draft'; base.channel = src.channel; base.reply = src.channel === 'private_message' ? 'pm' : 'comment'; } // 克隆一律关闭自动发送
+    if (src.channel !== 'manual' && src.way !== 'live') { base.after = 'draft'; base.channel = src.channel; } // 克隆一律关闭自动发送
     base.cloneSend = src.send;
   }
   const mine = ACCOUNTS.filter((a) => a.pf === base.pf);
@@ -1738,10 +1770,8 @@ function freshNT(q) {
 function switchEntry(pf, way) {
   if (pf !== nt.pf) nt.accs = [];
   if (way !== nt.way || pf !== nt.pf) { nt.source = ''; nt.srcOpen = false; }
-  cancelSend('找客方式已更换'); nt.autoSend = false;
-  if (pf === 'douyin' && way === 'keyword') { nt.mode = nt.ai || !nt.text ? 'ai' : nt.mode; }
-  else nt.ai = nt.mode === 'ai' && !!nt.text.trim();
-  if (way === 'live') { nt.reply = 'none'; nt.after = 'save'; }
+  cancelSend('找客方式已更换');
+  if (way === 'live') { nt.after = 'save'; nt.afterOpen = false; }
   nt.pf = pf; nt.way = way; nt.lerr = '';
   if (!nt.accs.length) { const ok = ACCOUNTS.find((a) => a.pf === pf && a.state === 'ok'); if (ok) nt.accs = [ok.id]; }
 }
@@ -1753,15 +1783,15 @@ function openNT(q) {
   const still = !!old; old?.remove();
   const host = document.createElement('div');
   host.id = 'ntHost'; host.dataset.entry = key; host.className = still ? 'ov still' : 'ov'; host.style.cssText = 'position:absolute;inset:0';
-  const legacy = !isNewFlow();
-  const sub = legacy ? `${WAYS[nt.way]}：${nt.way === 'peer' ? '读取同行主页作品下的评论，找出潜在客户。' : nt.way === 'live' ? '进入直播间读取弹幕，找出正在咨询的观众。' : '按关键词搜索作品，读取评论找出潜在客户。'}` : '先说清楚想找谁，确认筛选标准后开始。默认只保存客户，不发消息。';
+  const sub = `${{ keyword: '搜索作品读评论', peer: '读同行主页作品下的评论', live: '进入直播间读弹幕' }[nt.way]}。先说清楚想找谁，确认筛选标准后开始。默认只保存客户，不发消息。`;
   host.innerHTML = `<div class="scrim" data-act="nt-close"></div>
   <section class="modal" id="nt" role="dialog" aria-modal="true" aria-labelledby="ntTitle">
     <header class="nt-head"><div><div class="eyebrow">NEW MISSION · ${nt.pf.toUpperCase()} · ${nt.way.toUpperCase()}</div><h2 id="ntTitle">${nt.clone ? `克隆任务 #${nt.clone}` : '新建获客任务'}</h2><p class="muted">${nt.clone ? `按原配置新建独立任务，进度从零开始。${nt.cloneSend ? '自动发送需重新勾选。' : ''}${nt.accs.length ? '' : '请选择可用的执行账号。'}` : sub}</p></div>
       <button class="pf-switch" data-act="pf" aria-haspopup="true">${icon(WAY_IC[nt.way], 15)}${PF[nt.pf]} · ${WAYS[nt.way].replace('找客', '')}<span>切换</span></button>
       <button class="icon-btn" data-act="nt-close" aria-label="关闭">${icon('x')}</button></header>
-    ${legacy ? `<div class="nt-body"><div class="nt-left" id="ntLeft"></div><div class="nt-right"><div id="ntAcc"></div><div id="ntReply"></div></div></div>` : `<div class="nt-body">
+    <div class="nt-body">
       <div class="nt-left">
+        <div id="ntLink"></div>
         <div id="ntAskWrap">
           <div class="field-head"><label for="ntText">你想找什么样的客户？</label><button class="link" data-act="mode" id="modeLink"></button></div>
           <div class="ask"><textarea id="ntText" maxlength="1000" placeholder="例如：想找准备装修、在问设计师或整装报价的人，排除同行。">${esc(nt.text)}</textarea><span class="counter"><b id="ntCount">${nt.text.length}</b> / 1000</span></div>
@@ -1769,12 +1799,11 @@ function openNT(q) {
         </div>
         <div id="ntProfile"></div>
       </div>
-      <div class="nt-right"><div id="ntAcc"></div><div id="ntSource"></div><div id="ntMore"></div><div id="ntAfter"></div></div>
-    </div>`}
+      <div class="nt-right"><div id="ntAcc"></div><div id="ntSource"></div><div id="ntAfter"></div></div>
+    </div>
     <footer class="nt-foot" id="ntFoot"></footer>
   </section>`;
   $('#overlay').append(host);
-  if (legacy) { renderLegacy(); return; }
   const ta = $('#ntText');
   ta.addEventListener('compositionstart', () => { nt.composing = true; });
   ta.addEventListener('compositionend', () => { nt.composing = false; onText(ta.value); });
@@ -1793,7 +1822,7 @@ function entryMenu(btn) {
   const p = document.createElement('div'); p.className = 'pop entry-pop'; p.id = 'entryPop';
   p.style.cssText = `position:fixed;z-index:75;top:${r.bottom + 8}px;right:${innerWidth - r.right}px`;
   const desc = { keyword: '搜索作品读评论', peer: '读同行主页的评论', live: '读直播间弹幕' };
-  p.innerHTML = `<div class="eyebrow" style="padding:4px 4px 8px">选择平台和找客方式</div>${Object.entries(PF).map(([pf, n]) => `<div class="small muted" style="padding:0 4px">${n}</div><div class="eg">${Object.entries(WAYS).map(([w, wn]) => `<button data-act="entry" data-pf="${pf}" data-way="${w}" aria-pressed="${nt.pf === pf && nt.way === w}"><span style="display:flex;align-items:center;gap:6px">${icon(WAY_IC[w], 14)}<b>${wn.replace('找客', '')}</b></span><small>${desc[w]}</small>${pf === 'douyin' && w === 'keyword' ? '<span class="tag acc" style="height:18px;font-size:10.5px">新交互</span>' : ''}</button>`).join('')}</div>`).join('')}<p class="small faint" style="margin:0 4px">切换平台会清空已选账号，切换方式会清空来源；已写的描述会保留。</p>`;
+  p.innerHTML = `<div class="eyebrow" style="padding:4px 4px 8px">选择平台和找客方式</div>${Object.entries(PF).map(([pf, n]) => `<div class="small muted" style="padding:0 4px">${n}</div><div class="eg">${Object.entries(WAYS).map(([w, wn]) => `<button data-act="entry" data-pf="${pf}" data-way="${w}" aria-pressed="${nt.pf === pf && nt.way === w}"><span style="display:flex;align-items:center;gap:6px">${icon(WAY_IC[w], 14)}<b>${wn.replace('找客', '')}</b></span><small>${desc[w]}</small></button>`).join('')}</div>`).join('')}<p class="small faint" style="margin:0 4px">切换平台会清空已选账号，切换方式会清空来源；已写的描述会保留。</p>`;
   document.body.append(p);
 }
 function onText(v) {
@@ -1807,18 +1836,28 @@ function onText(v) {
   } else if (nt.phase === 'idle') { renderProfile(); renderFoot(); }
 }
 function renderNT() {
-  $('#modeLink').textContent = nt.mode === 'ai' ? '改用关键词筛选' : '改用 AI 筛选';
-  $('#ntHint').innerHTML = nt.mode === 'ai' ? `${icon('spark', 13)}输入完成后自动整理筛选标准。MiniMax 按次计费，描述按现有规则归档。` : `${icon('alert', 13)}关键词筛选不使用 AI，你写的描述会保留，切回 AI 筛选时可继续使用。`;
-  renderProfile(); renderAcc(); renderSource(); renderMore(); renderAfter(); renderFoot();
+  $('#modeLink').textContent = nt.mode === 'ai' ? '不用 AI，保存全部' : '改用 AI 筛选';
+  $('#ntHint').innerHTML = nt.mode === 'ai' ? `${icon('spark', 13)}输入完成后自动整理筛选标准。MiniMax 按次计费，描述按现有规则归档。` : `${icon('alert', 13)}不用 AI 时不做筛选，你写的描述会保留，切回 AI 筛选时可继续使用。`;
+  renderLink(); renderProfile(); renderAcc(); renderSource(); renderAfter(); renderFoot();
+}
+function renderLink() {
+  const el = $('#ntLink'); if (!el) return;
+  if (!linkWay()) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="sec" style="margin-bottom:16px"><div class="sec-h">${entryChip(nt.pf, nt.way)}${SRC_LABEL[nt.way]} <span class="tag warn">必填</span></div>
+    <input class="input" id="ntLinkIn" maxlength="2048" value="${esc(nt.source)}" placeholder="${srcPh(nt.pf, nt.way, true)}" aria-invalid="${!!nt.lerr}">
+    ${nt.lerr ? `<p class="ferr" role="alert">${icon('alert', 13)}${esc(nt.lerr)}</p>` : `<p class="small faint" style="margin:8px 0 0">${nt.way === 'peer' ? '粘贴同行在' + PF[nt.pf] + '的主页链接，会读取主页作品下的评论。' : '粘贴' + PF[nt.pf] + '直播间链接，会在直播期间每 10 分钟读一段弹幕。'}</p>`}</div>`;
+  $('#ntLinkIn').oninput = (e) => { nt.source = e.target.value; if (nt.lerr) { nt.lerr = ''; const p = el.querySelector('.ferr'); if (p) p.outerHTML = ''; e.target.removeAttribute('aria-invalid'); } renderFoot(); };
 }
 function renderProfile() {
   const el = $('#ntProfile'); if (!el) return;
+  if (nt.mode === 'kw' && linkWay()) {
+    el.innerHTML = `<div class="pbox">${icon('alert', 20)}<div>不用 AI 时不做筛选，会保存${nt.way === 'live' ? '直播间里所有发弹幕的观众' : '同行作品下的全部评论者'}，只保存客户，不生成回复。</div></div>`;
+    return;
+  }
   if (nt.mode === 'kw') {
     el.innerHTML = `<div class="sec" style="animation:rise .35s both"><div class="sec-h">找客关键词 <span class="tag warn">必填</span></div><input class="input" id="kwSrc" maxlength="100" value="${esc(nt.source)}" placeholder="例如：旧房翻新">
-      <div class="sec-h" style="margin-top:14px">评论关键词 <span class="muted">选填，命中任一即可，最多 10 个</span></div><input class="input" id="kwWords" value="${esc(nt.words)}" placeholder="用逗号分隔，例如：多少钱，报价，求推荐">
-      <p class="small faint" style="margin:10px 0 0">关键词筛选只保存客户，不生成回复。</p></div>`;
+      <p class="small faint" style="margin:10px 0 0">不用 AI 时，会保存搜到作品下的全部评论者，只保存客户，不生成回复。</p></div>`;
     $('#kwSrc').oninput = (e) => { nt.source = e.target.value; renderFoot(); };
-    $('#kwWords').oninput = (e) => { nt.words = e.target.value; };
     return;
   }
   const p = nt.phase;
@@ -1887,19 +1926,13 @@ function makeProfile(text) {
 }
 function renderSource() {
   const el = $('#ntSource'); if (!el) return;
-  if (nt.mode === 'kw') { el.innerHTML = ''; return; }
+  if (nt.mode === 'kw' || linkWay()) { el.innerHTML = ''; return; }
   el.innerHTML = `<div class="sec"><div class="line"><span class="k">搜索词</span>${nt.srcOpen ? `<input class="input" id="ntSrc" value="${esc(nt.source)}" placeholder="例如：装修设计" style="flex:1">` : '<span class="grow">运行时由 AI 生成</span>'}<button class="link" data-act="src">${nt.srcOpen ? '交给 AI' : '指定'}</button></div>${nt.srcOpen ? '<p class="small faint" style="margin:8px 0 0 70px">已指定的搜索词不会被自动覆盖。</p>' : ''}</div>`;
   const i = $('#ntSrc'); if (i) i.oninput = () => { nt.source = i.value; };
 }
-function renderMore() {
-  const el = $('#ntMore'); if (!el) return;
-  if (nt.mode === 'kw') { el.innerHTML = ''; return; }
-  el.innerHTML = `<div class="sec" style="padding:0"><details class="fold" style="border:0" ${nt.moreOpen ? 'open' : ''} id="moreD"><summary style="padding:12px 16px">更多筛选设置${icon('chev', 15)}</summary><div class="fb" style="padding:0 16px 14px"><div class="small" style="margin-bottom:6px">评论关键词 <span class="faint">最多 10 个，只辅助判断，不是硬条件</span></div><input class="input" id="ntWords" value="${esc(nt.words)}" placeholder="用逗号分隔，例如：多少钱，报价"></div></details></div>`;
-  $('#moreD').ontoggle = (e) => { nt.moreOpen = e.target.open; };
-  $('#ntWords').oninput = (e) => { nt.words = e.target.value; };
-}
 function renderAfter() {
   const el = $('#ntAfter'); if (!el) return;
+  if (nt.way === 'live') { el.innerHTML = `<div class="sec"><div class="after-line"><span class="small faint" style="width:70px;flex:none">找到客户后</span><span class="state">只保存客户</span></div><p class="small muted" style="margin:8px 0 0">直播找客只保存客户，需要联系时在线索里复制主页手动联系，不生成回复，也不会自动发送。</p></div>`; return; }
   if (nt.mode === 'kw') { el.innerHTML = `<div class="sec"><div class="after-line"><span class="k small faint" style="width:70px">找到客户后</span><span class="state">只保存客户，不发送消息</span></div></div>`; return; }
   const ch = nt.channel === 'private_message' ? '私信' : '评论';
   const state = nt.after === 'save' ? '只保存客户，不发送消息' : nt.after === 'draft' ? `生成${ch}草稿，不发送` : `自动${ch === '私信' ? '发私信' : '回复评论'} · 每作品最多 ${nt.limit} 人`;
@@ -1929,8 +1962,8 @@ function renderFoot() {
   const [label, enabled] = primaryLabel();
   const ready = nt.mode === 'ai' && nt.phase === 'ready';
   const send = nt.after === 'send' && nt.mode === 'ai' && (ready || nt.phase === 'raw');
-  const sum = [nt.mode === 'kw' ? '关键词筛选' : ready ? `AI 筛选 · ${nt.profile.level} ${nt.profile.min} 分` : nt.phase === 'raw' ? '按原描述筛选' : 'AI 筛选 · 待确认标准', `${nt.accs.length} 个账号 × ${nt.per} 人`, nt.mode === 'kw' ? '只保存客户' : { save: '只保存客户', draft: '生成草稿，不发送', send: '自动发送' }[nt.after]];
-  el.innerHTML = `<div class="summary">${sum.map((s, i) => `<span class="tag ${i === 2 && nt.after === 'send' && nt.mode === 'ai' ? 'warn' : ''}">${s}</span>`).join('')}</div>
+  const sum = [`${PF[nt.pf]} · ${WAYS[nt.way]}`, nt.mode === 'kw' ? '不用 AI · 保存全部' : ready ? `AI 筛选 · ${nt.profile.level} ${nt.profile.min} 分` : nt.phase === 'raw' ? '按原描述筛选' : 'AI 筛选 · 待确认标准', `${nt.accs.length} 个账号 × ${nt.per} 人`, nt.mode === 'kw' ? '只保存客户' : { save: '只保存客户', draft: '生成草稿，不发送', send: '自动发送' }[nt.after]];
+  el.innerHTML = `<div class="summary">${sum.map((s, i) => `<span class="tag ${i === 3 && nt.after === 'send' && nt.mode === 'ai' ? 'warn' : ''}">${s}</span>`).join('')}</div>
     <button class="btn" data-act="save-draft">${ready ? '确认并保存草稿' : '保存草稿'}</button>
     <button class="btn" data-act="to-sched">${ready ? '确认并转为定时' : '改为定时执行'}</button>
     <button class="btn primary ${ready || nt.mode === 'kw' || nt.phase === 'raw' ? 'shine' : ''} ${send ? 'send' : ''}" data-act="start" ${enabled ? '' : 'disabled'}>${nt.phase === 'loading' ? '<span class="spinner" style="border-top-color:currentColor"></span>' : icon(ready || nt.mode === 'kw' || nt.phase === 'raw' ? 'bolt' : 'spark', 16)}${label}</button>`;
@@ -1942,11 +1975,10 @@ function renderAcc() {
     <div class="acc-pick">${list.map((a) => { const ok = pickable(a); const on = nt.accs.includes(a.id); return `<button class="ap" role="checkbox" aria-checked="${on}" data-act="pick" data-id="${a.id}" ${ok ? '' : 'disabled title="请先核验平台账号"'}>${avatar(a, 'sm')}<span class="mc">${esc(a.name)}<small>${a.state === 'running' ? '运行中 · 新任务会排队' : ok ? '@' + esc(a.handle) : ACC_STATE[a.state][0]}</small></span><span class="chk">${on ? icon('check', 13) : ''}</span></button>`; }).join('') || `<p class="small faint" style="margin:0">还没有${PF[nt.pf]}账号</p>`}</div>
     <div style="display:flex;align-items:center;gap:12px;margin-top:12px"><span class="small">每个账号找</span><span class="stepper"><button data-act="per" data-d="-10" aria-label="减少">−</button><input id="ntPer" type="number" min="1" max="10000" value="${nt.per}" aria-label="每个账号找多少人"><button data-act="per" data-d="10" aria-label="增加">+</button></span><span class="small">人</span></div>
     <p class="sum">${n === 0 ? '<span style="color:var(--warn)">请至少选择一个账号</span>' : n === 1 ? `${icon('users', 13)}1 个账号，找 ${nt.per} 人` : `${icon('users', 13)}${n} 个账号，各找 ${nt.per} 人，分别执行`}</p></div>`;
-  $('#ntPer').onchange = (e) => { nt.per = clamp(Math.round(+e.target.value) || 1, 1, 10000); renderAcc(); (isNewFlow() ? renderFoot : renderLFoot)(); };
+  $('#ntPer').onchange = (e) => { nt.per = clamp(Math.round(+e.target.value) || 1, 1, 10000); renderAcc(); renderFoot(); };
 }
 function cancelSend(why) {
   if (nt.after === 'send') { nt.after = 'draft'; toast(`${why}，自动发送已取消，需要时请重新开启`, 'warn'); }
-  if (nt.autoSend) { nt.autoSend = false; toast(`${why}，自动发送已取消，需要时请重新勾选`, 'warn'); }
 }
 function launched(btn, tasks) {
   const r = btn.getBoundingClientRect();
@@ -1966,116 +1998,13 @@ function startNT(btn) {
   if (nt.mode === 'ai' && nt.phase !== 'ready' && nt.phase !== 'raw') return;
   if (nt.editing) { toast('请先点「完成」结束修改', 'warn'); return; }
   if (!nt.accs.length) { toast('请至少选择一个执行账号', 'warn'); return; }
-  if (nt.mode === 'kw' && !nt.source.trim()) { toast('关键词筛选需要填写找客关键词', 'warn'); $('#kwSrc')?.focus(); return; }
+  if (linkWay() && !srcOk(nt.pf, nt.way, nt.source.trim())) { nt.lerr = nt.source.trim() ? `链接不是${PF[nt.pf]}${nt.way === 'peer' ? '主页' : '直播间'}地址，请检查后重新粘贴。` : `请填写${SRC_LABEL[nt.way]}`; renderLink(); $('#ntLinkIn')?.focus(); return; }
+  if (!linkWay() && nt.mode === 'kw' && !nt.source.trim()) { toast('不用 AI 时需要填写找客关键词', 'warn'); $('#kwSrc')?.focus(); return; }
   if (nt.mode === 'ai' && !nt.text.trim()) { toast('先写一句你想找什么样的客户', 'warn'); return; }
   const tasks = nt.accs.map((aid) => createTask({
-    pf: 'douyin', way: 'keyword', acc: aid, mode: nt.mode, desc: nt.mode === 'kw' ? '' : nt.text.trim(), profile: nt.phase === 'ready' ? { ...nt.profile } : null, raw: nt.phase === 'raw',
-    source: nt.mode === 'kw' || nt.srcOpen ? nt.source.trim() : '', words: nt.words.split(/[,，、\s]+/).filter(Boolean).slice(0, 10), target: nt.per,
-    channel: nt.mode === 'kw' || nt.after === 'save' ? 'manual' : nt.channel, send: nt.mode === 'ai' && nt.after === 'send', limit: nt.limit,
-  }));
-  launched(btn, tasks);
-}
-
-/* ---- 其他入口（同行、直播、快手）：沿用原来的表单和校验 ---- */
-function peFrom(text, p) {
-  const clarity = p.clarity * 20;
-  return { industry: p.industry, draft: `${p.want}\n${p.exclude}`, level: p.level, min: p.min, clarity, dims: [['行业', true], ['目标需求', true], ['业务范围', clarity >= 80], ['有效行动', /问|找|想/.test(text)], ['排除条件', /排除/.test(text)]], advice: p.open.length ? `可以补充：${p.open.join('、')}。不补充也能使用。` : '描述已经比较完整。' };
-}
-function renderLegacy() {
-  const L = $('#ntLeft'); if (!L) return;
-  const pe = nt.pe, way = nt.way;
-  const peHtml = !nt.ai ? '' : pe.phase === 'loading' ? `<div class="scanner" style="min-height:120px"><div class="sh"><span class="spinner"></span>正在分析意向…</div><div class="term">› 读取目标客户描述<br>› 拆出行业、需求、行动和排除条件</div></div>`
-    : pe.phase === 'preview' ? `<div class="pf-card"><div class="pf-top"><b>客户画像预览</b><span class="tag acc">${icon('spark', 11)}AI 建议</span><span class="grow"></span><span class="small muted">应用前仍使用原描述</span></div>
-        <div class="pf-row"><span class="k">清晰度</span><div><div class="bar" style="height:8px"><i style="width:${pe.clarity}%"></i></div><span class="small muted mono">原描述清晰度 ${pe.clarity} / 100</span></div></div>
-        <div class="pf-row"><span class="k">维度</span><div class="pe-dims">${pe.dims.map(([d, ok]) => `<span class="tag ${ok ? 'ok' : 'warn'}">${d} ${ok ? '+20' : '待补充'}</span>`).join('')}</div></div>
-        <div class="pf-row"><span class="k">建议</span><p class="small">${esc(pe.advice)}</p></div>
-        <div class="pf-row"><span class="k">所属行业</span><input class="input" data-pe="industry" maxlength="60" value="${esc(pe.industry)}"></div>
-        <div class="pf-row"><span class="k">筛选画像</span><textarea class="textarea" rows="3" maxlength="1000" data-pe="draft">${esc(pe.draft)}</textarea></div>
-        <div class="pf-row"><span class="k">最低分</span><div class="thr"><div class="seg">${LEVELS.map(([n, v]) => `<button data-act="pe-lvl" data-l="${n}" aria-pressed="${pe.level === n}">${n} ${v}</button>`).join('')}<button data-act="pe-lvl" data-l="自定义" aria-pressed="${pe.level === '自定义'}">自定义</button></div>${pe.level === '自定义' ? `<input class="input" type="number" min="1" max="100" data-pe="min" value="${pe.min}" style="width:80px">` : ''}</div></div>
-        <div class="pf-row"><span class="k"></span><p class="small muted">业务对象 30 分 · 本人项目 30 分 · 行动 40 分。只保存达标客户，分数不代表成交概率。</p></div>
-        <div style="display:flex;gap:10px;padding:10px 20px 8px"><button class="btn sm primary" data-act="pe-apply">应用画像</button><button class="btn sm" data-act="pe-cancel">取消</button></div></div>`
-    : pe.phase === 'applied' ? `<div class="sec" style="border-color:rgba(var(--accent-rgb),.4)"><div style="display:flex;align-items:center;gap:10px"><span class="tag ok">${icon('check', 11)}已应用</span><b>${esc(pe.industry)} · 匹配分 ≥ ${pe.min}</b><span class="small muted">原描述清晰度 ${pe.clarity}/100</span><span class="grow"></span><button class="link" data-act="pe-edit">编辑画像</button><button class="link" style="color:var(--danger)" data-act="pe-remove">移除画像</button></div></div>`
-    : `<div style="display:flex;align-items:center;gap:12px"><button class="btn sm" data-act="pe-run">${icon('spark', 14)}AI 优化客户画像</button><span class="small faint">MiniMax 按次计费，预览后再应用</span></div>${nt.peNote ? `<p class="small" style="color:var(--warn);margin:8px 0 0">${esc(nt.peNote)}</p>` : ''}`;
-  L.innerHTML = `<div class="legacy-note">${icon('alert', 14)}这个入口沿用原来的填写方式；「先确认筛选标准」的新交互目前只在抖音关键词入口启用。</div>
-    <div class="fs"><h4>${entryChip(nt.pf, way)}找客内容</h4>
-      <label class="f">${SRC_LABEL[way]}<input class="input" data-nt="source" value="${esc(nt.source)}" maxlength="2048" placeholder="${srcPh(nt.pf, way, nt.ai)}"></label>
-      ${nt.lerr ? `<p class="ferr" role="alert">${icon('alert', 13)}${esc(nt.lerr)}</p>` : ''}
-      <label class="f">评论${way === 'live' ? '或弹幕' : ''}关键词<input class="input" data-nt="words" value="${esc(nt.words)}" placeholder="用逗号分隔，例如：价格，怎么联系"><small>${nt.ai ? '选填，辅助判断语义' : '选填，最多 10 个，命中任意一个即保存；不填则保存全部'}</small></label>
-      <label class="chk"><input type="checkbox" data-act="l-ai" ${nt.ai ? 'checked' : ''}>用 AI 筛选目标客户</label>
-      ${nt.ai ? `<label class="f">目标客户描述<textarea class="textarea" rows="3" maxlength="1000" data-nt="text" placeholder="例如：想找在直播间问装修报价、想预约量房的人，排除同行。">${esc(nt.text)}</textarea><small>按作品分批分析，只有符合条件的不同客户计入目标。MiniMax 将处理任务描述、作品文字和评论文本，按调用计费。</small></label>${peHtml}` : ''}
-      <p class="small faint" style="margin:0">保存的客户资料、来源、评论与回复记录会归档到当前账号的服务端。</p></div>`;
-  renderAcc(); renderReply(); renderLFoot();
-}
-function renderReply() {
-  const el = $('#ntReply'); if (!el) return;
-  if (nt.way === 'live') { el.innerHTML = `<div class="sec"><div class="after-line"><span class="small faint" style="width:70px;flex:none">找到客户后</span><span class="state">只保存客户</span></div><p class="small muted" style="margin:8px 0 0">直播找客仅支持手动触达，不生成回复，也不会自动发送。</p></div>`; return; }
-  if (!nt.ai) { el.innerHTML = `<div class="sec"><div class="after-line"><span class="small faint" style="width:70px;flex:none">找到客户后</span><span class="state">只保存客户，不发送消息</span></div><p class="small muted" style="margin:8px 0 0">勾选「用 AI 筛选目标客户」后可以设置回复方式。</p></div>`; return; }
-  const on = nt.reply !== 'none', ch = nt.reply === 'pm' ? '私信' : '评论';
-  el.innerHTML = `<div class="sec" ${nt.autoSend ? 'style="border-color:color-mix(in srgb,var(--warn) 45%,transparent)"' : ''}><div class="sec-h">回复方式</div>
-    <select class="input" data-nt="reply"><option value="none" ${!on ? 'selected' : ''}>仅筛选客户</option><option value="comment" ${nt.reply === 'comment' ? 'selected' : ''}>生成评论回复</option><option value="pm" ${nt.reply === 'pm' ? 'selected' : ''}>生成私信</option></select>
-    ${on ? `<div style="display:grid;gap:10px;margin-top:12px">
-      <label class="f">回复意图<textarea class="textarea" rows="2" maxlength="500" data-nt="intent" placeholder="例如：先了解户型和预算，再邀请免费出方案，不主动报价">${esc(nt.intent)}</textarea></label>
-      <div class="fr"><label class="f">希望传达的关键词<input class="input" data-nt="rKeys" value="${esc(nt.rKeys)}" placeholder="免费量房，案例参考"></label><label class="f">禁止出现的词<input class="input" data-nt="rForbid" value="${esc(nt.rForbid)}" placeholder="逗号分隔"></label></div>
-      ${nt.scenes.map((s, i) => `<div class="scene"><div style="display:flex;align-items:center"><b class="small">语义场景 ${i + 1}</b><button class="link" style="margin-left:auto;color:var(--danger);font-size:12px" data-act="scene-del" data-i="${i}">移除</button></div>
-        <label class="f">当客户表达<input class="input" data-scene="${i}.when" value="${esc(s.when)}" placeholder="例如：想预约量房或询问上门时间"></label>
-        <label class="f">回复方向<input class="input" data-scene="${i}.dir" value="${esc(s.dir)}" placeholder="例如：询问所在小区和方便的时间"></label>
-        <label class="chk"><input type="checkbox" data-act="scene-fixed" data-i="${i}" ${s.fixed ? 'checked' : ''}>使用固定话术，跳过 AI 改写</label>
-        <label class="f">${s.fixed ? '固定话术（使用第一条非空短语）' : '参考短语（每行一条）'}<textarea class="textarea" rows="2" data-scene="${i}.phrases">${esc(s.phrases)}</textarea></label></div>`).join('')}
-      ${nt.scenes.length < 10 ? `<button class="btn sm" data-act="scene-add">${icon('plus', 13)}添加语义场景</button>` : ''}
-      ${nt.scenes.length ? `<label class="chk"><input type="checkbox" data-act="l-only" ${nt.onlyScene ? 'checked' : ''}>仅回复命中场景的客户，其他目标客户仍保存</label>` : ''}
-      <label class="chk" style="${nt.autoSend ? 'color:var(--warn)' : ''}"><input type="checkbox" data-act="l-send" ${nt.autoSend ? 'checked' : ''}>本次采集后自动发送${ch}，不勾选只生成草稿</label>
-      ${nt.autoSend ? `<div class="sendbox" style="margin:0">${icon('bolt', 14).replace('class="ic"', 'class="ic" style="display:inline;vertical-align:-2px"')} 会用所选账号自动发${ch}。更换平台、方式、账号或回复方式后需要重新勾选。</div>` : ''}</div>` : ''}</div>`;
-}
-function legacyBlock() {
-  if (!nt.accs.length) return '请先选择执行账号';
-  if (!nt.source.trim() && !(nt.ai && nt.way === 'keyword')) return `请填写${SRC_LABEL[nt.way]}`;
-  if (nt.ai && !nt.text.trim()) return '请填写目标客户描述';
-  if (nt.pe.phase === 'loading') return '正在分析意向…';
-  return '';
-}
-function renderLFoot() {
-  const el = $('#ntFoot'); if (!el) return;
-  const block = legacyBlock(), send = nt.ai && nt.reply !== 'none' && nt.autoSend && nt.way !== 'live';
-  const filt = !nt.ai ? (nt.words.trim() ? '关键词筛选' : '保存全部评论者') : nt.pe.phase === 'applied' ? `AI 筛选 · 匹配分 ≥ ${nt.pe.min}` : 'AI 按原描述筛选';
-  const after = nt.way === 'live' || !nt.ai || nt.reply === 'none' ? '只保存客户' : send ? `自动发${nt.reply === 'pm' ? '私信' : '评论'}` : `生成${nt.reply === 'pm' ? '私信' : '评论'}草稿`;
-  el.innerHTML = `<div class="summary">${[`${PF[nt.pf]} · ${WAYS[nt.way]}`, filt, `${nt.accs.length} 个账号 × ${nt.per} 人`, after].map((s, i) => `<span class="tag ${i === 3 && send ? 'warn' : ''}">${s}</span>`).join('')}${block ? `<span class="small" style="color:var(--warn)">${block}</span>` : ''}</div>
-    <button class="btn" data-act="to-sched">改为定时执行</button><button class="btn" data-act="save-draft">保存草稿</button>
-    <button class="btn primary ${block ? '' : 'shine'} ${send ? 'send' : ''}" data-act="l-start" ${block ? 'disabled' : ''}>${icon('bolt', 16)}${send ? '开始获客并发送' : '开始获客'}${nt.accs.length > 1 ? `（${nt.accs.length} 个账号）` : ''}</button>`;
-}
-function legacyInput(e) {
-  const k = e.target.dataset.nt, pk = e.target.dataset.pe, sk = e.target.dataset.scene;
-  if (k) {
-    if (k === 'reply') { if (nt.reply !== e.target.value) cancelSend('回复方式已更换'); nt.reply = e.target.value; renderReply(); renderLFoot(); return; }
-    nt[k] = e.target.value; nt.lerr = k === 'source' ? '' : nt.lerr;
-    if (k === 'text' && (nt.pe.phase === 'preview' || nt.pe.phase === 'applied')) { nt.pe = { phase: 'idle' }; nt.peNote = '原描述已变更，已恢复原筛选方式。'; cancelSend('筛选对象已修改'); const pos = e.target.selectionStart; renderLegacy(); const ta = $('[data-nt="text"]'); ta.focus(); ta.setSelectionRange(pos, pos); return; }
-    if (k === 'source' && $('#ntLeft .ferr')) $('#ntLeft .ferr').remove();
-    renderLFoot();
-  } else if (pk) { nt.pe[pk] = pk === 'min' ? clamp(+e.target.value || 1, 1, 100) : e.target.value; }
-  else if (sk) { const [i, f] = sk.split('.'); nt.scenes[+i][f] = e.target.value; }
-}
-function peRun() {
-  if (!nt.text.trim()) { toast('请先填写目标客户描述', 'warn'); return; }
-  nt.pe = { phase: 'loading' }; nt.peNote = ''; renderLegacy();
-  const me = nt, text = nt.text;
-  later(() => {
-    if (nt !== me) return;
-    if (ui.failNext) { ui.failNext = false; nt.pe = { phase: 'idle' }; nt.peNote = 'AI 服务繁忙，请稍后再试。原描述已保留。'; renderLegacy(); return; }
-    if (nt.text !== text) { nt.pe = { phase: 'idle' }; renderLegacy(); return; } // 描述已改，丢弃迟到结果
-    nt.pe = { phase: 'preview', ...peFrom(text, makeProfile(text)) }; renderLegacy();
-  }, 1700);
-}
-function startLegacy(btn) {
-  if (legacyBlock()) return;
-  const src = nt.source.trim(), words = nt.words.split(/[,，、\s]+/).filter(Boolean);
-  if (src && !srcOk(nt.pf, nt.way, src)) { nt.lerr = '请检查找客关键词或对应平台的链接。'; renderLegacy(); $('[data-nt="source"]')?.focus(); return; }
-  if (words.length > 10 || words.some((w) => w.length > 100)) { nt.lerr = '评论关键词最多 10 个，每个最多 100 字。'; renderLegacy(); return; }
-  if (nt.ai && nt.reply !== 'none' && nt.scenes.some((s) => !s.when.trim() || (!s.dir.trim() && !s.phrases.trim()))) { toast('请填写场景条件和回复意图或参考短语，固定话术每行最多 100 字。', 'warn'); return; }
-  const pe = nt.pe.phase === 'applied' ? nt.pe : null;
-  const tasks = nt.accs.map((aid) => createTask({
-    pf: nt.pf, way: nt.way, acc: aid, mode: nt.ai ? 'ai' : 'kw', desc: nt.ai ? nt.text.trim() : '', raw: nt.ai && !pe,
-    profile: pe ? { industry: pe.industry, level: pe.level, min: pe.min, want: pe.draft.split('\n')[0], exclude: pe.draft.split('\n').slice(1).join(' ') || '未设置', open: [], clarity: pe.clarity / 20 } : null,
-    source: src, words, target: nt.per,
-    channel: nt.ai && nt.way !== 'live' && nt.reply !== 'none' ? (nt.reply === 'pm' ? 'private_message' : 'comment_reply') : 'manual', send: nt.ai && nt.way !== 'live' && nt.reply !== 'none' && nt.autoSend, limit: 0,
+    pf: nt.pf, way: nt.way, acc: aid, mode: nt.mode, desc: nt.mode === 'kw' ? '' : nt.text.trim(), profile: nt.phase === 'ready' ? { ...nt.profile } : null, raw: nt.phase === 'raw',
+    source: linkWay() || nt.mode === 'kw' || nt.srcOpen ? nt.source.trim() : '', target: nt.per,
+    channel: nt.mode === 'kw' || nt.after === 'save' || nt.way === 'live' ? 'manual' : nt.channel, send: nt.mode === 'ai' && nt.after === 'send' && nt.way !== 'live', limit: nt.limit,
   }));
   launched(btn, tasks);
 }
@@ -2152,7 +2081,7 @@ function emit(t, s, lead) {
     const rs = $('#rateSpark'); if (rs && t.read % 10 === 0) rs.innerHTML = spark(t.rate, 360, 70, 'var(--accent-2)');
   }
   if (t.status === 'done') refresh();
-  if (ui.mini.task === t.id) syncMini(s);
+  if (ui.mini.task === t.id) syncMini(s); else miniMulti();
 }
 setInterval(() => { TASKS.filter((t) => t.status === 'running' && !t.verify && !t.aiWait && !t.deleted).forEach(step); }, 1150);
 
@@ -2167,7 +2096,49 @@ function miniTask() {
   if (!t || t.status !== 'running' || t.deleted) { const r = TASKS.find((x) => x.status === 'running' && !x.deleted); if (r) { t = r; ui.mini.task = r.id; } }
   return t;
 }
+const miniRuns = () => TASKS.filter((x) => x.status === 'running' && !x.deleted);
+const needsHand = (x) => !!(x.verify || x.aiWait);
+const wayShort = (x) => `${PF[x.pf]}${WAYS[x.way].replace('找客', '')}`;
+// 有任务需要处理时：单任务画面自动切过去（每次只提示一次）；平铺时只高亮格子
+function miniAttention() {
+  const runs = miniRuns();
+  ui.mini.seen = (ui.mini.seen || []).filter((id) => runs.some((x) => x.id === id && needsHand(x)));
+  const fresh = runs.find((x) => needsHand(x) && !ui.mini.seen.includes(x.id));
+  if (!fresh) return;
+  ui.mini.seen.push(fresh.id);
+  if (runs.length > 1 && !ui.mini.grid && ui.mini.task !== fresh.id) {
+    ui.mini.task = fresh.id; $('#miniList').innerHTML = '';
+    if (ui.mini.open) toast(`任务 #${fresh.id} ${fresh.verify ? '遇到平台验证' : '在等待 AI 服务'}，已切到它的画面`, 'warn');
+  }
+}
+// 任务条和平铺格子
+function miniMulti() {
+  const runs = miniRuns(), queued = TASKS.filter((x) => x.status === 'queued' && !x.deleted).length;
+  if (runs.length < 2) { $('#miniTabs').innerHTML = ''; $('#miniGridView').innerHTML = ''; $('#miniTabs').dataset.key = $('#miniGridView').dataset.key = ''; return; }
+  // 按任务复用同一个按钮，只换里面的内容，避免实时刷新吞掉点击
+  const keyed = (box, cls, list, attrs, inner) => {
+    const key = list.map((x) => x.id).join(',') + '|' + queued;
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.innerHTML = list.map((x) => `<button class="${cls}" data-mt="${x.id}" ${attrs(x)}></button>`).join('') + (queued ? `<button class="${cls} q" data-href="#/tasks" title="查看排队中的任务"></button>` : '');
+    }
+    list.forEach((x) => { const b = box.querySelector(`[data-mt="${x.id}"]`); b.classList.toggle('attn', needsHand(x)); b.setAttribute('aria-pressed', x.id === ui.mini.task); b.innerHTML = inner(x); });
+    const q = box.querySelector('.q'); if (q) q.innerHTML = cls === 'mt' ? `+${queued} 排队` : `+${queued} 个任务排队中 · 查看`;
+  };
+  if (!ui.mini.grid) {
+    $('#miniGridView').innerHTML = ''; $('#miniGridView').dataset.key = '';
+    keyed($('#miniTabs'), 'mt', runs, (x) => `role="tab" title="任务 #${x.id} · ${esc(acc(x.acc).name)}"`, (x) => `<i></i>#${x.id} ${wayShort(x)}<b>${x.saved}/${x.target}</b>`);
+    return;
+  }
+  keyed($('#miniGridView'), 'mg', runs, (x) => `title="放大任务 #${x.id}"`, (x) => {
+    const hand = needsHand(x);
+    return `<div class="mg-scr ${x.way === 'live' ? 'live' : ''}"><div class="mg-vid"></div><div class="mg-cm">${x.stream.slice(0, 4).reverse().map((s) => `<p><span class="a" style="--h:${s.h}"></span><span>${esc(s.text)}</span></p>`).join('')}</div>
+        ${hand ? `<div class="mg-attn">${icon('shield', 18)}<b>${x.verify ? '遇到平台验证' : '等待 AI 服务'}</b><span style="font-size:10.5px;opacity:.8">点击放大处理</span></div>` : ''}</div>
+      <div class="mg-st"><i></i><span class="nm">#${x.id} ${wayShort(x)} · ${esc(acc(x.acc).name)}</span><b>${x.saved}/${x.target}</b></div>`;
+  });
+}
 function syncMini(newC) {
+  miniAttention();
   mini.hidden = !ui.mini.open;
   mini.classList.toggle('collapsed', ui.mini.collapsed);
   $('#miniCollapse').setAttribute('aria-label', ui.mini.collapsed ? '展开画面' : '收起画面');
@@ -2179,20 +2150,25 @@ function syncMini(newC) {
   $('#miniDy').style.visibility = idle ? 'hidden' : '';
   $('#miniStatusWrap').hidden = idle;
   if (idle) {
+    ui.mini.grid = false; mini.classList.remove('multi', 'grid'); miniMulti();
     $('#miniTitle').textContent = '任务画面';
     $('#miniIdle').innerHTML = `${icon('screen', 28)}<div>当前没有运行中的任务</div>`;
     $('#miniBadge').hidden = true; $('#miniVerify').hidden = true; return;
   }
-  const runs = TASKS.filter((x) => x.status === 'running' && !x.deleted);
+  const runs = miniRuns(), attn = runs.filter(needsHand);
   mini.classList.toggle('multi', runs.length > 1);
-  $('#miniTitle').textContent = `任务 #${t.id} · ${PF[t.pf]}${WAYS[t.way].replace('找客', '')} · ${acc(t.acc).name}`;
+  if (runs.length < 2) ui.mini.grid = false;
+  mini.classList.toggle('grid', !!ui.mini.grid);
+  $('#miniGrid').setAttribute('aria-pressed', !!ui.mini.grid);
+  $('#miniTitle').textContent = ui.mini.grid || (ui.mini.collapsed && runs.length > 1) ? `${runs.length} 个任务运行中${attn.length ? ` · ${attn.length} 个需要处理` : ''}` : `任务 #${t.id} · ${PF[t.pf]}${WAYS[t.way].replace('找客', '')} · ${acc(t.acc).name}`;
+  miniMulti();
   const w = t.workList[(t.works - 1) % t.workList.length];
   const live = t.way === 'live';
   $('#miniDy').classList.toggle('live', live);
   $('#miniCap').textContent = live ? `${w.author} · 直播中 · ${(1.2 + t.read / 900).toFixed(1)}万人看过` : `@${w.author} ${w.title}`;
   $('#miniUrl').textContent = live ? shortUrl(t.source) : t.pf === 'kuaishou' ? `www.kuaishou.com/short-video/${w.no}` : `www.douyin.com/video/${w.no}`;
   $('#miniCmH').textContent = live ? `弹幕 · 已读 ${t.read} 条` : `评论 ${1200 + (t.works * 317) % 900}`;
-  $('#miniBadge').hidden = !t.verify;
+  $('#miniBadge').hidden = ui.mini.grid || ui.mini.collapsed && runs.length > 1 ? true : !t.verify;
   $('#miniBadge').innerHTML = `${icon('shield', 11)}待验证`;
   $('#miniVerify').hidden = !t.verify;
   $('#miniVerify').innerHTML = `${icon('shield', 34)}<b>遇到平台安全验证</b><span style="font-size:12px;opacity:.8">点击画面，在任务浏览器里完成验证</span>`;
@@ -2203,8 +2179,19 @@ function syncMini(newC) {
     list.innerHTML = items.map((s, i) => `<div class="dy-c ${i === items.length - 1 ? 'reading' : ''}" ${i === items.length - 1 && newC ? '' : 'style="animation:none"'}><span class="a" style="--h:${s.h}"></span><div><b>${esc(s.nick)}</b><p>${esc(s.text)}</p></div></div>`).join('');
   }
 }
-$('#miniSwap').innerHTML = icon('swap', 14);
-$('#miniSwap').onclick = (e) => { e.stopPropagation(); const runs = TASKS.filter((x) => x.status === 'running' && !x.deleted); const i = runs.findIndex((x) => x.id === ui.mini.task); ui.mini.task = runs[(i + 1) % runs.length].id; $('#miniList').innerHTML = ''; syncMini(); };
+$('#miniGrid').innerHTML = icon('grid', 14);
+$('#miniGrid').onclick = (e) => {
+  e.stopPropagation(); ui.mini.grid = !ui.mini.grid; ui.mini.collapsed = false; $('#miniList').innerHTML = ''; syncMini();
+  if (mini.style.left) { // 拖动过的小窗变宽后，保证仍在屏幕内
+    const r = mini.getBoundingClientRect();
+    mini.style.left = clamp(r.left, 8, Math.max(8, innerWidth - r.width - 8)) + 'px';
+    mini.style.top = clamp(r.top, 8, Math.max(8, innerHeight - r.height - 8)) + 'px';
+  }
+};
+mini.addEventListener('click', (e) => { // 点任务条或格子：切到该任务的单任务画面
+  const b = e.target.closest('[data-mt]'); if (!b) return;
+  e.stopPropagation(); ui.mini.task = +b.dataset.mt; ui.mini.grid = false; $('#miniList').innerHTML = ''; syncMini();
+});
 $('#miniCollapse').onclick = (e) => { e.stopPropagation(); ui.mini.collapsed = !ui.mini.collapsed; syncMini(); };
 $('#miniClose').onclick = (e) => { e.stopPropagation(); ui.mini.open = false; store.set('mini', false); syncMini(); toast('任务画面已关闭，任务继续运行。可在顶栏重新打开'); };
 $('#miniView').onclick = () => {
@@ -2319,7 +2306,7 @@ function act(k, el, e) {
     }
     case 'resume-switch': {
       ui.confirm = '';
-      const n = createTask({ pf: t.pf, way: t.way, acc: t.acc, mode: t.mode, desc: t.desc, profile: t.profile, raw: t.raw, source: t.source, words: t.words, target: t.target - t.saved, channel: t.channel, send: false, limit: t.limit });
+      const n = createTask({ pf: t.pf, way: t.way, acc: t.acc, mode: t.mode, desc: t.desc, profile: t.profile, raw: t.raw, source: t.source, target: t.target - t.saved, channel: t.channel, send: false, limit: t.limit });
       t.deleted = true; toast(`已用新脚本创建任务 #${n.id}，只补齐剩余 ${n.target} 人`); location.hash = `#/tasks/${n.id}`; break;
     }
     case 'ai-continue': t.aiWait = null; ui.confirm = ''; t.log.unshift({ at: new Date(), text: '已确认继续，核对原请求后恢复判断' }); toast('已确认继续'); refresh(); syncMini(); break;
@@ -2342,7 +2329,7 @@ function act(k, el, e) {
     case 'se-run': {
       const s = sched(se.id); const ok = s.accs.filter((x) => pickable(acc(x)));
       s.accs.filter((x) => !ok.includes(x)).forEach((x) => RUNS.push({ sched: s.id, acc: x, at: new Date(), state: 'skipped', reason: `${ACC_STATE[acc(x).state][0]}，本次跳过` }));
-      const made = ok.map((x) => createTask({ pf: s.pf, way: s.way, acc: x, mode: s.ai ? 'ai' : 'kw', desc: s.ai ? s.desc : '', raw: s.ai, source: s.source, words: s.words, target: s.target, sched: s.id }));
+      const made = ok.map((x) => createTask({ pf: s.pf, way: s.way, acc: x, mode: s.ai ? 'ai' : 'kw', desc: s.ai ? s.desc : '', raw: s.ai, source: s.source, target: s.target, sched: s.id }));
       made.forEach((m) => RUNS.push({ sched: s.id, acc: m.acc, at: new Date(), state: m.status === 'running' ? 'started' : 'pending', reason: '手动启动' }));
       toast(made.length ? `已立即运行一次：开始 ${made.length} 个任务${ok.length < s.accs.length ? `，${s.accs.length - ok.length} 个账号跳过` : ''}` : '没有可用的账号，本次全部跳过', made.length ? '' : 'warn');
       paintSE(); lastKey = ''; render(); break;
@@ -2354,37 +2341,24 @@ function act(k, el, e) {
     case 'nt-close': closeNT(); break;
     case 'pf': entryMenu(el); break;
     case 'entry': $('#entryPop')?.remove(); setQ({ pf: el.dataset.pf, way: el.dataset.way }); break;
-    case 'mode': nt.mode = nt.mode === 'ai' ? 'kw' : 'ai'; if (nt.mode === 'kw') cancelSend('已切换为关键词筛选'); renderNT(); break;
+    case 'mode': nt.mode = nt.mode === 'ai' ? 'kw' : 'ai'; if (nt.mode === 'kw') cancelSend('已改为不用 AI'); renderNT(); break;
     case 'retry': nt.phase = 'idle'; analyze(); break;
     case 'raw': nt.phase = 'raw'; renderProfile(); renderFoot(); break;
     case 'pf-edit': nt.editing = true; cancelSend('正在修改筛选标准'); renderProfile(); renderAfter(); renderFoot(); break;
     case 'pf-done': nt.editing = false; renderProfile(); renderFoot(); break;
     case 'lvl': { const l = el.dataset.l; nt.profile.level = l; if (l !== '自定义') nt.profile.min = LEVELS.find(([n]) => n === l)[1]; renderProfile(); break; }
-    case 'pick': { nt.accs = nt.accs.includes(id) ? nt.accs.filter((x) => x !== id) : [...nt.accs, id]; cancelSend('执行账号已更换'); renderAcc(); if (isNewFlow()) { renderAfter(); renderFoot(); } else { renderReply(); renderLFoot(); } break; }
-    case 'per': nt.per = clamp(nt.per + +el.dataset.d, 1, 10000); renderAcc(); (isNewFlow() ? renderFoot : renderLFoot)(); break;
+    case 'pick': { nt.accs = nt.accs.includes(id) ? nt.accs.filter((x) => x !== id) : [...nt.accs, id]; cancelSend('执行账号已更换'); renderAcc(); renderAfter(); renderFoot(); break; }
+    case 'per': nt.per = clamp(nt.per + +el.dataset.d, 1, 10000); renderAcc(); renderFoot(); break;
     case 'limit': nt.limit = clamp(nt.limit + +el.dataset.d, 1, 50); renderAfter(); renderFoot(); break;
     case 'src': nt.srcOpen = !nt.srcOpen; if (!nt.srcOpen) nt.source = ''; renderSource(); break;
     case 'after-toggle': nt.afterOpen = !nt.afterOpen; renderAfter(); break;
     case 'after': nt.after = el.dataset.v; renderAfter(); renderFoot(); break;
     case 'channel': if (nt.channel !== el.dataset.v) { cancelSend('渠道已更换'); nt.channel = el.dataset.v; } renderAfter(); renderFoot(); break;
     case 'start': startNT(el); break;
-    case 'l-start': startLegacy(el); break;
-    case 'l-ai': nt.ai = el.checked; if (!nt.ai) { nt.pe = { phase: 'idle' }; cancelSend('已关闭 AI 筛选'); } renderLegacy(); break;
-    case 'l-send': nt.autoSend = el.checked; renderReply(); renderLFoot(); break;
-    case 'l-only': nt.onlyScene = el.checked; break;
-    case 'scene-add': nt.scenes.push({ when: '', dir: '', fixed: false, phrases: '' }); renderReply(); break;
-    case 'scene-del': nt.scenes.splice(+el.dataset.i, 1); renderReply(); break;
-    case 'scene-fixed': nt.scenes[+el.dataset.i].fixed = el.checked; renderReply(); break;
-    case 'pe-run': peRun(); break;
-    case 'pe-apply': nt.pe.phase = 'applied'; toast('画像已应用'); renderLegacy(); break;
-    case 'pe-cancel': nt.pe = { phase: 'idle' }; renderLegacy(); break;
-    case 'pe-edit': nt.pe.phase = 'preview'; renderLegacy(); break;
-    case 'pe-remove': nt.pe = { phase: 'idle' }; nt.peNote = '已移除画像，按原描述筛选。'; renderLegacy(); break;
-    case 'pe-lvl': { const l = el.dataset.l; nt.pe.level = l; if (l !== '自定义') nt.pe.min = LEVELS.find(([n]) => n === l)[1]; renderLegacy(); break; }
-    case 'save-draft': { const ready = isNewFlow() ? nt.phase === 'ready' : nt.pe.phase === 'applied'; toast(ready ? '任务草稿已保存，包含已确认的筛选标准' : '任务草稿已保存'); closeNT(); break; }
+    case 'save-draft': { const ready = nt.mode === 'ai' && nt.phase === 'ready'; toast(ready ? '任务草稿已保存，包含已确认的筛选标准' : '任务草稿已保存'); closeNT(); break; }
     case 'to-sched': {
-      const ai = isNewFlow() ? nt.mode === 'ai' : nt.ai;
-      ui.schedPrefill = { pf: nt.pf, way: nt.way, source: isNewFlow() && !nt.srcOpen && nt.mode === 'ai' ? '' : nt.source, words: nt.words, target: nt.per, ai, desc: ai ? nt.text : '', accs: nt.accs.filter((x) => acc(x).state !== 'unverified' && acc(x).state !== 'relogin'), name: '' };
+      const ai = nt.mode === 'ai';
+      ui.schedPrefill = { pf: nt.pf, way: nt.way, source: !linkWay() && !nt.srcOpen && ai ? '' : nt.source, target: nt.per, ai, desc: ai ? nt.text : '', accs: nt.accs.filter((x) => acc(x).state !== 'unverified' && acc(x).state !== 'relogin'), name: '' };
       toast('已带入定时设置。定时任务只保存客户，不会发送消息'); $('#ntHost')?.remove(); nt = null; ovKey = ''; se = null; location.hash = '#/schedules?edit=new&from=nt'; break;
     }
   }
@@ -2400,7 +2374,6 @@ function exportCsv() {
 document.addEventListener('change', (e) => {
   const f = e.target.closest('[data-filter]'); if (f) { setQ({ [f.dataset.filter]: f.value === '0' ? '' : f.value }); return; }
   if (e.target.dataset?.se) { seInput(e); return; }
-  if (e.target.dataset?.nt === 'reply') { legacyInput(e); return; }
   const s = e.target.dataset?.accset;
   if (s) {
     const a = acc(e.target.dataset.id), v = e.target.value.trim();
@@ -2411,7 +2384,6 @@ document.addEventListener('change', (e) => {
 document.addEventListener('input', (e) => {
   if (e.target.dataset?.filter === 'min') $('#minVal').textContent = e.target.value;
   if (e.target.dataset?.se) seInput(e);
-  if (nt && (e.target.dataset?.nt && e.target.dataset.nt !== 'reply' || e.target.dataset?.pe || e.target.dataset?.scene)) legacyInput(e);
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
