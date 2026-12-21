@@ -223,12 +223,10 @@ details.fold .fb{padding:0 20px 18px;animation:viewIn .35s var(--ease)}
 .std .k{color:var(--faint)}
 
 /* ---------- 线索 ---------- */
-.leads-layout{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;align-items:start}
 .filters{position:sticky;top:-26px;z-index:5;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 18px;margin:-6px 0 16px;border-radius:var(--r)}
 .filters label{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
 .filters select.input{width:auto;min-width:130px;height:34px}
 .filters input[type=range]{accent-color:var(--accent);width:130px}
-.lead-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(430px,1fr));gap:16px}
 .lead{padding:18px 20px;cursor:pointer;display:grid;grid-template-columns:1fr auto;gap:6px 18px;transition:transform .35s var(--ease),border-color .2s;animation:rise .5s var(--ease) both}
 .lead:hover{border-color:rgba(var(--accent-rgb),.3)}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}}
@@ -248,12 +246,63 @@ details.fold .fb{padding:0 20px 18px;animation:viewIn .35s var(--ease)}
 @keyframes grow{from{transform:scaleY(0)}}
 .hist-x{display:flex;gap:6px;padding:6px 20px 18px;font:11px var(--mono);color:var(--faint)}
 .hist-x span{flex:1;text-align:center}
-.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-.col{min-height:420px;padding:12px}
-.col.over{border-color:var(--accent);box-shadow:var(--glow)}
-.bcard{padding:12px 14px;border-radius:12px;background:var(--field);border:1px solid var(--line);margin-bottom:10px;cursor:grab;display:flex;gap:10px;align-items:flex-start}
-.bcard:focus{outline:2px solid var(--accent);outline-offset:2px}
-.bcard .grip{color:var(--faint);margin-top:2px}
+/* AI 搜索 */
+.ai-bar{padding:14px 16px;margin-bottom:16px;position:relative}
+.ai-bar.big{padding:20px 22px}
+.ai-bar.big::before{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(700px 140px at 0% 0%,rgba(var(--accent-rgb),.13),transparent 70%);pointer-events:none}
+.ai-h{display:flex;align-items:center;gap:12px;margin-bottom:14px;position:relative}
+.ai-h b{font-size:16px}
+.ai-orb{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--grad);color:#fff;box-shadow:0 0 18px rgba(var(--accent-rgb),.45)}
+.ai-form{position:relative;display:flex;align-items:center;gap:10px;height:48px;padding:0 6px 0 16px;border-radius:14px;background:var(--field);border:1px solid var(--line-2);transition:border-color .2s,box-shadow .2s}
+.ai-form:focus-within{border-color:rgba(var(--accent-rgb),.6);box-shadow:0 0 0 4px rgba(var(--accent-rgb),.12)}
+.ai-form>.ic{color:var(--accent);flex:none}
+.ai-form input{flex:1;min-width:0;border:0;background:none;color:var(--text);font:inherit;font-size:15px;outline:none}
+.ai-ex{position:relative;display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.ai-ex button{height:28px;padding:0 12px;border-radius:99px;border:1px solid var(--line-2);background:none;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer;transition:color .2s,border-color .2s}
+.ai-ex button:hover{color:var(--text);border-color:rgba(var(--accent-rgb),.5)}
+.ai-think{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12.5px;color:var(--muted)}
+.cond{flex-basis:100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.cond>span:first-child{display:inline-flex;align-items:center;gap:5px;color:var(--accent)}
+.cond .chip{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 4px 0 10px;border-radius:99px;background:rgba(var(--accent-rgb),.1);border:1px solid rgba(var(--accent-rgb),.28);color:var(--text)}
+.cond .chip button{width:18px;height:18px;border:0;border-radius:50%;background:none;color:var(--muted);display:grid;place-items:center;cursor:pointer;padding:0}
+.cond .chip button:hover{background:rgba(var(--accent-rgb),.2);color:var(--text)}
+/* 汇总 */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:16px}
+.kpi{display:block;padding:16px 20px;color:inherit;text-decoration:none;transition:border-color .2s}
+.kpi:hover{border-color:rgba(var(--accent-rgb),.35)}
+.kpi b{display:block;font:700 30px/1.25 var(--mono);margin:6px 0 2px}
+.sum-row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:16px;margin-bottom:16px}
+.lg{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+.lg.hi,.days i.hi{background:var(--ok)}.lg.mid,.days i.mid{background:var(--accent)}.lg.lo,.days i.lo{background:var(--line-2)}
+.days{display:flex;align-items:flex-end;gap:12px;height:150px;padding:10px 20px 0}
+.days button{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;gap:2px;border:0;background:none;padding:0;cursor:pointer;border-radius:6px;transition:background .2s}
+.days button:hover{background:rgba(var(--accent-rgb),.06)}
+.days i{display:block;border-radius:3px;transform-origin:bottom;animation:grow .8s var(--ease) both}
+.days-x{display:flex;gap:12px;padding:6px 20px 16px;font:11px var(--mono);color:var(--faint)}
+.days-x span{flex:1;text-align:center}
+.rrow,.lrow{display:grid;align-items:center;gap:16px;padding:0 20px;border-top:1px solid var(--line);cursor:pointer;font-size:13px;transition:background .15s}
+.rrow>*,.lrow>*{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rrow{grid-template-columns:120px minmax(260px,1.6fr) 130px 56px 76px 60px minmax(220px,1.4fr);height:52px}
+.rrow:hover,.lrow:hover{background:rgba(var(--accent-rgb),.05)}
+.rrow.head,.lrow.head{height:38px;cursor:default;font-size:12px;color:var(--faint)}
+.rrow.head:hover,.lrow.head:hover{background:none}
+/* 客户列表 */
+.ltable{overflow:hidden}
+.lrow{grid-template-columns:68px minmax(220px,1.3fr) minmax(240px,1.6fr) 170px minmax(170px,.9fr) 104px;height:54px}
+.lrow.head{border-top:0}
+.lrow .th{border:0;background:none;color:inherit;font:inherit;padding:0;cursor:pointer;text-align:left}
+.lrow .th.on,.lrow .th:hover{color:var(--accent)}
+.lrow .nd{font-weight:650}
+.lrow .nd::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 6px var(--accent);margin-right:8px;vertical-align:2px}
+.lrow.seen .nd{font-weight:500;color:var(--muted)}
+.lrow.seen .nd::before{visibility:hidden}
+.lrow .cm{color:var(--muted)}
+.lrow .cm mark{background:none;color:var(--text);box-shadow:inset 0 -2px 0 rgba(var(--accent-rgb),.5)}
+.lrow:focus-visible,.rrow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.sc{display:inline-grid;place-items:center;min-width:42px;height:26px;padding:0 8px;border-radius:8px;font:700 13px var(--mono)}
+.sc.hi{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.sc.mid{background:rgba(var(--accent-rgb),.13);color:var(--accent)}
+.sc.na{background:var(--field);color:var(--faint);font-size:11.5px;font-weight:500;font-family:inherit}
 
 /* ---------- 抽屉、弹窗 ---------- */
 #overlay{position:fixed;inset:0;z-index:60;pointer-events:none}
@@ -611,8 +660,8 @@ html[data-theme="light"] .entry.kuaishou{color:#d45a00}
 @keyframes toastIn{from{opacity:0;transform:translateY(-10px) scale(.97)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 html.calm *,html.calm *::before,html.calm *::after{animation-duration:.01ms!important;animation-iteration-count:1!important}
-@media (max-width:1280px){.td-hud{grid-template-columns:repeat(3,minmax(0,1fr))}.td-main{grid-template-columns:1fr 1fr}.td-main>:first-child{grid-column:1/-1}.td-foot{grid-template-columns:1fr 1fr}.hud-row{grid-template-columns:repeat(2,1fr)}.home-grid{grid-template-columns:1fr}.leads-layout{grid-template-columns:1fr}.trow{grid-template-columns:60px 1fr 1.6fr 1fr 130px}.trow>:nth-child(6){display:none}}
-@media (min-width:2200px){.lead-grid{grid-template-columns:repeat(auto-fill,minmax(480px,1fr))}.td-main{grid-template-columns:minmax(360px,.9fr) minmax(480px,1.4fr) minmax(400px,1.1fr)}.stream,.saved-list{height:560px}}
+@media (max-width:1280px){.td-hud{grid-template-columns:repeat(3,minmax(0,1fr))}.td-main{grid-template-columns:1fr 1fr}.td-main>:first-child{grid-column:1/-1}.td-foot{grid-template-columns:1fr 1fr}.hud-row{grid-template-columns:repeat(2,1fr)}.home-grid{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr)}.sum-row{grid-template-columns:1fr 1fr}.lrow{grid-template-columns:60px minmax(200px,1.4fr) 150px 170px 96px}.lrow>:nth-child(3){display:none}.rrow{grid-template-columns:110px minmax(240px,1.6fr) 120px 56px 60px 60px}.rrow>:nth-child(7){display:none}.trow{grid-template-columns:60px 1fr 1.6fr 1fr 130px}.trow>:nth-child(6){display:none}}
+@media (min-width:2200px){.lrow{grid-template-columns:76px minmax(260px,1.3fr) minmax(320px,1.6fr) 200px minmax(200px,.9fr) 120px;font-size:14px;height:58px}.td-main{grid-template-columns:minmax(360px,.9fr) minmax(480px,1.4fr) minmax(400px,1.1fr)}.stream,.saved-list{height:560px}}
 </style>
 </head>
 <body>
@@ -878,6 +927,16 @@ const TASKS = [
   makeTask({ id: 10, pf: 'kuaishou', acc: 'k2', status: 'stopped', mode: 'kw', desc: '', source: '全屋定制', target: 30, reason: '已手动停止', resumable: true, started: ago(60 * 140), ended: ago(60 * 139), workList: KS_WORKS }),
   makeTask({ id: 9, way: 'live', acc: 'a1', status: 'done', mode: 'kw', desc: '', source: 'https://live.douyin.com/881234556120', target: 10, started: ago(60 * 170), ended: ago(60 * 168), workList: LIVE_DY }),
 ];
+// 过去一周的定时运行：让线索页有接近真实的数据量（每天上百位客户）
+// 今天这一轮从凌晨后开始，保证任何时刻打开都有「今天」的数据；之前每天 09:30 跑一轮
+[[8, 'a1', 'douyin', 'keyword', 0, 168], [7, 'k2', 'kuaishou', 'keyword', 1, 132], [6, 'a1', 'douyin', 'keyword', 2, 118], [5, 'a3', 'douyin', 'peer', 3, 140],
+  [4, 'a1', 'douyin', 'keyword', 4, 104], [3, 'k2', 'kuaishou', 'keyword', 5, 126], [2, 'a1', 'douyin', 'keyword', 6, 98], [1, 'a3', 'douyin', 'peer', 7, 110]]
+  .forEach(([id, a, pf, way, day, n]) => {
+    const now = new Date(), since = (now - dayStart(now)) / 60000; // 今天已过去的分钟数
+    const started = day ? new Date(+dayStart(now, -day) + 570 * 60000) : ago(Math.max(3, Math.min(540, since * .85)));
+    const ended = day ? new Date(+started + 240 * 60000) : ago(Math.max(1, Math.min(300, since * .3)));
+    TASKS.push(makeTask({ id, acc: a, pf, way, status: 'done', desc: '想找准备装修、在问设计师或整装报价的人，排除同行。', profile: { ...PROFILE_HOME }, target: n, sched: way === 'peer' ? 's2' : 's1', source: way === 'peer' ? 'https://www.douyin.com/user/MS4wLjABAAAAq2LwR8' : '', started, ended, seedN: n, workList: way === 'peer' ? PEER_WORKS : pf === 'kuaishou' ? KS_WORKS : WORKS }));
+  });
 const task = (id) => TASKS.find((t) => t.id === +id);
 const LEADS = [];
 function seedTask(t, n, readMul, scoreFn) {
@@ -901,6 +960,7 @@ seedTask(task(12), 8, 30);
 seedTask(task(11), 12, 26);
 seedTask(task(10), 9, 31);
 seedTask(task(9), 10, 55);
+TASKS.filter((t) => t.seedN).forEach((t) => seedTask(t, t.seedN, 7, () => 60 + Math.floor(Math.pow(rnd(), 1.25) * 39)));
 (() => { // #15：同一作品保存 2 人，发送 1 人，另 1 人保留草稿
   const t = task(15); t.works = 1;
   const a = makeLead(t, HITS[0], ago(60 * 25 + 55), 86, { receipt: { kind: '私信', at: ago(60 * 25 + 54) } });
@@ -971,7 +1031,9 @@ const SETTINGS = { autostart: true, tray: true, autorun: true, sleepGuard: true,
 const ui = {
   theme: store.get('theme', 'neon'), calm: store.get('calm', false),
   mini: { open: store.get('mini', true), collapsed: false, task: 16, x: null, y: null },
-  leadsShown: 12, failNext: false, follow: store.get('follow', {}),
+  leadsShown: 40, failNext: false,
+  // 已查看的客户：首次打开时把今天以前的都算作看过，突出今天的新客户
+  seen: store.get('seen', null) || Object.fromEntries(LEADS.filter((l) => l.at < dayStart(new Date())).map((l) => [l.id, 1])),
   authed: store.get('authed', true), forceChange: false, confirm: '', still: '', accOrder: null,
 };
 let nt = null; // 新建任务表单
@@ -1389,39 +1451,133 @@ function blip(k, t) {
 }
 
 /* ---------------- 线索 ---------------- */
+// 汇总页看全局，列表页做筛选；任何筛选条件出现时都进入列表
+const LEAD_KEYS = ['view', 'task', 'acc', 'pf', 'way', 'range', 'd', 'min', 'max', 'q', 'state', 'intent', 'ai', 'sort'];
+const RANGES = { today: '今天', yesterday: '昨天', '3d': '最近 3 天', '7d': '最近 7 天' };
+const STATES = { unseen: '还没看过', draft: '有回复草稿', sent: '已发送' };
+function inRange(d, q) {
+  const now = new Date();
+  if (q.d !== undefined && q.d !== '') return d >= dayStart(now, -q.d) && d < dayStart(now, -q.d + 1);
+  if (q.range === 'today') return d >= dayStart(now);
+  if (q.range === 'yesterday') return d >= dayStart(now, -1) && d < dayStart(now);
+  if (q.range === '3d') return d >= dayStart(now, -2);
+  if (q.range === '7d') return d >= dayStart(now, -6);
+  return true;
+}
 function filteredLeads(q) {
-  return LEADS.filter((l) => (!q.task || l.task === +q.task) && (!q.acc || l.acc === q.acc) && (!q.intent || l.intent === q.intent) && (!q.min || (l.score != null && l.score >= +q.min)) && (!q.q || (l.nick + l.text + l.work.title + l.need).includes(q.q)));
+  const words = (q.q || '').split(/[,，、\s]+/).filter(Boolean);
+  const list = LEADS.filter((l) => {
+    const t = task(l.task);
+    return (!q.task || l.task === +q.task) && (!q.acc || l.acc === q.acc) && (!q.pf || t.pf === q.pf) && (!q.way || t.way === q.way) && inRange(l.at, q)
+      && (!q.min || (l.score != null && l.score >= +q.min)) && (!q.max || (l.score != null && l.score <= +q.max)) && (!q.intent || l.intent === q.intent)
+      && (!words.length || words.some((w) => (l.need + l.text + l.why.join('')).includes(w)))
+      && (!q.state || (q.state === 'unseen' ? !ui.seen[l.id] : q.state === 'draft' ? !!l.draft : !!l.receipt));
+  });
+  return list.sort(q.sort === 'score' ? (a, b) => (b.score ?? -1) - (a.score ?? -1) || b.at - a.at : (a, b) => b.at - a.at);
+}
+// AI 搜索：把一句话转成筛选条件（演示用规则模拟模型的理解结果）
+function aiParse(text) {
+  const s = text.replace(/\s+/g, ''), f = {};
+  if (/今天|今日/.test(s)) f.range = 'today'; else if (/昨天/.test(s)) f.range = 'yesterday'; else if (/(最近|近)(三|3)天/.test(s)) f.range = '3d'; else if (/(最近|近)(七|7)天|这周|本周|一周/.test(s)) f.range = '7d';
+  let m = s.match(/(\d{2,3})分(以上|及以上|往上|起|\+)?/);
+  if (m && !/以下|之下|以内/.test(s.slice(m.index + m[0].length - 1, m.index + m[0].length + 2))) f.min = String(clamp(+m[1], 1, 100));
+  m = s.match(/(\d{2,3})分(以下|之下|以内)/); if (m) { f.max = String(clamp(+m[1], 1, 100)); if (f.min === m[1]) delete f.min; }
+  if (!f.min && /高分|优质|最靠谱|意向强|意向高/.test(s)) f.min = '80';
+  if (/抖音/.test(s)) f.pf = 'douyin'; else if (/快手/.test(s)) f.pf = 'kuaishou';
+  if (/直播/.test(s)) f.way = 'live'; else if (/同行/.test(s)) f.way = 'peer'; else if (/搜索|关键词/.test(s)) f.way = 'keyword';
+  if (/没看|未看|新来|新的/.test(s)) f.state = 'unseen'; else if (/草稿/.test(s)) f.state = 'draft'; else if (/已发|发过|已联系/.test(s)) f.state = 'sent';
+  const topics = [[/价|钱|费用|预算|报价/, '价,钱,报价,预算,费用'], [/设计/, '设计'], [/翻新|老房/, '翻新,老房'], [/量房|上门/, '量房,上门'], [/开工|装修公司/, '开工,装修公司'], [/新房|交房/, '新房,交房'], [/全屋|定制/, '全屋,定制']];
+  const q = topics.filter(([re]) => re.test(s)).map(([, w]) => w); if (q.length) f.q = q.join(',');
+  m = s.match(/任务#?(\d+)/); if (m && task(m[1])) f.task = m[1];
+  ACCOUNTS.forEach((a) => { if (s.includes(a.name)) f.acc = a.id; });
+  if (/最高|分数高|按分|排序/.test(s)) f.sort = 'score';
+  return f;
+}
+function condChips(q) {
+  const qs = (q.q || '').split(',');
+  const words = [...new Set(qs.map((w) => ({ 价: '问价格', 钱: '问价格', 报价: '问价格', 预算: '问价格', 费用: '问价格', 设计: '找设计师', 翻新: '老房翻新', 老房: '老房翻新', 量房: '想量房', 上门: '想量房', 开工: '快开工', 装修公司: '快开工', 新房: '新房', 交房: '新房', 全屋: '全屋定制', 定制: '全屋定制' })[w] || w))].join('、');
+  return [
+    q.range && ['range', RANGES[q.range]], q.d !== undefined && q.d !== '' && ['d', when(dayStart(new Date(), -q.d)).split(' ')[0]],
+    q.min && ['min', `${q.min} 分以上`], q.max && ['max', `${q.max} 分以下`], q.pf && ['pf', PF[q.pf]], q.way && ['way', WAYS[q.way]],
+    q.q && ['q', `提到：${words}`], q.state && ['state', STATES[q.state]], q.task && ['task', `任务 #${q.task}`], q.acc && acc(q.acc) && ['acc', acc(q.acc).name],
+    q.intent && ['intent', `意向${q.intent}`], q.sort === 'score' && ['sort', '分数从高到低'],
+  ].filter(Boolean);
+}
+function aiBar(q, big) {
+  const ex = ['今天 80 分以上的客户', '最近 3 天问报价的', '快手直播里想量房的', '今天还没看过的', '这周找设计师、分数最高的'];
+  return `<section class="card ai-bar ${big ? 'big' : ''}">
+    ${big ? `<div class="ai-h"><span class="ai-orb">${icon('spark', 16)}</span><div><b>想找哪些客户？直接问</b><p class="small muted" style="margin:2px 0 0">AI 把你的话变成筛选条件，客户分数来自获客时的分析，不会重新分析客户。MiniMax 按次计费。</p></div></div>` : ''}
+    <form class="ai-form" id="aiForm" autocomplete="off">${icon('spark', 17)}<input id="aiIn" maxlength="200" value="${esc(q.ai || '')}" placeholder="例如：今天 80 分以上、问过报价的客户" aria-label="用一句话找客户"><button class="btn sm primary" type="submit">${icon('search', 14)}问 AI</button></form>
+    <div id="aiOut">${big ? `<div class="ai-ex"><span class="small faint">试试：</span>${ex.map((e) => `<button type="button" data-ai="${e}">${e}</button>`).join('')}</div>` : ''}</div>
+  </section>`;
 }
 function viewLeads(r) {
-  const q = r.q, list = filteredLeads(q);
-  ui.leadsShown = 12;
-  const board = q.view === 'board';
-  return `<section class="card filters">
-      <label style="flex:0 1 220px">${icon('search', 15)}<input class="input" style="height:34px" data-filter="q" value="${esc(q.q || '')}" placeholder="搜索昵称、原评论或作品"></label>
-      <label>任务<select class="input" data-filter="task"><option value="">全部任务</option>${TASKS.map((t) => `<option value="${t.id}" ${q.task == t.id ? 'selected' : ''}>#${t.id} · ${PF[t.pf]}${WAYS[t.way].replace('找客', '')}${t.deleted ? '（已删除）' : ''}</option>`).join('')}</select></label>
-      <label>账号<select class="input" data-filter="acc"><option value="">全部账号</option>${ACCOUNTS.map((a) => `<option value="${a.id}" ${q.acc === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
-      <label>意向<select class="input" data-filter="intent"><option value="">全部</option><option ${q.intent === '高' ? 'selected' : ''}>高</option><option ${q.intent === '中' ? 'selected' : ''}>中</option></select></label>
-      <label>最低分<input type="range" min="0" max="100" step="5" value="${q.min || 0}" data-filter="min" aria-label="最低匹配分"><b class="mono" id="minVal" style="width:26px">${q.min || 0}</b></label>
-      <span class="grow"></span><span class="small muted">共 <b class="mono" style="color:var(--text)">${list.length}</b> 位客户</span><button class="btn sm" data-act="export">${icon('download', 14)}导出表格</button>
-      <div class="seg" role="group" aria-label="展示方式"><button data-setq='{"view":""}' aria-pressed="${!board}">${icon('list', 14)}</button><button data-setq='{"view":"board"}' aria-pressed="${board}" title="跟进看板（提议）">${icon('board', 14)}</button></div>
-    </section>
-    ${board ? viewBoard(list) : `<div class="leads-layout">
-      <div><div class="lead-grid" id="leadGrid">${list.slice(0, ui.leadsShown).map(leadCard).join('')}</div>
-        ${list.length ? `<div class="sentinel" id="sentinel">${list.length > ui.leadsShown ? '<span class="spinner"></span>' : '已经到底了'}</div>` : '<p class="empty">没有符合条件的客户，试着放宽筛选条件</p>'}</div>
-      <aside class="grid" style="position:sticky;top:70px">
-        <section class="card"><div class="card-h"><h3>匹配分分布</h3><span class="small muted" style="margin-left:auto">当前筛选</span></div>${hist(list)}</section>
-        <section class="card idea-box"><div class="card-h"><h3>命中热词</h3><span class="tag idea">提议</span></div><p class="small muted" style="margin:6px 20px 6px">客户最常提到的需求，可用来调整搜索词。</p>${cloud(list, 0)}</section>
-      </aside></div>`}`;
+  const q = r.q;
+  return LEAD_KEYS.some((k) => q[k] !== undefined && q[k] !== '') ? viewLeadList(q) : viewLeadSummary();
 }
-function leadCard(l, i = 0) {
-  const t = task(l.task), a = acc(l.acc);
-  return `<article class="card lead tilt" data-href="#/leads?${new URLSearchParams({ ...route().q, open: l.id })}" style="animation-delay:${(i % 12) * 40}ms" tabindex="0">
-    <div><div class="eyebrow" style="margin-bottom:4px">客户需求</div><div class="need">${esc(l.need)}</div></div>
-    ${scoreBlock(l)}
-    <div class="quote">${markText(l.text, l.hits)}</div>
-    <div class="why"><span class="small faint" style="margin-right:2px">匹配依据</span>${l.why.map((w) => `<span class="tag acc">${esc(w)}</span>`).join('')}${l.receipt ? '<span class="tag ok">已发私信</span>' : l.draft ? `<span class="tag">${l.draft.kind}草稿 · 未发送</span>` : ''}</div>
-    <div class="src">${avatar({ name: l.nick, h: l.h }, 'sm')}<b style="color:var(--muted)">${esc(l.nick)}</b><span>·</span><span class="ell">${t.way === 'live' ? '直播间 · ' : ''}${esc(l.work.title)}</span><span>#${t.id} · ${PF[t.pf]} · ${esc(a.name)}</span><span class="mono">${when(l.at)}</span></div>
-  </article>`;
+function viewLeadSummary() {
+  const now = new Date(), t0 = dayStart(now);
+  const today = LEADS.filter((l) => l.at >= t0), yday = LEADS.filter((l) => l.at >= dayStart(now, -1) && l.at < t0);
+  const scored = today.filter((l) => l.score != null), avg = scored.length ? Math.round(scored.reduce((s, l) => s + l.score, 0) / scored.length) : 0;
+  const unseen = LEADS.filter((l) => !ui.seen[l.id]).length, hi = today.filter((l) => l.score >= 80).length;
+  const diff = today.length - yday.length;
+  const days = Array.from({ length: 7 }, (_, i) => { const d = 6 - i, ls = LEADS.filter((l) => l.at >= dayStart(now, -d) && l.at < dayStart(now, -d + 1)); return { d, n: ls.length, hi: ls.filter((l) => l.score >= 80).length, mid: ls.filter((l) => l.score != null && l.score < 80).length, lo: ls.filter((l) => l.score == null).length }; });
+  const dmax = Math.max(...days.map((x) => x.n), 1);
+  const runs = TASKS.filter((t) => LEADS.some((l) => l.task === t.id)).sort((a, b) => b.started - a.started);
+  return `${aiBar({}, true)}
+  <div class="kpis">
+    <a class="card hud kpi" href="#/leads?range=today"><span class="eyebrow">今天新增</span><b class="countup" data-to="${today.length}">0</b><span class="small ${diff >= 0 ? '' : 'muted'}" style="${diff >= 0 ? 'color:var(--ok)' : ''}">${diff >= 0 ? '比昨天多' : '比昨天少'} ${Math.abs(diff)} 位</span></a>
+    <a class="card hud kpi" href="#/leads?range=today&min=80&sort=score"><span class="eyebrow">今天 80 分以上</span><b class="countup" data-to="${hi}">0</b><span class="small muted">占今天的 ${today.length ? Math.round(hi / today.length * 100) : 0}%</span></a>
+    <a class="card hud kpi" href="#/leads?range=today&sort=score"><span class="eyebrow">今天平均分</span><b class="countup" data-to="${avg}">0</b><span class="small muted">最低保存门槛 60 分</span></a>
+    <a class="card hud kpi" href="#/leads?state=unseen"><span class="eyebrow">还没看过</span><b class="countup" data-to="${unseen}">0</b><span class="small muted">点开详情后自动标为已看</span></a>
+  </div>
+  <div class="sum-row">
+    <section class="card"><div class="card-h"><h3>最近 7 天</h3><span class="small muted" style="margin-left:auto;display:flex;gap:12px"><span><i class="lg hi"></i>80 分以上</span><span><i class="lg mid"></i>60–79 分</span><span><i class="lg lo"></i>无匹配分</span></span></div>
+      <div class="days">${days.map((x) => `<button data-href="#/leads?d=${x.d}" title="${when(dayStart(now, -x.d)).split(' ')[0]}：${x.n} 位，80 分以上 ${x.hi} 位"><span class="small mono" style="color:var(--muted)">${x.n || ''}</span><i class="lo" style="height:${x.lo / dmax * 100}%"></i><i class="mid" style="height:${x.mid / dmax * 100}%"></i><i class="hi" style="height:${x.hi / dmax * 100}%"></i></button>`).join('')}</div>
+      <div class="days-x">${days.map((x) => `<span>${x.d === 0 ? '今天' : x.d === 1 ? '昨天' : `${dayStart(now, -x.d).getMonth() + 1}/${dayStart(now, -x.d).getDate()}`}</span>`).join('')}</div></section>
+    <section class="card"><div class="card-h"><h3>今天的匹配分分布</h3></div>${hist(today)}</section>
+    <section class="card idea-box"><div class="card-h"><h3>今天客户最常提到</h3><span class="tag idea">提议</span></div>${cloud(today.length ? today : LEADS.slice(0, 60), 10)}</section>
+  </div>
+  <section class="card"><div class="card-h"><h3>每次获客</h3><span class="small muted">点一行查看这次找到的全部客户</span><a class="btn sm quiet" style="margin-left:auto" href="#/leads?view=list">${icon('list', 14)}查看全部客户</a></div>
+    <div class="rrow head"><span>时间</span><span>任务</span><span>账号</span><span>保存</span><span>80 分以上</span><span>平均分</span><span>分数最高的客户</span></div>
+    ${runs.map((t) => { const ls = LEADS.filter((l) => l.task === t.id), sc = ls.filter((l) => l.score != null), best = [...sc].sort((a, b) => b.score - a.score)[0];
+      return `<div class="rrow" data-href="#/leads?task=${t.id}" tabindex="0"><span class="mono small">${when(t.started)}</span>
+        <span class="ell" style="display:flex;align-items:center;gap:8px"><b class="mono">#${t.id}</b>${entryChip(t.pf, t.way)}<span class="ell muted">${esc(taskTitle(t))}</span></span>
+        <span class="ell">${esc(acc(t.acc).name)}</span><span class="mono">${ls.length}${t.status === 'running' ? ' <span class="tag acc run" style="height:18px"><i></i>运行中</span>' : ''}</span>
+        <span class="mono">${sc.length ? ls.filter((l) => l.score >= 80).length : '—'}</span><span class="mono">${sc.length ? Math.round(sc.reduce((s, l) => s + l.score, 0) / sc.length) : '—'}</span>
+        <span class="ell">${best ? `<span class="sc ${best.score >= 80 ? 'hi' : 'mid'}">${best.score}</span> ${esc(best.need)}` : `<span class="muted">${ls[0] && ls[0].kw ? '不用 AI，无匹配分' : '旧记录，无匹配分'}</span>`}</span></div>`; }).join('')}
+  </section>`;
+}
+function viewLeadList(q) {
+  const list = filteredLeads(q), chips = condChips(q);
+  ui.leadsShown = 40;
+  const pw = q.pf && q.way ? `${q.pf}/${q.way}` : '';
+  const sortBtn = (k, n) => `<button class="th ${(q.sort || 'time') === k ? 'on' : ''}" data-setq='{"sort":"${k === 'time' ? '' : k}","view":"list"}' title="按${n}排序">${n}${(q.sort || 'time') === k ? ' ↓' : ''}</button>`;
+  return `<div class="toolbar"><a class="btn sm quiet" href="#/leads">${icon('back', 14)}汇总</a><span class="small muted">${q.task && task(q.task) ? `任务 #${q.task} · ${esc(taskTitle(task(q.task)))}` : '全部客户'}</span></div>
+  ${aiBar(q, false)}
+  <section class="card filters">
+    <div class="seg" role="group" aria-label="时间">${[['', '全部'], ['today', '今天'], ['yesterday', '昨天'], ['3d', '3 天'], ['7d', '7 天']].map(([k, n]) => `<button data-setq='{"range":"${k}","d":"","view":"list"}' aria-pressed="${(q.range || '') === k && !q.d}">${n}</button>`).join('')}</div>
+    <label>分数<select class="input" data-filter="min"><option value="">不限</option>${[60, 70, 80, 90].map((v) => `<option value="${v}" ${q.min == v ? 'selected' : ''}>${v} 分以上</option>`).join('')}</select></label>
+    <label>来源<select class="input" data-filter="pfway"><option value="">全部</option>${Object.keys(PF).flatMap((p) => Object.keys(WAYS).map((w) => `<option value="${p}/${w}" ${pw === p + '/' + w ? 'selected' : ''}>${PF[p]} · ${WAYS[w]}</option>`)).join('')}</select></label>
+    <label>状态<select class="input" data-filter="state"><option value="">全部</option>${Object.entries(STATES).map(([k, n]) => `<option value="${k}" ${q.state === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <span class="grow"></span><span class="small muted">共 <b class="mono" style="color:var(--text)">${list.length}</b> 位客户</span><button class="btn sm" data-act="export">${icon('download', 14)}导出表格</button>
+    ${chips.length ? `<div class="cond"><span>${q.ai ? `${icon('spark', 13)}AI 理解为` : '当前条件'}</span>${chips.map(([k, n]) => `<span class="chip">${esc(n)}<button data-setq='{"${k}":"","view":"list"}' aria-label="去掉条件：${esc(n)}">${icon('x', 12)}</button></span>`).join('')}<button class="link" style="font-size:12.5px" data-href="#/leads?view=list">清空</button></div>` : ''}
+  </section>
+  <section class="card ltable">
+    <div class="lrow head">${sortBtn('score', '分数')}<span>客户需求</span><span>原评论</span><span>客户</span><span>来源</span>${sortBtn('time', '时间')}</div>
+    <div id="leadRows">${list.slice(0, ui.leadsShown).map(leadRow).join('')}</div>
+    ${list.length ? `<div class="sentinel" id="sentinel">${list.length > ui.leadsShown ? '<span class="spinner"></span>' : '已经到底了'}</div>` : `<p class="empty">没有符合条件的客户。${q.ai ? '换个说法再问一次，或' : ''}去掉一些条件试试</p>`}
+  </section>`;
+}
+function leadRow(l) {
+  const t = task(l.task);
+  return `<div class="lrow ${ui.seen[l.id] ? 'seen' : ''}" data-lid="${l.id}" data-href="#/leads?${new URLSearchParams({ ...route().q, open: l.id })}" tabindex="0">
+    <span>${l.score != null ? `<span class="sc ${l.score >= 80 ? 'hi' : 'mid'}">${l.score}</span>` : `<span class="sc na">${l.kw ? '无分' : '意向' + l.intent}</span>`}</span>
+    <span class="nd" title="${esc(l.need)}">${esc(l.need)}</span>
+    <span class="cm" title="${esc(l.text)}">${markText(l.text, l.hits)}</span>
+    <span style="display:flex;align-items:center;gap:8px">${avatar({ name: l.nick, h: l.h }, 'sm')}<span class="ell">${esc(l.nick)}</span>${l.receipt ? '<span class="tag ok" style="height:18px">已发</span>' : l.draft ? '<span class="tag" style="height:18px">草稿</span>' : ''}</span>
+    <span class="ell small muted">${icon(WAY_IC[t.way], 13)} ${PF[t.pf]}${WAYS[t.way].replace('找客', '')} · ${esc(acc(l.acc).name)}</span>
+    <span class="mono small muted">${when(l.at)}</span></div>`;
 }
 function hist(list) {
   const b = [0, 0, 0, 0, 0];
@@ -1445,9 +1601,9 @@ function setupLeadScroll() {
     if (!ents[0].isIntersecting) return;
     const list = filteredLeads(route().q);
     if (ui.leadsShown >= list.length) return;
-    const from = ui.leadsShown; ui.leadsShown = Math.min(list.length, from + 12);
+    const from = ui.leadsShown; ui.leadsShown = Math.min(list.length, from + 40);
     setTimeout(() => {
-      $('#leadGrid')?.insertAdjacentHTML('beforeend', list.slice(from, ui.leadsShown).map(leadCard).join(''));
+      $('#leadRows')?.insertAdjacentHTML('beforeend', list.slice(from, ui.leadsShown).map(leadRow).join(''));
       if (ui.leadsShown >= list.length) s.textContent = '已经到底了';
     }, 350);
   }, { root: $('#view'), rootMargin: '200px' });
@@ -1457,6 +1613,7 @@ function openLead(host, id) {
   const l = LEADS.find((x) => x.id === id);
   if (!l) return;
   const t = task(l.task), a = acc(l.acc);
+  if (!ui.seen[l.id]) { ui.seen[l.id] = 1; store.set('seen', ui.seen); $(`.lrow[data-lid="${l.id}"]`)?.classList.add('seen'); } // 打开即算看过
   host.innerHTML = `<div class="scrim" data-act="close-lead"></div><aside class="drawer" id="drawer" data-id="${l.id}" role="dialog" aria-modal="true" aria-label="客户详情">
     <header>${avatar({ name: l.nick, h: l.h }, 'lg')}<div style="flex:1;min-width:0"><b style="font-size:17px">${esc(l.nick)}</b><div class="small muted">${fmt(l.at)} 保存 · 任务 #${t.id}</div></div>${scoreBlock(l, 84)}<button class="icon-btn" data-act="close-lead" aria-label="关闭">${icon('x')}</button></header>
     <div class="db">
@@ -1473,12 +1630,6 @@ function openLead(host, id) {
   requestAnimationFrame(() => setTimeout(() => $$('#drawer .brk i').forEach((i) => { setTimeout(() => { i.style.width = i.dataset.w + '%'; }, +i.dataset.d); }), 120));
 }
 const breakdown = (l) => { if (!l._b) { const s = l.score; l._b = [['需求吻合', clamp(s + 3, 0, 99)], ['意向强度', clamp(s - 4, 0, 99)], ['信息完整', clamp(s - 14, 0, 99)], ['未触发排除项', 100]]; } return l._b; };
-function viewBoard(list) {
-  const cols = [['todo', '待联系'], ['done', '已联系'], ['reply', '有回复']];
-  const st = (l) => ui.follow[l.id] || 'todo';
-  return `<div class="sec idea-box" style="margin-bottom:16px;display:flex;align-items:center;gap:10px"><span class="tag idea">提议</span><span class="small muted">跟进看板：拖动卡片记录你的跟进进度（键盘：选中卡片后按 Alt + ← / →）。只在本机记录，不会发出任何消息。</span></div>
-  <div class="board">${cols.map(([k, n]) => { const items = list.filter((l) => st(l) === k); return `<section class="card col" data-col="${k}"><div class="card-h" style="padding:6px 6px 12px"><h3>${n}</h3><span class="tag">${items.length}</span></div>${items.slice(0, 30).map((l) => `<div class="bcard" draggable="true" tabindex="0" data-lead="${l.id}"><span class="grip">${icon('grip', 14)}</span><div style="flex:1;min-width:0"><b class="ell" style="display:block;font-size:13px">${esc(l.need)}</b><span class="small muted">${esc(l.nick)} · ${l.score != null ? l.score + ' 分' : '意向' + l.intent}</span></div></div>`).join('')}</section>`; }).join('')}</div>`;
-}
 
 /* ---------------- 定时 / 设置 ---------------- */
 /* ---------------- 定时任务 ---------------- */
@@ -2372,7 +2523,12 @@ function exportCsv() {
   toast(`已导出 ${list.length} 位客户`);
 }
 document.addEventListener('change', (e) => {
-  const f = e.target.closest('[data-filter]'); if (f) { setQ({ [f.dataset.filter]: f.value === '0' ? '' : f.value }); return; }
+  const f = e.target.closest('[data-filter]');
+  if (f) {
+    const k = f.dataset.filter, v = f.value === '0' ? '' : f.value;
+    if (k === 'pfway') { const [pf = '', way = ''] = v.split('/'); setQ({ pf, way, view: 'list' }); return; }
+    setQ(route().page === 'leads' ? { [k]: v, view: 'list' } : { [k]: v }); return; // 线索页去掉条件后仍停在列表
+  }
   if (e.target.dataset?.se) { seInput(e); return; }
   const s = e.target.dataset?.accset;
   if (s) {
@@ -2382,7 +2538,6 @@ document.addEventListener('change', (e) => {
   }
 });
 document.addEventListener('input', (e) => {
-  if (e.target.dataset?.filter === 'min') $('#minVal').textContent = e.target.value;
   if (e.target.dataset?.se) seInput(e);
 });
 document.addEventListener('keydown', (e) => {
@@ -2391,7 +2546,7 @@ document.addEventListener('keydown', (e) => {
     else if (ui.confirm) { ui.confirm = ''; refresh(); }
     else if (nt) closeNT(); else if (ovKey && !$('#overlay .ov .scrim:not([data-act])')) act('close-ov', document.body, e);
   }
-  if (e.key === 'Enter' && e.target.matches('.lead,.bcard,.acc-card,.srow') && e.target.dataset.href) location.hash = e.target.dataset.href;
+  if (e.key === 'Enter' && e.target.matches('.lead,.lrow,.rrow,.acc-card,.srow') && e.target.dataset.href) location.hash = e.target.dataset.href;
   const ac = e.target.closest?.('.acc-card');
   if (ac && e.target === ac && e.altKey && e.key.startsWith('Arrow')) {
     e.preventDefault();
@@ -2399,19 +2554,21 @@ document.addEventListener('keydown', (e) => {
     const j = clamp(i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1), 0, same.length - 1);
     if (j !== i) moveAcc(a.id, ACCOUNTS.indexOf(same[j]));
   }
-  const card = e.target.closest?.('.bcard');
-  if (card && e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-    const order = ['todo', 'done', 'reply'], cur = ui.follow[card.dataset.lead] || 'todo';
-    const nx = order[clamp(order.indexOf(cur) + (e.key === 'ArrowRight' ? 1 : -1), 0, 2)];
-    moveFollow(card.dataset.lead, nx);
-    setTimeout(() => $(`.bcard[data-lead="${card.dataset.lead}"]`)?.focus(), 0);
-  }
 });
-function moveFollow(id, col) { ui.follow[id] = col; store.set('follow', ui.follow); refresh(); }
-document.addEventListener('dragstart', (e) => { const c = e.target.closest?.('.bcard'); if (c) e.dataTransfer.setData('text/plain', c.dataset.lead); });
-document.addEventListener('dragover', (e) => { const c = e.target.closest?.('.col'); if (c) { e.preventDefault(); $$('.col.over').forEach((x) => x !== c && x.classList.remove('over')); c.classList.add('over'); } });
-document.addEventListener('drop', (e) => { const c = e.target.closest?.('.col'); if (c) { e.preventDefault(); moveFollow(e.dataTransfer.getData('text/plain'), c.dataset.col); } });
-document.addEventListener('dragend', () => $$('.col.over').forEach((x) => x.classList.remove('over')));
+/* 线索 AI 搜索：一句话 → 筛选条件 → 列表 */
+function aiAsk(text) {
+  text = text.trim(); const out = $('#aiOut');
+  if (!text) { $('#aiIn')?.focus(); return; }
+  out.innerHTML = `<div class="ai-think"><span class="spinner"></span><span id="aiStep">正在理解你的问题…</span></div>`;
+  later(() => { const s = $('#aiStep'); if (s) s.textContent = '正在转换成筛选条件…'; }, 450);
+  later(() => {
+    const f = aiParse(text);
+    if (!Object.keys(f).length) { out.innerHTML = `<div class="ai-think" style="color:var(--warn)">${icon('alert', 14)}没能从这句话里找到筛选条件。可以说时间、分数、平台、找客方式或客户提到的事，例如「今天 80 分以上问报价的」。</div>`; return; }
+    location.hash = href('leads', { view: 'list', ai: text, ...f }); // 每次提问都替换上一次的条件
+  }, 900);
+}
+document.addEventListener('submit', (e) => { if (e.target.id === 'aiForm') { e.preventDefault(); aiAsk($('#aiIn').value); } });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-ai]'); if (b) { $('#aiIn').value = b.dataset.ai; aiAsk(b.dataset.ai); } });
 
 /* 软件登录 */
 function showSignin(on) {
