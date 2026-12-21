@@ -5,7 +5,7 @@ import TaskRow from '../TaskRow.vue';
 import { ACCOUNT_STATES, MODES, PLATFORMS, midnight, when } from '../model';
 import { useWorkspace } from '../useWorkspace';
 
-const { identity, accounts, busy, clock, data, issues, live, navigate, running, scheduled, verify, visibleAccounts } = useWorkspace();
+const { identity, accounts, clock, data, issues, navigate, openAccountFix, running, scheduled, visibleAccounts } = useWorkspace();
 const { preview, username, scriptVersion } = toRefs(identity);
 const leadsToday = computed(() => visibleAccounts.value.reduce((count, item) => count + item.today, 0));
 const today = computed(() => scheduled(midnight(clock.value), midnight(clock.value, 1)));
@@ -87,7 +87,7 @@ const upcoming = computed(() => scheduled(+clock.value, midnight(clock.value, 3)
 								}}
 							</p>
 						</div>
-						<button class="btn sm" :disabled="!live || busy" @click.stop="verify(a.id)">
+						<button class="btn sm" @click.stop="openAccountFix(a)">
 							{{
 								a.state === 'captcha' ? '去验证' : a.state === 'unverified' ? '核验账号' : '重新登录'
 							}}

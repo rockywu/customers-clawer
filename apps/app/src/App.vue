@@ -10,10 +10,11 @@ import Tasks from './workspace/pages/Tasks.vue';
 import Schedules from './workspace/pages/Schedules.vue';
 import Leads from './workspace/pages/Leads.vue';
 import Settings from './workspace/pages/Settings.vue';
-import { PAGES, type Navigate, type Page, type Query } from './workspace/model';
+import { PAGES, localDateTime, type Page, type Query } from './workspace/model';
 import { provideWorkspace } from './workspace/useWorkspace';
 import { setTheme, theme, themes } from './workspace/theme';
 import './workspace/shell.css';
+import './workspace/accounts.css';
 
 const props = defineProps<{
 	username: string;
@@ -25,6 +26,15 @@ const props = defineProps<{
 defineEmits<{ logout: [] }>();
 
 const pageComponents = { home: Home, accounts: Accounts, tasks: Tasks, schedules: Schedules, leads: Leads, settings: Settings };
+const pageNames = { home: 'HOME', accounts: 'ACCOUNTS', tasks: 'MISSIONS', schedules: 'SCHEDULES', leads: 'LEADS', settings: 'SETTINGS' };
+const headerClock = ref(new Date());
+let headerTimer: ReturnType<typeof setTimeout>;
+function updateHeaderClock() {
+	headerClock.value = new Date();
+	headerTimer = setTimeout(updateHeaderClock, 60000 - Date.now() % 60000);
+}
+onMounted(updateHeaderClock);
+onUnmounted(() => clearTimeout(headerTimer));
 function currentRoute() {
 	const [path, search] = location.hash.replace(/^#\/?/, '').split('?');
 	const page = Object.hasOwn(PAGES, path) ? (path as Page) : 'home';
@@ -33,13 +43,15 @@ function currentRoute() {
 const route = ref(currentRoute());
 const page = computed(() => route.value.page);
 const query = computed(() => route.value.query);
-const navigate: Navigate = (target, params = {}) => {
+function navigate(target: Page, params: Query = {}, replace = false) {
 	const search = new URLSearchParams();
 	for (const [key, value] of Object.entries(params)) if (value) search.set(key, value);
-	location.hash = `/${target}${search.size ? '?' + search : ''}`;
-};
-function patch(params: Query) {
-	navigate(page.value, { ...query.value, ...params });
+	const hash = `#/${target}${search.size ? '?' + search : ''}`;
+	if (replace) location.replace(hash);
+	else location.hash = hash;
+}
+function patch(params: Query, replace = false) {
+	navigate(page.value, { ...query.value, ...params }, replace);
 }
 function updateRoute() {
 	const next = currentRoute();
@@ -49,16 +61,16 @@ function updateRoute() {
 onMounted(() => window.addEventListener('hashchange', updateRoute));
 onUnmounted(() => window.removeEventListener('hashchange', updateRoute));
 function closeDialog() {
-	const { open, add, pf, way, fromSchedule, new: create, edit, acc, ...filters } = query.value;
+	const { open, add, fix, login, verifiedBefore, pf, way, fromSchedule, new: create, edit, acc, ...filters } = query.value;
 	navigate(page.value, filters);
 }
 const {
-	accounts, addAccount, busy, clock, continueAi, copyLead, data, deleteTask, issues, live, openSchedule,
-	ready, removeAccount, removeSchedule, replacement, restartTask, running, runSchedule, savedDraft, saveDraft, schedulePrefill,
-	schedules, startTask, status, stopTask, storeSchedule, updateAccount, verify,
+	accounts, busy, clock, continueAi, copyLead, data, deleteTask, issues, live, openSchedule,
+	ready, removeSchedule, replacement, restartTask, running, runSchedule, savedDraft, saveDraft, schedulePrefill,
+	schedules, startTask, status, stopTask, storeSchedule,
 } = provideWorkspace(props, { page, query, navigate, patch, closeDialog });
 const dialogOpen = computed(() => Boolean(
-	(page.value === 'accounts' && (query.value.add || accounts.value[query.value.open ?? ''])) ||
+	(page.value === 'accounts' && (query.value.add === '1' || [query.value.fix, query.value.open].some(id => id && Object.hasOwn(accounts.value, id) && !accounts.value[id].removed))) ||
 	(page.value === 'tasks' &&
 		(query.value.open
 			? data.tasks.some(({ id, config }) => String(id) === query.value.open && (!query.value.new || config))
@@ -91,7 +103,7 @@ watch(
 	{ flush: 'pre' },
 );
 const dialogKey = computed(() =>
-	[page.value, query.value.open, query.value.add, query.value.new, query.value.edit, query.value.acc, query.value.fromSchedule].join(
+	[page.value, query.value.open, query.value.add, query.value.fix, query.value.new, query.value.edit, query.value.acc, query.value.fromSchedule].join(
 		'/',
 	),
 );
@@ -137,7 +149,7 @@ watch(dialogKey, () => { replacement.value = undefined; });
 		<main class="main">
 			<header class="top">
 				<div>
-					<div class="eyebrow">智能获客 · WORKSPACE</div>
+					<div class="eyebrow">{{ pageNames[page] }} · {{ localDateTime(headerClock) }}</div>
 					<h1>{{ PAGES[page][0] }}</h1>
 				</div>
 				<div class="top-actions">
@@ -181,8 +193,6 @@ watch(dialogKey, () => { replacement.value = undefined; });
 		@close="closeDialog"
 		@navigate="navigate"
 		@draft="saveDraft"
-		@add-account="addAccount"
-		@verify="verify"
 		@start="startTask"
 		@run-schedule="runSchedule"
 		@stop="stopTask"
@@ -190,8 +200,6 @@ watch(dialogKey, () => { replacement.value = undefined; });
 		@delete-task="deleteTask"
 		@restart-task="restartTask"
 		@copy-lead="copyLead"
-		@update-account="updateAccount"
-		@remove-account="removeAccount"
 		@schedule="openSchedule"
 		@consume-prefill="schedulePrefill = undefined"
 		@save-schedule="storeSchedule"

@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import Avatar from '../Avatar.vue';
 import LeadSource from '../LeadSource.vue';
-import { ARCHIVE, COLORS, DELIVERY, INTENT, MODES, PLATFORMS, when } from '../model';
+import { ARCHIVE, DELIVERY, INTENT, MODES, PLATFORMS, when } from '../model';
 import { useWorkspace } from '../useWorkspace';
 
 const { accounts, clock, copyLead, data, leadView, live, patch, query } = useWorkspace();
@@ -163,7 +163,7 @@ function exportLeads() {
 	<section class="card">
 		<div class="list">
 			<div v-for="lead in filteredLeads.slice(0, leadLimit)" :key="lead.id" class="lead">
-				<Avatar :name="lead.name" :color="(lead.id + 3) % COLORS.length" />
+				<Avatar :name="lead.name" />
 				<div style="min-width: 0">
 					<b>{{ lead.name }}</b> <span class="faint small">· {{ when(lead.at, clock) }}</span>
 					<LeadSource :lead="lead" />

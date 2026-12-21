@@ -25,14 +25,13 @@ export const RUN_STATES = {
 	missed: ['错过', ''],
 	pending: ['等待中', 'accent'],
 } as const;
-export const COLORS = ['#2157c9', '#6a3fd0', '#0f8b8d', '#c2410c', '#be185d', '#4d7c0f', '#7c3aed'];
 export const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 export const PAGES = {
 	home: ['工作台', 'home'],
 	accounts: ['平台账号', 'users'],
-	tasks: ['获客任务', 'play'],
+	tasks: ['获客任务', 'radar'],
 	schedules: ['定时任务', 'clock'],
-	leads: ['线索', 'list'],
+	leads: ['线索', 'leads'],
 	settings: ['设置', 'gear'],
 } as const;
 
@@ -221,6 +220,10 @@ const pad = (n: number) => String(n).padStart(2, '0');
 export function hm(date: number | Date) {
 	const time = new Date(date);
 	return pad(time.getHours()) + ':' + pad(time.getMinutes());
+}
+export function localDateTime(value: number | Date) {
+	const date = new Date(value);
+	return `${date.getMonth() + 1}月${date.getDate()}日 ${hm(date)}`;
 }
 function calendarDay(date: Date) {
 	return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY;

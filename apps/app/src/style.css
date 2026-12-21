@@ -364,11 +364,13 @@ button {
 .avatar {
 	width: 36px;
 	height: 36px;
-	border-radius: 50%;
 	display: grid;
 	place-items: center;
 	color: var(--on-platform);
-	font-weight: 600;
+	font-weight: 650;
+	background: linear-gradient(135deg, hsl(var(--avatar-hue) 79% 44%), hsl(calc(var(--avatar-hue) + 50) 81% 34%));
+	box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12), 0 4px 14px hsl(var(--avatar-hue) 75% 36% / .32);
+	text-shadow: 0 1px 3px rgb(0 0 0 / .65);
 	flex: none;
 	position: relative;
 }
@@ -466,103 +468,6 @@ tbody tr:last-child td {
 	padding: 40px;
 	text-align: center;
 	color: var(--muted);
-}
-
-/* accounts */
-.acc-grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-	gap: 16px;
-}
-.acc {
-	padding: 18px;
-	cursor: pointer;
-	display: flex;
-	flex-direction: column;
-	gap: 14px;
-	transition: border-color 0.15s;
-}
-.acc:hover {
-	border-color: var(--line-2);
-}
-.acc.dragging {
-	opacity: 0.5;
-}
-.acc.drop {
-	outline: 2px dashed var(--accent);
-	outline-offset: 2px;
-}
-.acc .head {
-	display: flex;
-	align-items: center;
-	gap: 12px;
-}
-.acc .head div {
-	flex: 1;
-	min-width: 0;
-}
-.acc .head b {
-	display: block;
-}
-.handle {
-	cursor: grab;
-	color: var(--quiet-text);
-	padding: 4px;
-	border-radius: 6px;
-}
-.handle:hover {
-	background: var(--panel-2);
-	color: var(--muted);
-}
-.acc .stats {
-	display: grid;
-	grid-template-columns: repeat(3, 1fr);
-	gap: 8px;
-}
-.acc .stats div {
-	background: var(--panel-2);
-	border-radius: 10px;
-	padding: 8px 10px;
-}
-.acc .stats small {
-	color: var(--muted);
-	font-size: 11.5px;
-	display: block;
-}
-.acc .stats b {
-	font-variant-numeric: tabular-nums;
-}
-.acc .foot {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	font-size: 12.5px;
-	color: var(--muted);
-}
-.acc .foot .right {
-	margin-left: auto;
-}
-.add-card {
-	border: 1.5px dashed var(--border);
-	border-radius: 14px;
-	display: grid;
-	place-items: center;
-	min-height: 180px;
-	color: var(--muted);
-	background: transparent;
-}
-.add-card:hover {
-	border-color: var(--accent);
-	color: var(--accent-text);
-}
-.group-title {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	margin: 4px 0 -4px;
-}
-.group-title h3 {
-	font-size: 14px;
 }
 
 /* schedules */
@@ -1019,9 +924,6 @@ textarea.input {
 .slot {
 	text-align: left;
 }
-.acc .head .avatar {
-	flex: none;
-}
 .table-scroll {
 	overflow: auto;
 }
@@ -1029,9 +931,6 @@ textarea.input {
 	flex-wrap: wrap;
 }
 @media (max-width: 420px) {
-	.acc-grid {
-		grid-template-columns: minmax(0, 1fr);
-	}
 	.lead {
 		grid-template-columns: 36px minmax(0, 1fr);
 	}
@@ -1052,7 +951,6 @@ textarea.input {
 		animation: none;
 	}
 	.input,
-	.acc,
 	.switch,
 	.switch::after {
 		transition: none;

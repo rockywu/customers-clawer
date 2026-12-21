@@ -7,20 +7,17 @@ import Icon from './Icon.vue';
 import RunTimeline from './RunTimeline.vue';
 import TaskFieldsEditor from './TaskFields.vue';
 import TaskConfiguration from './TaskConfiguration.vue';
-import TaskRow from './TaskRow.vue';
+import AccountDrawer from './AccountDrawer.vue';
+import AccountLogin from './AccountLogin.vue';
 import {
-	ACCOUNT_STATES,
 	MODES,
-	PLATFORMS,
 	TASK_STATES,
 	WEEK,
-	ago,
 	intervalLabel,
 	midnight,
 	occurrences,
 	pickableAccount,
 	taskSourceError,
-	ruleText,
 	when,
 	type Account,
 	type Draft,
@@ -59,10 +56,6 @@ const emit = defineEmits<{
 	consumePrefill: [];
 	saveSchedule: [Schedule];
 	removeSchedule: [string];
-	addAccount: [Platform];
-	verify: [string];
-	removeAccount: [string];
-	updateAccount: [string, string, number];
 	start: [Draft];
 	stop: [number];
 	continueAi: [number, string, boolean];
@@ -72,7 +65,16 @@ const emit = defineEmits<{
 	runSchedule: [string];
 	copyLead: [Lead];
 }>();
-const account = computed(() => props.accounts[props.query.open ?? '']);
+const account = computed(() => {
+	const id = props.query.open ?? '';
+	const item = Object.hasOwn(props.accounts, id) ? props.accounts[id] : undefined;
+	return item && !item.removed ? item : undefined;
+});
+const fixing = computed(() => {
+	const id = props.query.fix ?? '';
+	const item = Object.hasOwn(props.accounts, id) ? props.accounts[id] : undefined;
+	return item && !item.removed ? item : undefined;
+});
 const task = computed(() => props.data.tasks.find((item) => String(item.id) === props.query.open));
 const confirmAi = ref('');
 const taskAccount = computed(() => (task.value ? props.accounts[task.value.account] : undefined));
@@ -98,18 +100,6 @@ const deliverySummary = computed(() => {
 		counts.blocked && `未通过检查 ${counts.blocked}`,
 	].filter(Boolean).join(' · ');
 });
-const accountTasks = computed(() =>
-	props.data.tasks.filter((item) => item.account === account.value?.id).sort((a, b) => b.created - a.created),
-);
-const accountSchedules = computed(() =>
-	props.data.schedules.filter((item) => !!account.value && item.accounts.includes(account.value.id)),
-);
-const accountSettings = ref({ remark: account.value?.remark ?? '', cap: account.value?.cap ?? 200 });
-const platform = ref<Platform>(props.query.pf === 'kuaishou' ? 'kuaishou' : 'douyin');
-const accountCounts = computed(() => ({
-	douyin: props.data.accounts.filter((a) => !a.removed && a.platform === 'douyin').length,
-	kuaishou: props.data.accounts.filter((a) => !a.removed && a.platform === 'kuaishou').length,
-}));
 const preselected = props.accounts[props.query.acc ?? ''];
 const availableAccounts = computed(() => props.data.accounts.filter((item) => !item.removed));
 const defaultFields: TaskFields = {
@@ -273,7 +263,7 @@ function keyboard(event: KeyboardEvent) {
 	if (!items?.length) return;
 	const first = items[0];
 	const last = items[items.length - 1];
-	if (event.shiftKey && [first, dialog.value].includes(document.activeElement as HTMLElement)) {
+	if (event.shiftKey && (document.activeElement === first || !items.includes(document.activeElement as HTMLElement))) {
 		event.preventDefault();
 		last.focus();
 	} else if (!event.shiftKey && document.activeElement === last) {
@@ -291,186 +281,30 @@ onUnmounted(() => {
 <template>
 	<div class="scrim" :class="{ 'new-task-scrim': isNewTask }" aria-hidden="true" @mousedown.prevent @click="$emit('close')"></div>
 	<div
-		v-if="page === 'accounts' && query.add"
+		v-if="page === 'accounts' && (query.add === '1' || fixing)"
 		ref="dialog"
-		class="modal"
+		class="modal account-modal"
 		role="dialog"
 		aria-modal="true"
 		aria-labelledby="dialog-title"
 		tabindex="-1"
 		@keydown="keyboard"
 	>
-		<div style="display: flex; align-items: center">
-			<h2 id="dialog-title" style="font-size: 17px; flex: 1">添加平台账号</h2>
-			<button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
-		</div>
-		<p class="muted">
-			选择平台后会打开一个全新的浏览器窗口，请在官方网页上登录要添加的账号。软件不会读取你日常使用的浏览器。
-		</p>
-		<div class="radio-cards" role="group" aria-label="选择平台">
-			<button
-				v-for="(label, key) in PLATFORMS"
-				:key="key"
-				class="radio-card"
-				:aria-pressed="platform === key"
-				@click="platform = key"
-			>
-				<b>{{ label }}</b
-				><small>已添加 {{ accountCounts[key] }} 个</small>
-			</button>
-		</div>
-		<p v-if="status" role="status" class="bad-text">{{ status }}</p>
-		<div style="display: flex; justify-content: flex-end; gap: 10px">
-			<button class="btn" @click="$emit('close')">取消</button
-			><button class="btn primary" :disabled="!live || busy" @click="$emit('addAccount', platform)">
-				打开{{ PLATFORMS[platform] }}登录页
-			</button>
-		</div>
+		<AccountLogin :account="query.add === '1' ? undefined : fixing" @close="$emit('close')" />
 	</div>
 
 	<aside
 		v-else
 		ref="dialog"
-		:class="isNewTask ? 'modal new-task-modal' : 'drawer'"
+		:class="isNewTask ? 'modal new-task-modal' : page === 'accounts' ? 'drawer account-drawer' : 'drawer'"
 		role="dialog"
 		aria-modal="true"
-		aria-labelledby="dialog-title"
+		:aria-labelledby="page === 'accounts' ? undefined : 'dialog-title'"
+		:aria-label="page === 'accounts' ? '账号详情' : undefined"
 		tabindex="-1"
 		@keydown="keyboard"
 	>
-		<template v-if="page === 'accounts' && account">
-			<header>
-				<Avatar v-bind="account" :size="40" />
-				<h2 id="dialog-title">
-					{{ account.name }}
-					<span v-if="account.handle" class="muted small" style="font-weight: 400"
-						>@{{ account.handle }}</span
-					>
-				</h2>
-				<span class="tag" :class="ACCOUNT_STATES[account.state][1]">{{
-					ACCOUNT_STATES[account.state][0]
-				}}</span>
-				<button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
-			</header>
-			<div class="scroll">
-				<p v-if="status" role="status" class="bad-text">{{ status }}</p>
-				<p v-if="account.loginStage && account.state !== 'ok'" role="status" class="muted">
-					{{ account.loginStage }}
-				</p>
-				<div v-if="account.state === 'captcha'" class="banner" style="margin: 0" role="status">
-					<p>平台要求验证。请在这个账号专用的浏览器窗口完成验证。今天的定时运行已暂停，完成后恢复。</p>
-					<button class="btn" :disabled="!live || busy" @click="$emit('verify', account.id)">去验证</button>
-				</div>
-				<div
-					v-else-if="account.state === 'relogin'"
-					class="banner"
-					style="margin: 0; background: var(--bad-soft); color: var(--bad)"
-					role="status"
-				>
-					<p>平台登录已失效，绑定它的 {{ accountSchedules.length }} 个定时任务到点会被跳过。</p>
-					<button class="btn" :disabled="!live || busy" @click="$emit('verify', account.id)">重新登录</button>
-				</div>
-				<fieldset>
-					<legend>账号设置</legend>
-					<div class="fr">
-						<label class="f"
-							>备注名<input
-								v-model="accountSettings.remark"
-								@change="
-									live && $emit('updateAccount', account.id, accountSettings.remark, accountSettings.cap)
-								"
-								class="input"
-								placeholder="例如：主号"
-						/></label>
-						<label class="f"
-							>每日线索上限<input
-								v-model.number="accountSettings.cap"
-								@change="
-									live && $emit('updateAccount', account.id, accountSettings.remark, accountSettings.cap)
-								"
-								class="input"
-								type="number"
-								min="1"
-								max="10000"
-							/><small>达到上限后当天的定时任务自动跳过</small></label
-						>
-					</div>
-					<p class="note">
-						浏览器资料单独保存在本机，与其他账号互不影响。最近核验
-						{{
-							account.verified ? ago(account.verified, now) : '—'
-						}}。“最近核验”只表示上次成功，不保证现在仍在线。
-					</p>
-				</fieldset>
-				<div>
-					<h3 class="drawer-section-title">绑定的定时任务（{{ accountSchedules.length }}）</h3>
-					<div class="card">
-						<div class="list">
-							<div
-								v-for="item in accountSchedules"
-								:key="item.id"
-								class="row"
-								tabindex="0"
-								role="button"
-								@click="$emit('navigate', 'schedules', { edit: item.id })"
-								@keydown.enter.self="$emit('navigate', 'schedules', { edit: item.id })"
-							>
-								<div class="main-col">
-									<b>{{ item.name }}</b>
-									<p class="muted small">{{ ruleText(item.rule, now) }}</p>
-								</div>
-								<span class="tag" :class="{ ok: item.enabled }">{{ item.enabled ? '启用' : '暂停' }}</span>
-							</div>
-							<p v-if="!accountSchedules.length" class="empty">还没有绑定定时任务</p>
-						</div>
-					</div>
-				</div>
-				<div>
-					<h3 class="drawer-section-title">最近任务</h3>
-					<div class="card">
-						<div class="list">
-							<TaskRow
-								v-for="item in accountTasks"
-								:key="item.id"
-								:task="item"
-								:account="account"
-								@open="$emit('navigate', 'tasks', { open: String(item.id) })"
-							/>
-							<p v-if="!accountTasks.length" class="empty">还没有任务</p>
-						</div>
-					</div>
-				</div>
-			</div>
-			<footer>
-				<button
-					v-if="confirmAccountRemoval"
-					class="btn danger"
-					:disabled="busy"
-					@click="$emit('removeAccount', account.id)"
-				>
-					确认移除
-				</button>
-				<button
-					v-else
-					class="btn danger"
-					:disabled="!live || busy || account.removed || account.state === 'running'"
-					@click="confirmAccountRemoval = true"
-				>
-					移除账号
-				</button>
-				<div class="right">
-					<button
-						class="btn"
-						:disabled="!live || busy || account.removed || account.state === 'running'"
-						@click="$emit('verify', account.id)"
-					>
-						重新核验</button
-					><button class="btn primary" @click="$emit('navigate', 'tasks', { new: '1', acc: account.id })">
-						用此账号开始获客
-					</button>
-				</div>
-			</footer>
-		</template>
+		<AccountDrawer v-if="page === 'accounts' && account" :account="account" v-model:confirm-removal="confirmAccountRemoval" @close="$emit('close')" />
 
 		<NewTaskForm v-else-if="taskDraft" :initial="taskDraft" :accounts="availableAccounts" :clone-id="original?.id"
 			:clone-send="original?.config?.ai?.send" :session-id="sessionId" :live="live" :busy="busy" :status="status"
@@ -551,7 +385,7 @@ onUnmounted(() => {
 					<div class="card">
 						<div class="list">
 							<div v-for="lead in taskLeads.slice(0, 8)" :key="lead.id" class="lead">
-								<Avatar :name="lead.name" :color="lead.id + 3" />
+								<Avatar :name="lead.name" />
 								<div>
 									<b>{{ lead.name }}</b>
 									<LeadSource :lead="lead" :at-delivery-limit="atDeliveryLimit(lead)" />

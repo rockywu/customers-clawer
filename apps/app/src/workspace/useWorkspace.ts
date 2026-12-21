@@ -2,7 +2,7 @@ import { computed, inject, onMounted, onUnmounted, provide, reactive, ref, watch
 import { invoke } from '@tauri-apps/api/core';
 import { PREVIEW_DATE, previewData } from './fixtures';
 import {
-	accountIssue, occurrences, type Draft, type Lead, type Navigate, type Page,
+	accountIssue, occurrences, type Account, type Draft, type Lead, type Navigate, type Page,
 	type Platform, type Query, type Replacement, type Schedule, type Settings, type WorkspaceData,
 } from './model';
 
@@ -16,7 +16,7 @@ interface WorkspaceRoute {
 	page: Readonly<Ref<Page>>;
 	query: Readonly<Ref<Query>>;
 	navigate: Navigate;
-	patch: (params: Query) => void;
+	patch: (params: Query, replace?: boolean) => void;
 	closeDialog: () => void;
 }
 const workspaceKey: InjectionKey<ReturnType<typeof provideWorkspace>> = Symbol('workspace');
@@ -90,17 +90,30 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 			busy.value = false;
 		}
 	}
-	function verify(id: string) {
-		void action('verify', { id });
+	function openAccountFix(account: Account) {
+		navigate('accounts', { platform: route.page.value === 'accounts' ? query.value.platform : undefined, fix: account.id });
+	}
+	function verify(account: Account, mode: 'captcha' | 'relogin' | 'check') {
+		const origin = location.hash;
+		const verifiedBefore = String(account.verified);
+		void action('verify', { id: account.id }, () => {
+			if (location.hash === origin) patch({ login: mode, verifiedBefore }, true);
+		});
 	}
 	function addAccount(platform: Platform) {
-		void action<{ id: string }>('add', { platform }, ({ id }) => navigate('accounts', { open: id }));
+		const origin = location.hash;
+		void action<{ id: string }>('add', { platform }, ({ id }) => {
+			if (location.hash === origin) patch({ pf: platform, login: id }, true);
+		});
 	}
 	function updateAccount(id: string, remark: string, cap: number) {
 		void action('update_account', { id, remark, cap });
 	}
 	function removeAccount(id: string) {
-		void action('remove', { id }, closeDialog);
+		const origin = location.hash;
+		void action('remove', { id }, () => {
+			if (location.hash === origin) closeDialog();
+		});
 	}
 	function changeSettings(patch: Partial<Settings>) {
 		if (!live.value) {
@@ -198,15 +211,15 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	}
 
 	function moveAccount(sourceId: string, destinationId?: string) {
-		if (!destinationId || sourceId === destinationId) return;
+		if (!destinationId || sourceId === destinationId || busy.value) return;
 		const source = accounts.value[sourceId];
 		const destination = accounts.value[destinationId];
-		if (!source || !destination || source.platform !== destination.platform) return;
-		const from = data.accounts.indexOf(source);
-		const to = data.accounts.indexOf(destination);
-		data.accounts.splice(from, 1);
-		data.accounts.splice(to, 0, source);
-		if (live.value) void action('sort', { ids: visibleAccounts.value.map(({ id }) => id) });
+		if (!source || !destination || source.removed || destination.removed || source.platform !== destination.platform) return;
+		const ordered = [...data.accounts];
+		ordered.splice(ordered.indexOf(source), 1);
+		ordered.splice(data.accounts.indexOf(destination), 0, source);
+		if (live.value) return action('sort', { ids: ordered.filter(({ removed }) => !removed).map(({ id }) => id) });
+		data.accounts = ordered;
 	}
 
 	const savedDraft = ref<Draft>();
@@ -246,7 +259,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	});
 	const workspace = {
 		identity: props, accounts, addAccount, busy, changeSettings, clock, continueAi, copyLead, data, deleteTask,
-		issues, leadView, live, moveAccount, navigate, openSchedule, patch, query, ready, removeAccount, removeSchedule,
+		issues, leadView, live, moveAccount, navigate, openAccountFix, openSchedule, patch, query, ready, removeAccount, removeSchedule,
 		replacement, restartTask, running, runSchedule, savedDraft, saveDraft, scheduled, schedulePrefill,
 		schedules, startTask, status, stopTask, storeSchedule, toggleSchedule, updateAccount, verify, visibleAccounts,
 	};
