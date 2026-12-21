@@ -8,7 +8,7 @@ import TaskRing from '../TaskRing.vue';
 import TaskState from '../TaskState.vue';
 import { leadDemand, leadScore } from '../leadDisplay';
 import { ACCOUNT_STATES, midnight, MODES, PLATFORMS, taskHref, workspaceHref, type Account, type Task } from '../model';
-import { taskTitle, taskWhen } from '../taskDisplay';
+import { taskStage, taskTitle, taskWhen } from '../taskDisplay';
 import { useWorkspace } from '../useWorkspace';
 
 const { accounts, clock, data, issues, openAccountFix, ready, running, scheduled, visibleAccounts } = useWorkspace();
@@ -59,7 +59,7 @@ function progress(task: Task) {
 function issueText(account: Account) {
 	if (account.state === 'captcha') return '平台要求完成验证，请在该账号的浏览器窗口中处理。';
 	if (account.state === 'relogin') return '平台登录已失效，绑定的定时任务可能被跳过。';
-	return account.loginStage || '请核验平台登录状态。';
+	return account.loginStage ? '上次核验未完成，请重试。' : '请核验平台登录状态。';
 }
 </script>
 
@@ -87,7 +87,7 @@ function issueText(account: Account) {
 							<div class="task-meta"><TaskState :task="task" /><TaskEntry :mode="task.mode" :platform="accounts[task.account]?.platform" /><span class="small muted task-id">#{{ task.id }}</span></div>
 							<h3>{{ taskTitle(task) }}</h3>
 							<p class="small muted">{{ accounts[task.account]?.name ?? '已移除的账号' }} · 创建于 {{ taskWhen(task.created, clock) }}</p>
-							<p v-if="task.stage" class="task-stage">{{ task.stage }}</p>
+							<p v-if="task.stage" class="task-stage">{{ taskStage(task) }}</p>
 							<div class="task-totals small muted">
 								<span><b>{{ number.format(task.saved) }}</b> / {{ number.format(task.target) }} 位客户已保存</span>
 								<span>已读{{ task.mode === 'live' ? '弹幕' : '评论' }} <b>{{ number.format(task.reads) }}</b> 条</span>
@@ -141,7 +141,7 @@ function issueText(account: Account) {
 						<span class="issue-icon"><Icon name="alert" :size="18" /></span>
 						<div class="row-copy">
 							<div class="task-meta"><b>任务 #{{ task.id }}</b><TaskState :task="task" /></div>
-							<p class="small muted">{{ task.stage || taskTitle(task) }}</p>
+							<p class="small muted">{{ taskStage(task) || taskTitle(task) }}</p>
 						</div>
 					</a>
 					<a v-if="interrupted.length > 5" class="home-row row-link small" href="#/tasks?state=failed">查看全部中断任务</a>

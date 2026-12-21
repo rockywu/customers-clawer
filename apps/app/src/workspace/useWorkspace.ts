@@ -1,10 +1,12 @@
-import { computed, inject, onMounted, onUnmounted, provide, reactive, ref, type InjectionKey, type Ref } from 'vue';
+import { computed, inject, onMounted, onUnmounted, provide, reactive, ref, watch, type InjectionKey, type Ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { PREVIEW_DATE, previewData } from './fixtures';
 import {
-	accountIssue, occurrences, taskHref, type Account, type Draft, type Lead, type Navigate, type Page,
+	accountIssue, occurrences, type Account, type Draft, type Navigate, type Page,
 	type Platform, type Query, type Replacement, type Schedule, type Settings, type WorkspaceData,
 } from './model';
+import { workspaceError } from './workspaceError';
+import { createWorkspaceRefresh } from './workspaceRefresh';
 
 interface WorkspaceIdentity {
 	username: string;
@@ -17,10 +19,17 @@ interface WorkspaceRoute {
 	taskId: Readonly<Ref<string | undefined>>;
 	query: Readonly<Ref<Query>>;
 	navigate: Navigate;
+	showTask: (id: number) => void;
 	patch: (params: Query, replace?: boolean) => void;
 	closeDialog: () => void;
 }
 const workspaceKey: InjectionKey<ReturnType<typeof provideWorkspace>> = Symbol('workspace');
+const actionLabels = {
+	verify: '打开账号核验窗口', add: '打开平台登录窗口', update_account: '保存账号设置', remove: '移除账号',
+	settings: '保存设置', toggle: '更新定时任务', start: '启动任务', run_schedule: '启动定时任务',
+	draft: '保存草稿', stop: '停止任务', restart_task: '继续任务', delete_task: '删除任务',
+	continue_ai: '提交 AI 处理决定', sort: '保存账号顺序', schedule: '保存定时任务', delete_schedule: '删除定时任务',
+};
 
 export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute) {
 	const { navigate, query, patch, closeDialog } = route;
@@ -47,13 +56,18 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	const live = computed(() => !props.preview && !!props.sessionId);
 	const ready = ref(!live.value);
 	const visibleAccounts = computed(() => data.accounts.filter((account) => !account.removed));
-	const status = ref('');
+	const notice = ref('');
+	const actionError = ref('');
+	const refreshError = ref('');
+	const refreshing = ref(false);
+	const refreshStalled = ref(false);
 	const busy = ref(false);
 	let alive = true;
-	let timer: ReturnType<typeof setTimeout>;
 	let generation = 0;
 	async function readWorkspace() {
-		if (!live.value) return;
+		if (!live.value) return false;
+		refreshing.value = true;
+		refreshStalled.value = false;
 		const request = ++generation;
 		const next = await invoke<WorkspaceData>('snapshot', { sessionId: props.sessionId });
 		if (!alive || request !== generation) return;
@@ -62,34 +76,42 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 		clock.value = new Date();
 		ready.value = true;
 	}
-	async function refresh() {
-		if (!alive || !live.value) return;
-		try {
-			if (!busy.value) await readWorkspace();
-		} catch (error) {
-			status.value = String(error);
-		} finally {
-			if (alive) timer = setTimeout(refresh, 3000);
-		}
+	const workspaceRefresh = createWorkspaceRefresh(readWorkspace, {
+		onResult(error) {
+			refreshing.value = false;
+			refreshStalled.value = error instanceof Error && error.message === 'WORKSPACE_REFRESH_TIMEOUT';
+			if (error) ++generation;
+			refreshError.value = error ? workspaceError(error, 'refresh') : '';
+		},
+	});
+	function refresh() {
+		if (alive && live.value) return workspaceRefresh.run();
 	}
-	async function action<T>(op: string, args: Record<string, unknown> = {}, after?: (result: T) => void) {
+	function refreshOnReturn() {
+		if (document.visibilityState === 'visible') void refresh();
+	}
+	async function perform<T>(op: keyof typeof actionLabels, execute: () => Promise<T>, after?: (result: T) => void) {
 		if (!live.value || busy.value) return;
 		busy.value = true;
-		status.value = '';
-		++generation;
+		notice.value = '';
+		actionError.value = '';
 		try {
-			const result = await invoke<T>('workspace_action', {
-				sessionId: props.sessionId,
-				action: { op, ...args },
-			});
+			const result = await execute();
 			if (!alive) return;
 			after?.(result);
-			await readWorkspace();
 		} catch (error) {
-			if (alive) status.value = String(error);
+			if (alive) actionError.value = workspaceError(error, 'action', actionLabels[op]);
 		} finally {
-			busy.value = false;
+			++generation;
+			try {
+				if (alive) await workspaceRefresh.afterCurrent();
+			} finally {
+				busy.value = false;
+			}
 		}
+	}
+	function action<T>(op: Exclude<keyof typeof actionLabels, 'stop'>, args: Record<string, unknown> = {}, after?: (result: T) => void) {
+		return perform(op, () => invoke<T>('workspace_action', { sessionId: props.sessionId, action: { op, ...args } }), after);
 	}
 	function openAccountFix(account: Account) {
 		navigate('accounts', { platform: route.page.value === 'accounts' ? query.value.platform : undefined, fix: account.id });
@@ -98,7 +120,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 		const origin = location.hash;
 		const verifiedBefore = String(account.verified);
 		void action('verify', { id: account.id }, () => {
-			if (location.hash === origin) patch({ login: mode, verifiedBefore }, true);
+			if (location.hash === origin) patch(query.value.add === '1' ? { verifiedBefore } : { login: mode, verifiedBefore }, true);
 		});
 	}
 	function addAccount(platform: Platform) {
@@ -132,9 +154,13 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	}
 	type JobResult = { tasks: number[]; failures: string[] };
 	function launched(result: JobResult) {
-		if (result.tasks.length) location.hash = taskHref(result.tasks[0]);
+		if (result.tasks.length) route.showTask(result.tasks[0]);
 		else navigate('tasks');
-		if (result.failures.length) status.value = result.failures.join('；');
+		if (result.failures.length) {
+			const failed = `${result.failures.length} 个账号的任务未启动。`;
+			const next = '请刷新任务列表，检查平台账号和窗口上限，只重试未启动的账号。';
+			actionError.value = result.tasks.length ? `已启动 ${result.tasks.length} 个任务，另有 ${failed}${next}` : `${failed}${next}`;
+		}
 	}
 	function startTask(form: Draft) {
 		void action<JobResult>('start', { form: { ...form, words: '' } }, launched);
@@ -150,19 +176,8 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 		}
 		void action('draft', { form: { ...form, words: '' } }, closeDialog);
 	}
-	async function stopTask(id: number) {
-		if (!live.value || busy.value) return;
-		busy.value = true;
-		status.value = '';
-		++generation;
-		try {
-			await invoke('stop', { sessionId: props.sessionId, id });
-			await readWorkspace();
-		} catch (error) {
-			status.value = String(error);
-		} finally {
-			busy.value = false;
-		}
+	function stopTask(id: number) {
+		void perform('stop', () => invoke('stop', { sessionId: props.sessionId, id }));
 	}
 	const replacement = ref<Replacement>();
 	function restartTask(id: number, confirmed?: string) {
@@ -183,21 +198,12 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 				const { state, account, entry } = query.value;
 				navigate('tasks', { state, account, entry });
 			}
-			status.value = pending ? '本机已删除任务，服务端将在联网后同步。' : '已删除任务，已保存的线索仍可查看。';
+			notice.value = pending ? '本机已删除任务，服务端将在联网后同步。' : '已删除任务，已保存的线索仍可查看。';
 		});
 	}
 	function continueAi(id: number, event: string, retry: boolean) {
 		void action('continue_ai', { id, event, retry });
 	}
-	async function copyLead(lead: Lead) {
-		if (!lead.profile) return;
-		try {
-			await navigator.clipboard.writeText(lead.profile);
-		} catch {
-			status.value = '无法复制主页链接。';
-		}
-	}
-
 	const accounts = computed(() => Object.fromEntries(data.accounts.map((item) => [item.id, item])));
 	const schedules = computed(() => Object.fromEntries(data.schedules.map((item) => [item.id, item])));
 
@@ -252,16 +258,30 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 		closeDialog();
 	}
 
-	onMounted(() => { void refresh(); });
+	watch([route.page, route.taskId], () => { actionError.value = ''; notice.value = ''; }, { flush: 'sync' });
+	function refreshShortcut(event: KeyboardEvent) {
+		if (!live.value || event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'r') return;
+		event.preventDefault();
+		if (!event.repeat) void refresh();
+	}
+	onMounted(() => {
+		void refresh();
+		window.addEventListener('focus', refreshOnReturn);
+		document.addEventListener('visibilitychange', refreshOnReturn);
+		window.addEventListener('keydown', refreshShortcut);
+	});
 	onUnmounted(() => {
 		alive = false;
-		clearTimeout(timer);
+		workspaceRefresh.stop();
+		window.removeEventListener('focus', refreshOnReturn);
+		document.removeEventListener('visibilitychange', refreshOnReturn);
+		window.removeEventListener('keydown', refreshShortcut);
 	});
 	const workspace = {
-		identity: props, accounts, addAccount, busy, changeSettings, clock, continueAi, copyLead, data, deleteTask,
+		identity: props, accounts, actionError, addAccount, busy, changeSettings, clock, continueAi, data, deleteTask,
 		issues, live, moveAccount, navigate, openAccountFix, openSchedule, patch, query, ready, removeAccount, removeSchedule,
-		replacement, restartTask, running, runSchedule, savedDraft, saveDraft, scheduled, schedulePrefill,
-		schedules, startTask, status, stopTask, storeSchedule, toggleSchedule, updateAccount, verify, visibleAccounts,
+		notice, refresh, refreshing, refreshError, refreshStalled, replacement, restartTask, running, runSchedule, savedDraft, saveDraft,
+		scheduled, schedulePrefill, schedules, startTask, stopTask, storeSchedule, toggleSchedule, updateAccount, verify, visibleAccounts,
 	};
 	provide(workspaceKey, workspace);
 	return workspace;

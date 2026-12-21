@@ -7,8 +7,9 @@ import TaskRadar from '../TaskRadar.vue';
 import TaskRing from '../TaskRing.vue';
 import TaskState from '../TaskState.vue';
 import { DELIVERY, INTENT, progress, workspaceHref } from '../model';
-import { deliveryLimitCheck, taskAfter, taskScreening, taskTitle, taskWhen } from '../taskDisplay';
+import { deliveryLimitCheck, taskAfter, taskScreening, taskStage, taskTitle, taskWhen } from '../taskDisplay';
 import { useWorkspace } from '../useWorkspace';
+import { aiWaitMessage } from '../workspaceError';
 
 const props = defineProps<{ id: string }>();
 const { accounts, busy, clock, continueAi, data, deleteTask, live, patch, query, ready,
@@ -70,7 +71,7 @@ const needsVerification = computed(() => !!task.value?.stage.includes('验证') 
 			<Icon name="alert" :size="18" />
 			<div>
 				<strong>等待 AI 服务 · {{ task.aiWait.op }}</strong>
-				<p>{{ task.aiWait.reason }}（{{ task.aiWait.code }}） · 已自动等待 {{ task.aiWait.waits }} 次</p>
+				<p>{{ aiWaitMessage(task.aiWait.code) }}已自动等待 {{ task.aiWait.waits }} 次。</p>
 				<p>{{ task.aiWait.allowNew ? '确认继续只核对原请求。重新调用可能重复计费，请先核对用量。' : '确认继续只核对原请求。' }}</p>
 			</div>
 			<div class="task-actions">
@@ -86,15 +87,13 @@ const needsVerification = computed(() => !!task.value?.stage.includes('验证') 
 			<Icon name="alert" :size="18" />
 			<div>
 				<strong>{{ needsVerification ? '需要平台验证' : task.diagnosticCode ? '运行遇到问题' : '已跳过部分作品' }}</strong>
-					<p v-if="task.diagnosticCode || needsVerification">
-					{{ task.stage }}<template v-if="task.diagnosticCode"> · 诊断代码 {{ task.diagnosticCode }}</template>
-				</p>
+				<p v-if="task.diagnosticCode || needsVerification">{{ taskStage(task) }}</p>
 				<p v-if="task.skipped || task.skipReason">
-					{{ task.skipped ? `跳过作品 ${task.skipped} 次` : '跳过作品' }}<template v-if="task.skipReason"> · 最近原因：{{ task.skipReason }}</template>
+					{{ task.skipped ? `跳过作品 ${task.skipped} 次` : '跳过作品' }}<template v-if="task.skipReason"> · 有些作品或评论未能确认。</template>
 				</p>
 				<p v-if="needsVerification">请在该账号专用的浏览器窗口完成平台验证。</p>
-					<p v-else-if="task.diagnosticCode && terminal && !task.resumable">请先查看运行记录，处理问题后再决定是否重新创建任务。</p>
-					<p v-else-if="task.skipReason && task.state === 'running'">可在运行记录中查看当前进度。</p>
+				<p v-else-if="task.diagnosticCode && terminal && !task.resumable">请先检查账号和已保存的线索，再决定是否重新创建任务。</p>
+				<p v-else-if="task.skipReason && task.state === 'running'">可在运行记录中查看当前进度。</p>
 			</div>
 			<a v-if="needsVerification && account" class="btn sm" :href="workspaceHref('accounts', { fix: account.id })">去验证</a>
 		</section>
@@ -148,8 +147,14 @@ const needsVerification = computed(() => !!task.value?.stage.includes('验证') 
 				<div class="task-records">
 					<div v-if="task.stage || task.workflowNode" class="task-record">
 						<div class="record-title"><span class="muted small">最近状态</span><TaskState :task="task" /></div>
-						<p v-if="task.stage">{{ task.stage }}</p>
-						<p v-if="task.workflowNode" class="muted small">执行节点 · {{ task.workflowNode }}</p>
+						<p v-if="task.stage">{{ taskStage(task) }}</p>
+						<details v-if="task.diagnosticCode || task.skipReason || task.workflowNode || task.aiWait" class="muted small">
+							<summary>诊断详情</summary>
+							<p v-if="task.diagnosticCode">任务：{{ task.diagnosticCode }}</p>
+							<p v-if="task.skipReason">跳过：{{ task.skipReason }}</p>
+							<p v-if="task.aiWait">AI：{{ task.aiWait.code }}</p>
+							<p v-if="task.workflowNode">执行节点：{{ task.workflowNode }}</p>
+						</details>
 					</div>
 					<div v-if="task.created" class="task-record">
 						<div class="record-title"><span>任务创建</span><time class="muted small">{{ taskWhen(task.created, clock) }}</time></div>
@@ -194,7 +199,7 @@ const needsVerification = computed(() => !!task.value?.stage.includes('验证') 
 .task-back { padding-inline: 7px; color: var(--text); }
 .task-actions { justify-content: flex-end; }
 .task-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 16px; border-color: color-mix(in srgb, var(--warn) 36%, var(--line)); background: var(--warn-soft); overflow-wrap: anywhere; }
-.task-banner > svg { color: var(--warn-text); flex: none; }
+.task-banner > svg { color: var(--warn-text); }
 .task-banner > div:not(.task-actions) { flex: 1 1 300px; min-width: 0; }
 .task-banner p { font-size: 13px; }
 .task-hud { display: flex; flex-wrap: wrap; gap: 16px; }

@@ -3,13 +3,14 @@ import { computed, ref, watch } from 'vue';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
 import TaskRow from './TaskRow.vue';
+import WorkspaceFeedback from './WorkspaceFeedback.vue';
 import { ACCOUNT_STATES, PLATFORMS, accountIssue, localDateTime, ruleText, taskHref, type Account } from './model';
 import { useWorkspace } from './useWorkspace';
 
 const props = defineProps<{ account: Account }>();
 const emit = defineEmits<{ close: [] }>();
 const confirmRemoval = defineModel<boolean>('confirmRemoval', { required: true });
-const { busy, clock, data, live, navigate, openAccountFix, removeAccount, status, updateAccount } = useWorkspace();
+const { busy, clock, data, live, navigate, openAccountFix, removeAccount, updateAccount } = useWorkspace();
 const accountTasks = computed(() => data.tasks.filter(task => task.account === props.account.id).sort((first, second) => second.created - first.created).slice(0, 5));
 const accountSchedules = computed(() => data.schedules.filter(schedule => schedule.accounts.includes(props.account.id)));
 const remark = ref(props.account.remark);
@@ -24,7 +25,7 @@ const banner = computed(() => {
 	const { state, loginStage } = props.account;
 	if (state === 'captcha') return { tone: 'warn', icon: 'shield', action: '去验证', text: '平台要求验证。请在该账号专用的浏览器窗口完成验证。' } as const;
 	if (state === 'relogin') return { tone: 'bad', icon: 'alert', action: '重新登录', text: '平台登录已失效。重新登录前，绑定的定时任务不会使用此账号。' } as const;
-	if (state === 'unverified') return { tone: 'accent', icon: 'shield', action: '核验账号', text: loginStage || '尚未核验。请先核验账号，再开始获客。' } as const;
+	if (state === 'unverified') return { tone: 'accent', icon: 'shield', action: '核验账号', text: loginStage ? '上次核验未完成。请重新核验，再开始获客。' : '尚未核验。请先核验账号，再开始获客。' } as const;
 });
 
 function saveSettings() {
@@ -46,7 +47,7 @@ function saveSettings() {
 		<button class="x" aria-label="关闭" @click="emit('close')"><Icon name="x" :size="18" /></button>
 	</header>
 	<div class="scroll">
-		<p v-if="status" role="status" class="bad-text">{{ status }}</p>
+		<WorkspaceFeedback />
 		<div v-if="banner" class="banner account-banner" :class="banner.tone" role="status">
 			<Icon :name="banner.icon" :size="18" /><p>{{ banner.text }}</p>
 			<button class="btn sm" :class="banner.tone === 'accent' ? 'primary' : banner.tone === 'warn' ? 'warn' : 'danger'" @click="openAccountFix(account)">{{ banner.action }}</button>

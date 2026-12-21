@@ -3,6 +3,7 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import type { CustomerProfile } from '../../runner/profile';
 import type { AISettings } from './model';
 import { profileDimensions as dimensions, profileLevels as presets, requestProfile, validProfile } from './taskProfile';
+import { workspaceError } from './workspaceError';
 
 const props = defineProps<{ sessionId?: string }>();
 const ai = defineModel<AISettings>({ required: true });
@@ -10,6 +11,7 @@ const draft = ref<CustomerProfile>();
 const preview = ref<Awaited<ReturnType<typeof requestProfile>>>();
 const busy = ref(false);
 const message = ref('');
+const failed = ref(false);
 const panel = ref<HTMLElement>();
 const valid = computed(() => draft.value && validProfile(draft.value));
 let revision = 0;
@@ -18,6 +20,7 @@ function close() {
 	draft.value = undefined;
 	preview.value = undefined;
 	message.value = '';
+	failed.value = false;
 }
 function remove() {
 	close();
@@ -48,7 +51,10 @@ async function optimize() {
 		preview.value = response;
 		await show(response.profile);
 	} catch (error) {
-		if (current === revision) message.value = String(error);
+		if (current === revision) {
+			failed.value = true;
+			message.value = workspaceError(error, 'profile');
+		}
 	} finally {
 		busy.value = false;
 	}
@@ -74,7 +80,7 @@ function apply() {
 		</div>
 		<div class="line">
 			<button class="btn ghost sm" type="button" :disabled="busy || !sessionId || !ai.target.trim()" @click="optimize">
-				{{ busy ? '正在分析意向…' : 'AI 优化客户画像' }}
+				{{ busy ? '正在分析意向…' : failed ? '重试分析' : 'AI 优化客户画像' }}
 			</button>
 			<small class="muted">MiniMax 按次计费，预览后再应用</small>
 		</div>

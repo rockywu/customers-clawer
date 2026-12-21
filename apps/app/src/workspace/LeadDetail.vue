@@ -4,15 +4,18 @@ import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
 import LeadScore from './LeadScore.vue';
 import LeadSource from './LeadSource.vue';
+import WorkspaceFeedback from './WorkspaceFeedback.vue';
 import { highlightLeadComment, leadDemand, leadScore } from './leadDisplay';
 import { INTENT, MODES, PLATFORMS, fitLevel, taskHref } from './model';
 import { deliveryLimitCheck, taskWhen } from './taskDisplay';
 import { useWorkspace } from './useWorkspace';
 
 const props = defineProps<{ id: string }>();
-const { accounts, clock, copyLead, data, patch, ready } = useWorkspace();
+const { accounts, clock, data, patch, ready } = useWorkspace();
+const copyMessage = ref('');
 const dialog = ref<HTMLDialogElement>();
 watch(dialog, element => element?.showModal());
+watch(() => props.id, () => { copyMessage.value = ''; });
 onBeforeUnmount(() => dialog.value?.close());
 const lead = computed(() => data.leads.find(item => String(item.id) === props.id));
 const task = computed(() => data.tasks.find(item => item.id === lead.value?.task));
@@ -27,6 +30,16 @@ const breakdown = computed(() => fit.value ? [
 	{ label: '行动', value: fit.value.action, max: 40 },
 ] : []);
 function close() { patch({ open: undefined }); }
+async function copyProfile() {
+	const profile = lead.value?.profile;
+	if (!profile) return;
+	try {
+		await navigator.clipboard.writeText(profile);
+		copyMessage.value = '主页链接已复制。';
+	} catch {
+		copyMessage.value = '没能复制主页链接，可以再点一次。';
+	}
+}
 </script>
 
 <template>
@@ -40,6 +53,7 @@ function close() { patch({ open: undefined }); }
 			<button class="x" type="button" aria-label="关闭详情" autofocus @click="close"><Icon name="x" :size="18" /></button>
 		</header>
 		<div v-if="lead" class="scroll">
+			<WorkspaceFeedback />
 			<section>
 				<h3>客户需求</h3>
 				<p class="lead-need">{{ leadDemand(lead) }}</p>
@@ -75,9 +89,13 @@ function close() { patch({ open: undefined }); }
 				<LeadSource :lead="lead" :at-delivery-limit="atDeliveryLimit" />
 			</section>
 		</div>
-		<p v-else class="empty">{{ ready ? '没有找到这条线索' : '正在读取线索…' }}</p>
+		<div v-else class="scroll">
+			<WorkspaceFeedback />
+			<p class="muted">{{ ready ? '这位客户已不在当前数据中。可以刷新数据后再查看。' : '正在读取客户详情…' }}</p>
+		</div>
 		<footer v-if="lead">
-			<button class="btn sm" :disabled="!lead.profile" @click="copyLead(lead)">复制主页</button>
+			<span v-if="copyMessage" class="small muted" role="status">{{ copyMessage }}</span>
+			<button class="btn sm" :disabled="!lead.profile" @click="copyProfile">复制主页</button>
 			<a class="btn sm quiet" :href="taskHref(lead.task)">查看任务 #{{ lead.task }}</a>
 		</footer>
 	</dialog>

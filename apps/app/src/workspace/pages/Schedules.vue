@@ -4,6 +4,7 @@ import Avatar from '../Avatar.vue';
 import Icon from '../Icon.vue';
 import TaskEntry from '../TaskEntry.vue';
 import { RUN_STATES, WEEK, hm, midnight, occurrences, ruleText, when, workspaceHref, type Schedule } from '../model';
+import { scheduleRunMessage } from '../taskDisplay';
 import { useWorkspace } from '../useWorkspace';
 
 const { accounts, busy, clock, data, patch, query, scheduled, schedules, toggleSchedule } = useWorkspace();
@@ -102,7 +103,7 @@ function sourceText(item: Schedule) {
 						<b class="schedule-next-time">{{ when(nextRuns[item.id], clock) }}</b>
 					</template>
 					<b v-else class="muted">{{ data.settings.autorun && item.enabled ? '没有后续运行' : '已暂停' }}</b>
-					<div :class="item.last?.result === 'failed' ? 'bad-text' : 'muted'" :title="item.last?.reason">
+					<div :class="item.last?.result === 'failed' ? 'bad-text' : 'muted'" :title="item.last ? scheduleRunMessage(item.last.result, item.last.reason) : undefined">
 						{{
 							item.last
 								? `上次 ${when(item.last.at, clock)} · ${item.last.result === 'done' ? '保存 ' + item.last.saved + ' 人' : '部分失败'}`
@@ -153,7 +154,7 @@ function sourceText(item: Schedule) {
 				<template v-else>已删除的规则</template>
 				<span class="small muted"> · {{ accounts[run.account]?.name ?? '已移除的账号' }}</span>
 			</span>
-			<span class="small muted ellipsis" :title="run.reason">{{ run.reason }}</span>
+			<span class="small muted ellipsis" :title="scheduleRunMessage(run.state, run.reason)">{{ scheduleRunMessage(run.state, run.reason) }}</span>
 			<span class="tag" :class="RUN_STATES[run.state][1]">{{ RUN_STATES[run.state][0] }}</span>
 		</div>
 		<p v-if="!history.length" class="empty">暂无运行记录</p>

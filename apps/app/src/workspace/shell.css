@@ -3,7 +3,9 @@
 	isolation: isolate;
 	display: grid;
 	grid-template-columns: var(--rail) minmax(0, 1fr);
-	min-height: 100vh;
+	grid-template-rows: minmax(0, 1fr);
+	height: 100vh;
+	height: 100dvh;
 }
 :where(.app, .drawer, .modal) a {
 	color: inherit;
@@ -52,10 +54,7 @@ html[data-theme='mono'] .workspace-aurora {
 	transform: perspective(900px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y)) translateY(-2px);
 }
 .rail {
-	position: sticky;
-	top: 0;
-	align-self: start;
-	height: 100vh;
+	position: relative;
 	z-index: 6;
 }
 .rail-inner {
@@ -73,7 +72,7 @@ html[data-theme='mono'] .workspace-aurora {
 	transition: width .28s var(--ease), box-shadow .28s;
 }
 .rail:hover .rail-inner,
-.rail:focus-within .rail-inner {
+.rail:has(:focus-visible) .rail-inner {
 	width: 216px;
 	box-shadow: var(--shadow);
 }
@@ -106,7 +105,7 @@ html[data-theme='mono'] .workspace-aurora {
 	transition: opacity .2s;
 }
 .rail:hover .rail-label,
-.rail:focus-within .rail-label {
+.rail:has(:focus-visible) .rail-label {
 	opacity: 1;
 }
 .rail-label b,
@@ -182,7 +181,13 @@ html[data-theme='mono'] .workspace-aurora {
 }
 .main {
 	min-width: 0;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
+.app[inert] > .main,
+.main:has(.lead-drawer[open]) { overflow-y: hidden; }
+.main:focus-visible { outline-offset: -2px; }
 .top {
 	min-height: 64px;
 	padding: 8px 28px;
@@ -277,17 +282,15 @@ html[data-theme='mono'] .workspace-aurora {
 	background: linear-gradient(135deg, #f5f8ff 50%, #2563ff 50%);
 }
 .top .top-new {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
 	box-shadow: var(--glow);
 }
+.top-actions { flex-wrap: wrap; justify-content: flex-end; }
+.top > :first-child { flex: none; }
 @media (max-width: 760px) {
-	.app { grid-template-columns: minmax(0, 1fr); }
-	.rail { position: relative; height: auto; }
+	.app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 	.rail-inner,
 	.rail:hover .rail-inner,
-	.rail:focus-within .rail-inner {
+	.rail:has(:focus-visible) .rail-inner {
 		position: relative;
 		width: 100%;
 		flex-direction: row;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import Avatar from './Avatar.vue';
 import { RUN_STATES, when, type Account, type Schedule, type ScheduleRun } from './model';
+import { scheduleRunMessage } from './taskDisplay';
 
 defineProps<{
 	runs: ScheduleRun[];
@@ -21,7 +22,7 @@ defineProps<{
 				<div style="min-width: 0">
 					<b>{{ schedules[run.schedule]?.name ?? '已删除的规则' }}</b>
 					<span class="muted small"> · {{ accounts[run.account]?.name ?? '已移除的账号' }}</span>
-					<p class="muted small ellipsis">{{ run.reason }}</p>
+					<p class="muted small ellipsis">{{ scheduleRunMessage(run.state, run.reason) }}</p>
 				</div>
 			</div>
 			<span class="tag" :class="RUN_STATES[run.state][1]">{{ RUN_STATES[run.state][0] }}</span>

@@ -117,5 +117,4 @@ function openRow(event: MouseEvent, id: number) {
 .task-bar { margin-block: 5px 3px; }
 .task-bar i { background: var(--grad); }
 .schedule-chip { max-width: 100%; padding: 1px 7px; font-size: 11px; }
-.schedule-chip svg { flex: none; }
 </style>

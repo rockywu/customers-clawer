@@ -72,13 +72,17 @@ function openRow(event: MouseEvent, lead: Lead) {
 	patch({ open: String(lead.id) });
 }
 const sentinel = ref<HTMLElement>();
+const autoLoad = 'IntersectionObserver' in window;
+function loadMore() {
+	leadLimit.value = Math.min(leadLimit.value + 30, filteredLeads.value.length);
+}
 watch(sentinel, (element, _, cleanup) => {
-	if (!element) return;
+	if (!element || !autoLoad) return;
 	const observer = new IntersectionObserver(
 		([entry]) => {
-			if (entry.isIntersecting) leadLimit.value += 30;
+			if (entry.isIntersecting && entry.target === sentinel.value) loadMore();
 		},
-		{ rootMargin: '160px' },
+		{ root: element.closest('main'), rootMargin: '160px 0px' },
 	);
 	observer.observe(element);
 	cleanup(() => observer.disconnect());
@@ -232,7 +236,8 @@ function exportLeads() {
 		</table>
 		<p v-if="!filteredLeads.length" class="empty">{{ ready ? '没有符合条件的客户' : '正在读取线索…' }}</p>
 		<div v-else-if="leadLimit < filteredLeads.length" ref="sentinel" :key="leadLimit" class="sentinel">
-			正在加载更多…
+			<span v-if="autoLoad">正在加载更多…</span>
+			<button v-else type="button" class="btn sm" @click="loadMore">加载更多客户</button>
 		</div>
 		<div v-else class="sentinel">已经到底了</div>
 	</section>

@@ -21,14 +21,17 @@ const visiblePassword = ref<'current' | 'new' | null>(null);
 const change = ref(false);
 const busy = ref(false);
 const reason = ref('');
+const loginFailed = ref(false);
 const previewNotice = '这里只预览登录页，请在桌面应用中登录。';
 let revision = 0;
 let timer: ReturnType<typeof setTimeout>;
+let mounted = true;
 function reset() {
   password.value = '';
   newPassword.value = '';
   visiblePassword.value = null;
   change.value = false;
+  loginFailed.value = false;
   current.value = null;
 }
 function updatePreviewLogin() {
@@ -71,13 +74,13 @@ async function sync() {
   } catch {
     if (version === revision) {
       reset();
-      reason.value = '暂时无法核验软件登录状态。';
+      reason.value = '暂时无法核验登录状态，可以重新登录。';
     }
   }
 }
 async function poll() {
   await sync();
-  timer = setTimeout(poll, 1000);
+  if (mounted) timer = setTimeout(poll, 1000);
 }
 watch(usernameInput, input => input?.focus(), { flush: 'post' });
 onMounted(() => {
@@ -85,6 +88,7 @@ onMounted(() => {
   else window.addEventListener('hashchange', updatePreviewLogin);
 });
 onUnmounted(() => {
+  mounted = false;
   ++revision;
   clearTimeout(timer);
   if (!desktop) window.removeEventListener('hashchange', updatePreviewLogin);
@@ -107,6 +111,7 @@ async function login() {
     password.value = '';
     newPassword.value = '';
     change.value = false;
+    loginFailed.value = false;
   } catch (error) {
     const message = String(error);
     if (message.includes('设置新密码')) {
@@ -114,6 +119,7 @@ async function login() {
       reason.value = '首次登录或密码已重置，请设置新密码。';
     } else {
       reason.value = loginMessage(message);
+      loginFailed.value = true;
     }
   } finally { busy.value = false; }
 }
@@ -131,8 +137,11 @@ async function logout() {
 </script>
 <template>
 	<component v-if="Workbench && showWorkbench" :is="Workbench" @close="showWorkbench = false" />
-	<button v-else-if="Workbench && !current && !desktop && !previewLogin" class="btn" @click="showWorkbench = true">{{ workbenchLabel }}</button>
-	<Workspace v-if="!(Workbench && showWorkbench) && ((!desktop && !previewLogin) || current)" :key="current?.sessionId ?? 'layout'" :username="current?.username ?? 'rocky'" :session-id="current?.sessionId" :script-version="current?.scriptVersion" :preview="preview" :can-logout="desktop" @logout="logout" />
+	<Workspace v-if="!showWorkbench && ((!desktop && !previewLogin) || current)" :key="current?.sessionId ?? 'layout'" :username="current?.username ?? 'rocky'" :session-id="current?.sessionId" :script-version="current?.scriptVersion" :preview="preview" :can-logout="desktop" @logout="logout">
+		<template v-if="Workbench && !desktop" #preview-tools>
+			<button type="button" class="btn sm" @click="showWorkbench = true">{{ workbenchLabel }}</button>
+		</template>
+	</Workspace>
 	<main v-else-if="!showWorkbench" class="signin-screen">
 		<WorkspaceBackground />
 		<form class="card signin" aria-labelledby="signin-heading" @submit.prevent="login">
@@ -163,7 +172,7 @@ async function logout() {
 			<p v-if="reason" class="signin-error" role="alert"><Icon name="alert" :size="14" />{{ reason }}</p>
 			<button type="submit" class="btn primary signin-submit" :disabled="busy" :aria-busy="busy">
 				<span v-if="busy" class="signin-spinner" aria-hidden="true"></span>
-				{{ busy ? '正在登录…' : change ? '修改密码并登录' : '登录' }}
+				{{ busy ? '正在登录…' : change ? '修改密码并登录' : loginFailed ? '重试登录' : '登录' }}
 			</button>
 			<p class="signin-note">{{ previewLogin ? '当前为界面预览，不会提交账号或密码。' : '请使用管理员分配的软件账号。' }}</p>
 		</form>

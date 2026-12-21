@@ -4,6 +4,7 @@ import Avatar from './workspace/Avatar.vue';
 import Icon from './workspace/Icon.vue';
 import WorkspaceBackground from './workspace/WorkspaceBackground.vue';
 import WorkspaceDialog from './workspace/WorkspaceDialog.vue';
+import WorkspaceFeedback from './workspace/WorkspaceFeedback.vue';
 import Home from './workspace/pages/Home.vue';
 import Accounts from './workspace/pages/Accounts.vue';
 import Tasks from './workspace/pages/Tasks.vue';
@@ -52,6 +53,7 @@ const route = ref(currentRoute());
 const page = computed(() => route.value.page);
 const query = computed(() => route.value.query);
 const taskId = computed(() => route.value.taskId);
+const workspaceScroll = ref<HTMLElement>();
 function setHash(hash: string, replace = false) {
 	if (replace) location.replace(hash);
 	else {
@@ -67,7 +69,7 @@ function patch(params: Query, replace = false) {
 }
 function updateRoute() {
 	const next = currentRoute();
-	if (next.page !== page.value || next.taskId !== taskId.value) window.scrollTo(0, 0);
+	if (next.page !== page.value || next.taskId !== taskId.value) workspaceScroll.value?.scrollTo(0, 0);
 	route.value = next;
 }
 onMounted(() => window.addEventListener('hashchange', updateRoute));
@@ -78,8 +80,8 @@ function closeDialog() {
 }
 const {
 	accounts, busy, clock, data, issues, live, openSchedule, ready, removeSchedule, replacement,
-	running, runSchedule, savedDraft, saveDraft, schedulePrefill, schedules, startTask, status, storeSchedule,
-} = provideWorkspace(props, { page, taskId, query, navigate, patch, closeDialog });
+	refresh, refreshing, refreshError, refreshStalled, running, runSchedule, savedDraft, saveDraft, schedulePrefill, schedules, startTask, storeSchedule,
+} = provideWorkspace(props, { page, taskId, query, navigate, showTask: id => setHash(taskHref(id)), patch, closeDialog });
 const dialogOpen = computed(() => Boolean(
 	(page.value === 'accounts' && (query.value.add === '1' || [query.value.fix, query.value.open].some(id => id && Object.hasOwn(accounts.value, id) && !accounts.value[id].removed))) ||
 	(page.value === 'tasks' && query.value.new && ready.value &&
@@ -156,13 +158,17 @@ watch(dialogKey, () => { replacement.value = undefined; });
 			</div>
 		</aside>
 
-		<main class="main">
+		<main ref="workspaceScroll" class="main" aria-labelledby="workspace-title" tabindex="0">
 			<header class="top">
 				<div>
 					<div class="eyebrow">{{ taskId ? `MISSION · ${taskId}` : `${pageNames[page]} · ${localDateTime(headerClock)}` }}</div>
-					<h1>{{ taskId ? `任务 #${taskId}` : PAGES[page][0] }}</h1>
+					<h1 id="workspace-title">{{ taskId ? `任务 #${taskId}` : PAGES[page][0] }}</h1>
 				</div>
 				<div class="top-actions">
+					<slot name="preview-tools" />
+					<button v-if="live" type="button" class="btn sm" :disabled="refreshing || refreshStalled" :aria-busy="refreshing" @click="refresh">
+						<Icon name="refresh" :size="15" />{{ refreshStalled ? '等待读取恢复' : refreshing ? '正在刷新…' : '刷新数据' }}
+					</button>
 					<a class="live-pill" :class="{ active: running.length }" href="#/tasks?state=running">
 						<i aria-hidden="true"></i>{{ running.length }} 个任务运行中
 					</a>
@@ -177,8 +183,9 @@ watch(dialogKey, () => { replacement.value = undefined; });
 			</header>
 
 			<div class="content">
-				<p v-if="status && !dialogOpen" class="bad-text" role="status">{{ status }}</p>
-				<TaskDetail v-if="taskId" :key="taskId" :id="taskId" />
+				<WorkspaceFeedback v-if="!dialogOpen && (page !== 'leads' || query.open === undefined || !ready)" />
+				<p v-if="live && !ready" class="muted" role="status">{{ refreshError ? '工作区尚未加载。' : '正在加载工作区…' }}</p>
+				<TaskDetail v-else-if="taskId" :key="taskId" :id="taskId" />
 				<Settings v-else-if="page === 'settings'">
 					<template v-if="canLogout" #logout>
 						<button class="btn sm danger" type="button" @click="$emit('logout')"><Icon name="logout" :size="14" />退出登录</button>
@@ -203,7 +210,6 @@ watch(dialogKey, () => { replacement.value = undefined; });
 		:live="live"
 		:session-id="sessionId"
 		:busy="busy"
-		:status="status"
 		:prefill="schedulePrefill"
 		@close="closeDialog"
 		@navigate="navigate"

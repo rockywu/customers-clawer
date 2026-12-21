@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import Icon from './Icon.vue';
+import WorkspaceFeedback from './WorkspaceFeedback.vue';
 import { PLATFORMS, type Account, type Platform } from './model';
 import { useWorkspace } from './useWorkspace';
 
 const props = defineProps<{ account?: Account }>();
 const emit = defineEmits<{ close: [] }>();
-const { addAccount, busy, live, navigate, patch, query, status, verify, visibleAccounts } = useWorkspace();
+const { addAccount, busy, live, navigate, patch, query, verify, visibleAccounts } = useWorkspace();
 const adding = computed(() => query.value.add === '1');
 const platform = computed<Platform>(() => props.account?.platform ?? (query.value.pf === 'kuaishou' ? 'kuaishou' : 'douyin'));
 const mode = computed(() => {
@@ -21,7 +22,7 @@ const title = computed(() => adding.value ? '添加平台账号' : mode.value ==
 const browserAction = computed(() => mode.value === 'captcha' && !adding.value ? '打开账号专用浏览器'
 	: mode.value === 'check' && !adding.value ? '打开浏览器并核验' : `打开${PLATFORMS[platform.value]}登录页`);
 const stage = computed(() => tracked.value?.loginStage);
-const verifiedBefore = computed(() => adding.value ? 0 : Number(query.value.verifiedBefore ?? 0));
+const verifiedBefore = computed(() => Number(query.value.verifiedBefore ?? 0));
 const complete = computed(() => tracked.value?.state === 'ok' && tracked.value.verified > verifiedBefore.value && stage.value === '授权成功');
 const steps = ['打开登录页', '扫码登录', '读取账号资料', '核验账号'];
 const loginStages = ['请在 Chrome 官方页面登录并确认设备', '请在 Chrome 官方页面确认设备', '请在 Chrome 的抖音页面扫码登录', '请返回官方登录页'];
@@ -84,7 +85,8 @@ function openDetails() {
 			<div class="browser-heading"><Icon name="screen" :size="16" />{{ PLATFORMS[platform] }} · 账号专用浏览器</div>
 			<div class="browser-instructions" role="status">
 				<b>{{ instruction }}</b>
-			<p v-if="stage && stage !== '授权成功'">{{ stage }}</p>
+				<p v-if="!waiting && !complete">请确认平台网页已完成登录或验证，再重试。</p>
+				<p v-else-if="active && stage && loginStages.includes(stage)">{{ stage }}</p>
 				<p v-if="waiting && !complete">登录或验证请在平台网页完成。没有收到新的状态时，此处不会自动跳到下一步。</p>
 			</div>
 		</div>
@@ -95,12 +97,15 @@ function openDetails() {
 			</li>
 		</ol>
 	</div>
-	<p v-if="status" role="status" class="bad-text account-modal-status">{{ status }}</p>
+	<WorkspaceFeedback class="account-modal-status" />
 	<footer class="account-modal-foot">
 		<button class="btn" @click="emit('close')">{{ started ? '关闭' : '取消' }}</button>
 		<button v-if="!started" class="btn primary" :disabled="!live || busy || account?.state === 'running'" @click="launch">
 			<Icon name="screen" :size="16" />{{ busy ? '正在请求打开浏览器…' : browserAction }}
 		</button>
-		<button v-else-if="tracked" class="btn primary" @click="openDetails">查看账号详情</button>
+		<template v-else>
+			<button v-if="tracked && !waiting && !complete" class="btn primary" :disabled="!live || busy" @click="verify(tracked, mode)">重试核验</button>
+			<button v-if="tracked" class="btn" :class="{ primary: waiting || complete }" @click="openDetails">查看账号详情</button>
+		</template>
 	</footer>
 </template>

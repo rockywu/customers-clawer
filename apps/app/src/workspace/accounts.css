@@ -4,7 +4,6 @@
 .accounts-toolbar > .seg {
 	flex: none;
 }
-.accounts-toolbar .btn, .account-modal-foot .primary { display: inline-flex; align-items: center; gap: 6px; }
 .platform-pill {
 	--platform-ink: var(--accent-text);
 	display: inline-flex;
@@ -209,7 +208,6 @@ html[data-theme='neon'] .acc-card.hud::after {
 .lflow.has-steps { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
 .lbrowser { border: 1px solid var(--line-2); border-radius: 14px; overflow: hidden; background: var(--field); }
 .browser-heading { display: flex; align-items: center; gap: 7px; padding: 8px 12px; color: var(--muted); background: var(--panel-hi); }
-.browser-heading svg { flex: none; }
 .browser-instructions { display: grid; justify-items: center; text-align: center; gap: 8px; padding: 24px 16px; }
 .browser-instructions p { color: var(--muted); font-size: 12px; }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }

@@ -80,7 +80,7 @@ const descriptions = {
 .identity { grid-column: span 2; }
 .settings-group { min-width: 0; }
 .settings-group > header { padding-bottom: 14px; flex-wrap: wrap; }
-.settings-group > header :slotted(button) { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.settings-group > header :slotted(button) { margin-left: auto; }
 .setting-row { display: flex; align-items: center; gap: 14px; padding: 15px 20px; border-top: 1px solid var(--line); }
 .setting-copy { min-width: 0; flex: 1; }
 .setting-copy p { margin-top: 4px; }

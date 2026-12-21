@@ -4,6 +4,7 @@ import Avatar from '../Avatar.vue';
 import Icon from '../Icon.vue';
 import { ACCOUNT_STATES, MODES, PLATFORMS, accountIssue, localDateTime, progress, type Account, type Platform } from '../model';
 import { useWorkspace } from '../useWorkspace';
+import { taskStage } from '../taskDisplay';
 
 const { accounts, data, moveAccount, navigate, openAccountFix, patch, query, running, visibleAccounts } = useWorkspace();
 const platforms = Object.keys(PLATFORMS) as Platform[];
@@ -126,12 +127,12 @@ function clearDrag() {
 				</div>
 				<template v-if="a.state === 'running'">
 					<div v-for="task in [currentTasks.get(a.id)].filter(item => !!item)" :key="task.id" class="acc-run">
-						<p class="small muted ellipsis" :title="`${MODES[task.mode]} · ${task.stage}`">{{ MODES[task.mode] }} · {{ task.stage }}</p>
+						<p class="small muted ellipsis" :title="`${MODES[task.mode]} · ${taskStage(task)}`">{{ MODES[task.mode] }} · {{ taskStage(task) }}</p>
 						<div class="bar" role="progressbar" aria-label="获客进度" :aria-valuemax="task.target" :aria-valuenow="Math.min(task.saved, task.target)">
 							<i :style="{ width: progress(task) }"></i>
 						</div>
 					</div>
-					<p v-if="!currentTasks.has(a.id) && a.loginStage" class="acc-run small muted ellipsis">{{ a.loginStage }}</p>
+					<p v-if="!currentTasks.has(a.id) && a.loginStage" class="acc-run small muted ellipsis">正在核验账号，请留意专用浏览器窗口。</p>
 				</template>
 				<div class="stats">
 					<div v-if="typeof a.today === 'number'"><b>{{ a.today }}</b><small>今日线索</small></div>
@@ -141,7 +142,7 @@ function clearDrag() {
 				<div class="acc-foot">
 					<span v-if="a.state === 'relogin'" class="bad-text">登录已失效，请重新登录</span>
 					<span v-else-if="a.state === 'captcha'" class="acc-warning">需在浏览器里完成平台验证</span>
-					<span v-else-if="a.state === 'unverified'">{{ a.loginStage || '尚未核验' }}</span>
+					<span v-else-if="a.state === 'unverified'">{{ a.loginStage ? '上次核验未完成，请重试。' : '尚未核验' }}</span>
 					<span v-else-if="a.verified">最近核验 {{ localDateTime(a.verified) }}</span>
 					<span class="acc-actions">
 						<button

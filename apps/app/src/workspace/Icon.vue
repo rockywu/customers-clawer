@@ -21,6 +21,7 @@ const ICON = {
 	radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="m12 12 6.4-6.4"/><circle cx="12" cy="12" r="1"/>',
 	x: '<path d="M6 6l12 12M18 6 6 18"/>',
 	back: '<path d="m14 6-6 6 6 6"/>',
+	refresh: '<path d="M20 10a8 8 0 1 0-1.8 7.6M20 5v5h-5"/>',
 };
 
 defineProps<{ name: keyof typeof ICON; size?: number; filled?: boolean }>();
@@ -28,6 +29,7 @@ defineProps<{ name: keyof typeof ICON; size?: number; filled?: boolean }>();
 
 <template>
 	<svg
+		class="ui-icon"
 		viewBox="0 0 24 24"
 		:width="size"
 		:height="size"
@@ -40,3 +42,7 @@ defineProps<{ name: keyof typeof ICON; size?: number; filled?: boolean }>();
 		v-html="ICON[name]"
 	/>
 </template>
+
+<style scoped>
+.ui-icon { display: block; flex: none; }
+</style>

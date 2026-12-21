@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, toRaw } from 'vue';
+import { computed, onMounted, ref, toRaw } from 'vue';
+import WorkspaceFeedback from './WorkspaceFeedback.vue';
 import NewTaskForm from './NewTaskForm.vue';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
@@ -38,7 +39,6 @@ const props = defineProps<{
 	live: boolean;
 	sessionId?: string;
 	busy: boolean;
-	status: string;
 }>();
 const emit = defineEmits<{
 	close: [];
@@ -227,11 +227,6 @@ function keyboard(event: KeyboardEvent) {
 		first.focus();
 	}
 }
-const oldOverflow = document.body.style.overflow;
-document.body.style.overflow = 'hidden';
-onUnmounted(() => {
-	document.body.style.overflow = oldOverflow;
-});
 </script>
 
 <template>
@@ -263,16 +258,19 @@ onUnmounted(() => {
 		<AccountDrawer v-if="page === 'accounts' && account" :account="account" v-model:confirm-removal="confirmAccountRemoval" @close="$emit('close')" />
 
 		<NewTaskForm v-else-if="taskDraft" :initial="taskDraft" :accounts="availableAccounts" :clone-id="original?.id"
-			:clone-send="original?.config?.ai?.send" :session-id="sessionId" :live="live" :busy="busy" :status="status"
+			:clone-send="original?.config?.ai?.send" :session-id="sessionId" :live="live" :busy="busy"
 			:entry-platform="entryPlatform" :entry-mode="entryMode"
 			@entry="$emit('patch', { pf: $event[0], way: $event[1] })"
 			@close="$emit('close')" @start="$emit('start', $event)" @draft="$emit('draft', $event)"
-			@schedule="$emit('schedule', $event)" />
+			@schedule="$emit('schedule', $event)">
+			<template #feedback><WorkspaceFeedback /></template>
+		</NewTaskForm>
 
 		<NewTaskForm v-else :initial="scheduleFields" :accounts="availableAccounts"
 			:schedule-title="isNewSchedule ? '新建定时任务' : '编辑定时任务'"
-			:session-id="sessionId" :live="live" :busy="busy" :status="error || status"
+			:session-id="sessionId" :live="live" :busy="busy" :validation-error="error"
 			@close="cancelSchedule" @save-schedule="saveSchedule">
+			<template #feedback><WorkspaceFeedback /></template>
 			<template #header>
 				<span class="small muted">启用</span>
 				<button
@@ -290,7 +288,7 @@ onUnmounted(() => {
 			</template>
 			<template #rules="{ selected }">
 				<fieldset class="schedule-section">
-					<legend><Icon name="clock" :size="15" /> 什么时候运行</legend>
+					<legend><span class="icon-label"><Icon name="clock" :size="15" />什么时候运行</span></legend>
 					<div class="seg" role="group" aria-label="运行频率">
 						<button
 							v-for="[key, label] in ruleTypes"
@@ -374,7 +372,7 @@ onUnmounted(() => {
 					</label>
 				</fieldset>
 				<fieldset class="schedule-section">
-					<legend><Icon name="alert" :size="15" /> 遇到情况时</legend>
+					<legend><span class="icon-label"><Icon name="alert" :size="15" />遇到情况时</span></legend>
 					<p class="form-group">电脑关机、休眠或软件未登录而错过时间点</p>
 					<div class="radio-cards" role="group" aria-label="错过时间点">
 						<button
@@ -421,7 +419,7 @@ onUnmounted(() => {
 					</p>
 				</fieldset>
 				<div class="schedule-section preview">
-					<b><Icon name="clock" :size="15" /> 接下来 5 次运行</b>
+					<b class="icon-label"><Icon name="clock" :size="15" />接下来 5 次运行</b>
 					<ol v-if="selected.length && nextRuns.length">
 						<li v-for="time in nextRuns" :key="time">
 							{{ when(time, now) }} ·
@@ -475,7 +473,7 @@ onUnmounted(() => {
 .schedule-drawer { width: min(760px, 94vw); }
 .schedule-drawer :deep(.schedule-head h2) { font-size: 18px; }
 .schedule-section { margin: 0 0 16px; }
-.schedule-section svg { vertical-align: -2px; color: var(--accent-text); }
+.schedule-section .icon-label > svg { color: var(--accent-text); }
 .schedule-run { display: inline-flex; align-items: center; gap: 5px; }
 .schedule-confirm-delete { border-color: var(--bad); background: var(--bad-soft); }
 .schedule-footer-spacer { flex: 1; }

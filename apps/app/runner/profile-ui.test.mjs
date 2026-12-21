@@ -94,11 +94,15 @@ test('profile preview, editing, late answers, draft, schedule, leads and CSV', {
     assert.equal(await page.evaluate(()=>window.calls),2);
     const details=panel.locator('details');
     if(!await details.evaluate(element=>element.open))await panel.getByText('查看建议和评分说明').click();
+    const expectPreviewError=async()=>{
+      await page.getByText('未取得 AI 分析结果，原描述已保留。本次可能已计费，请核对用量后再试。',{exact:true}).waitFor();
+      assert.equal(await page.getByText(/预览失败/).count(),0,'不应显示原始预览错误');
+    };
     await page.evaluate(()=>window.fail=true);
     await click('重新整理');
-    await page.getByText(/预览失败/).waitFor();
+    await expectPreviewError();
     await click('重试');
-    await page.getByText(/预览失败/).waitFor();
+    await expectPreviewError();
     await panel.getByText('自定义 · 最低 75 分').waitFor();
     await click('确认并保存草稿');
     await page.waitForFunction(()=>window.actions.length>0);
@@ -113,7 +117,7 @@ test('profile preview, editing, late answers, draft, schedule, leads and CSV', {
     await panel.getByText('自定义 · 最低 75 分').waitFor();
     await target.fill('找有装修意愿的人');
     await click(optimize);
-    await page.getByText(/预览失败/).waitFor();
+    await expectPreviewError();
     await click('按原描述筛选');
     assert.equal(await target.inputValue(),'找有装修意愿的人');
     await page.getByText('按原描述筛选，不使用整理后的画像或最低分。').waitFor();

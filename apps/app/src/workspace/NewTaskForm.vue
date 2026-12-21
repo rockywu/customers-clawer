@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, toRaw, watch } from 'vue';
+import { workspaceError } from './workspaceError';
 import type { CustomerProfile } from '../../runner/profile';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
@@ -16,7 +17,7 @@ const props = defineProps<{
 	sessionId?: string;
 	live: boolean;
 	busy: boolean;
-	status: string;
+	validationError?: string;
 	entryPlatform?: Platform;
 	entryMode?: Mode;
 	scheduleTitle?: string;
@@ -137,7 +138,7 @@ async function analyze(force = false) {
 		raw.value = false;
 		voided.value = false;
 	} catch (reason) {
-		if (current()) previewError.value = String(reason);
+		if (current()) previewError.value = workspaceError(reason, 'profile');
 	} finally {
 		if (current()) scanning.value = false;
 	}
@@ -276,7 +277,7 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 		<slot name="name" />
 		<div class="nt-left">
 			<div v-if="scheduleTitle" class="nt-section schedule-entry">
-				<div class="nt-field-head"><strong><Icon name="radar" :size="15" /> 找客内容</strong></div>
+				<div class="nt-field-head"><strong class="icon-label"><Icon name="radar" :size="15" />找客内容</strong></div>
 				<div class="schedule-entry-groups">
 					<div class="form-group">平台
 						<div class="seg" role="group" aria-label="平台">
@@ -428,7 +429,8 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 		</div>
 		<slot name="rules" :selected="selected" />
 	</div>
-	<div v-if="error || status" class="nt-submit-error bad-text small" role="status">{{ error || status }}</div>
+	<div v-if="error || validationError" class="nt-submit-error bad-text small" role="status">{{ error || validationError }}</div>
+	<slot name="feedback" />
 	<footer v-if="scheduleTitle" class="nt-footer schedule-footer">
 		<slot name="actions" />
 		<button class="btn sm" @mousedown.prevent @click="$emit('close')">取消</button>
@@ -531,15 +533,14 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 .nt-summary-value { flex: 1; min-width: 0; }
 .nt-summary-line button { flex: none; }
 .nt-submit-error { padding: 8px 26px; background: var(--bad-soft); }
+:slotted(.workspace-feedback) { padding: 8px 26px; }
 .nt-footer { flex-wrap: wrap; justify-content: flex-end; padding-block: 16px; border-top: 1px solid var(--line); }
 .nt-footer-summary { display: flex; flex: 1 1 270px; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 auto 0 0; padding: 0; list-style: none; }
-.nt-footer .primary { display: inline-flex; align-items: center; gap: 7px; }
 .nt-send { border-color: var(--warn); background: var(--warn-soft); color: var(--warn-text); }
 .schedule-head, .schedule-footer { flex: none; }
 .schedule-body { display: block; flex: 1; padding: 20px 24px; }
 .schedule-body .nt-left, .schedule-body .nt-right { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 16px 0; }
 .schedule-body .nt-section { padding: 0; border: 0; background: transparent; }
-.schedule-body .nt-field-head strong, .schedule-entry .seg button { display: inline-flex; align-items: center; gap: 5px; }
 .schedule-entry { margin-bottom: 14px; }
 .schedule-entry-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .schedule-entry-groups .form-group { display: grid; gap: 6px; }
