@@ -272,8 +272,8 @@ details.fold .fb{padding:0 20px 18px;animation:viewIn .35s var(--ease)}
 .kpi:hover{border-color:rgba(var(--accent-rgb),.35)}
 .kpi b{display:block;font:700 30px/1.25 var(--mono);margin:6px 0 2px}
 .sum-row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:16px;margin-bottom:16px}
-.lg{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
-.lg.hi,.days i.hi{background:var(--ok)}.lg.mid,.days i.mid{background:var(--accent)}.lg.lo,.days i.lo{background:var(--line-2)}
+.legend-dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+.legend-dot.hi,.days i.hi{background:var(--ok)}.legend-dot.mid,.days i.mid{background:var(--accent)}.legend-dot.lo,.days i.lo{background:var(--line-2)}
 .days{display:flex;align-items:flex-end;gap:12px;height:150px;padding:10px 20px 0}
 .days button{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;gap:2px;border:0;background:none;padding:0;cursor:pointer;border-radius:6px;transition:background .2s}
 .days button:hover{background:rgba(var(--accent-rgb),.06)}
@@ -444,7 +444,7 @@ html[data-theme="light"] .scrim{background:rgba(20,30,60,.25)}
 .mini-verify svg{filter:drop-shadow(0 0 12px #ffb547)}
 .mini-idle{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:6px;color:#7d87a3;font-size:12.5px;background:radial-gradient(circle,#121a2e,#070a12)}
 /* 多任务：任务条 + 平铺 */
-.mini.grid{width:640px}
+.mini.tiled{width:640px}
 .mini-tabs{display:none;gap:4px;padding:6px;background:#0d1322;border-bottom:1px solid rgba(255,255,255,.06);overflow-x:auto;scrollbar-width:none}
 .mini.multi:not(.collapsed):not(.grid) .mini-tabs{display:flex}
 .mt{flex:none;display:flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:7px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:#9aa6c4;font-size:11.5px;cursor:pointer}
@@ -457,8 +457,8 @@ html[data-theme="light"] .scrim{background:rgba(20,30,60,.25)}
 .mt.q{border-style:dashed;color:#7d87a3}
 .mg.q{display:grid;place-content:center;color:#7d87a3;font-size:12px;border-style:dashed;min-height:80px}
 .mini-grid{display:none;grid-template-columns:1fr 1fr;gap:6px;padding:6px;background:#070a12}
-.mini.grid:not(.collapsed) .mini-grid{display:grid}
-.mini.grid .mini-view{display:none}
+.mini.tiled:not(.collapsed) .mini-grid{display:grid}
+.mini.tiled .mini-view{display:none}
 .mg{display:block;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;background:#0b0f19;padding:0;color:inherit;text-align:left;cursor:pointer;font:inherit}
 .mg:hover{border-color:rgba(34,228,255,.5)}
 .mg.attn{border-color:#ffb547;box-shadow:0 0 12px rgba(255,181,71,.35)}
@@ -650,7 +650,7 @@ html[data-theme="light"] .entry.kuaishou{color:#d45a00}
 .dy.live .host{display:block}
 .mini-bar #miniGrid{display:none}
 .mini.multi #miniGrid{display:grid}
-.mini.grid #miniGrid{color:#22e4ff;background:rgba(34,228,255,.12)}
+.mini.tiled #miniGrid{color:#22e4ff;background:rgba(34,228,255,.12)}
 .ov.still .drawer,.ov.still .modal,.ov.still .scrim{animation:none}
 #toasts{position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:100;display:grid;gap:8px;justify-items:center}
 .toast{display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:12px;background:var(--panel-solid);border:1px solid var(--line-2);box-shadow:var(--shadow),0 0 0 1px rgba(var(--accent-rgb),.12);font-size:13.5px;animation:toastIn .35s var(--ease) both;max-width:560px}
@@ -1532,7 +1532,7 @@ function viewLeadSummary() {
     <a class="card hud kpi" href="#/leads?state=unseen"><span class="eyebrow">还没看过</span><b class="countup" data-to="${unseen}">0</b><span class="small muted">点开详情后自动标为已看</span></a>
   </div>
   <div class="sum-row">
-    <section class="card"><div class="card-h"><h3>最近 7 天</h3><span class="small muted" style="margin-left:auto;display:flex;gap:12px"><span><i class="lg hi"></i>80 分以上</span><span><i class="lg mid"></i>60–79 分</span><span><i class="lg lo"></i>无匹配分</span></span></div>
+    <section class="card"><div class="card-h"><h3>最近 7 天</h3><span class="small muted" style="margin-left:auto;display:flex;gap:12px"><span><i class="legend-dot hi"></i>80 分以上</span><span><i class="legend-dot mid"></i>60–79 分</span><span><i class="legend-dot lo"></i>无匹配分</span></span></div>
       <div class="days">${days.map((x) => `<button data-href="#/leads?d=${x.d}" title="${when(dayStart(now, -x.d)).split(' ')[0]}：${x.n} 位，80 分以上 ${x.hi} 位"><span class="small mono" style="color:var(--muted)">${x.n || ''}</span><i class="lo" style="height:${x.lo / dmax * 100}%"></i><i class="mid" style="height:${x.mid / dmax * 100}%"></i><i class="hi" style="height:${x.hi / dmax * 100}%"></i></button>`).join('')}</div>
       <div class="days-x">${days.map((x) => `<span>${x.d === 0 ? '今天' : x.d === 1 ? '昨天' : `${dayStart(now, -x.d).getMonth() + 1}/${dayStart(now, -x.d).getDate()}`}</span>`).join('')}</div></section>
     <section class="card"><div class="card-h"><h3>今天的匹配分分布</h3></div>${hist(today)}</section>
@@ -2301,7 +2301,7 @@ function syncMini(newC) {
   $('#miniDy').style.visibility = idle ? 'hidden' : '';
   $('#miniStatusWrap').hidden = idle;
   if (idle) {
-    ui.mini.grid = false; mini.classList.remove('multi', 'grid'); miniMulti();
+    ui.mini.grid = false; mini.classList.remove('multi', 'tiled'); miniMulti();
     $('#miniTitle').textContent = '任务画面';
     $('#miniIdle').innerHTML = `${icon('screen', 28)}<div>当前没有运行中的任务</div>`;
     $('#miniBadge').hidden = true; $('#miniVerify').hidden = true; return;
@@ -2309,7 +2309,7 @@ function syncMini(newC) {
   const runs = miniRuns(), attn = runs.filter(needsHand);
   mini.classList.toggle('multi', runs.length > 1);
   if (runs.length < 2) ui.mini.grid = false;
-  mini.classList.toggle('grid', !!ui.mini.grid);
+  mini.classList.toggle('tiled', !!ui.mini.grid);
   $('#miniGrid').setAttribute('aria-pressed', !!ui.mini.grid);
   $('#miniTitle').textContent = ui.mini.grid || (ui.mini.collapsed && runs.length > 1) ? `${runs.length} 个任务运行中${attn.length ? ` · ${attn.length} 个需要处理` : ''}` : `任务 #${t.id} · ${PF[t.pf]}${WAYS[t.way].replace('找客', '')} · ${acc(t.acc).name}`;
   miniMulti();
