@@ -179,7 +179,9 @@ async function run() {
       chromiumSandbox: true,
       ignoreDefaultArgs: ['--use-mock-keychain', '--password-store=basic'],
       args: ['--no-first-run', '--no-default-browser-check', '--disable-sync'],
-      viewport: { width: 1280, height: 720 },
+      // Keep Chrome's native scale. A fixed viewport defaults to DPR 1 and
+      // misroutes clicks on embedded verification frames on Retina displays.
+      viewport: null,
       timeout: 30000,
     })
     .catch(() => {
