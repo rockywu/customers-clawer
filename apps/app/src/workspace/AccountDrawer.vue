@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
 import TaskRow from './TaskRow.vue';
-import { ACCOUNT_STATES, PLATFORMS, accountIssue, localDateTime, ruleText, type Account } from './model';
+import { ACCOUNT_STATES, PLATFORMS, accountIssue, localDateTime, ruleText, taskHref, type Account } from './model';
 import { useWorkspace } from './useWorkspace';
 
 const props = defineProps<{ account: Account }>();
@@ -77,7 +77,7 @@ function saveSettings() {
 		<section class="dsec" aria-labelledby="account-recent">
 			<h3 id="account-recent">最近任务</h3>
 			<div class="card list">
-				<TaskRow v-for="item in accountTasks" :key="item.id" :task="item" :account="account" @open="navigate('tasks', { open: String(item.id) })" />
+				<TaskRow v-for="item in accountTasks" :key="item.id" :task="item" :account="account" :href="taskHref(item.id)" />
 				<p v-if="!accountTasks.length" class="empty">还没有任务</p>
 			</div>
 		</section>

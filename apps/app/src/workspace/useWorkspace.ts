@@ -2,7 +2,7 @@ import { computed, inject, onMounted, onUnmounted, provide, reactive, ref, watch
 import { invoke } from '@tauri-apps/api/core';
 import { PREVIEW_DATE, previewData } from './fixtures';
 import {
-	accountIssue, occurrences, type Account, type Draft, type Lead, type Navigate, type Page,
+	accountIssue, occurrences, taskHref, type Account, type Draft, type Lead, type Navigate, type Page,
 	type Platform, type Query, type Replacement, type Schedule, type Settings, type WorkspaceData,
 } from './model';
 
@@ -14,6 +14,7 @@ interface WorkspaceIdentity {
 }
 interface WorkspaceRoute {
 	page: Readonly<Ref<Page>>;
+	taskId: Readonly<Ref<string | undefined>>;
 	query: Readonly<Ref<Query>>;
 	navigate: Navigate;
 	patch: (params: Query, replace?: boolean) => void;
@@ -131,7 +132,8 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	}
 	type JobResult = { tasks: number[]; failures: string[] };
 	function launched(result: JobResult) {
-		navigate('tasks', { open: String(result.tasks[0]) });
+		if (result.tasks.length) location.hash = taskHref(result.tasks[0]);
+		else navigate('tasks');
 		if (result.failures.length) status.value = result.failures.join('；');
 	}
 	function startTask(form: Draft) {
@@ -166,7 +168,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	function restartTask(id: number, confirmed?: string) {
 		void action<JobResult | Replacement>('restart_task', { id, confirmed }, (result) => {
 			if ('replacement' in result) {
-				if (route.page.value === 'tasks' && query.value.open === String(id) && !query.value.new) {
+				if (route.taskId.value === String(id) && !query.value.new) {
 					replacement.value = result;
 				}
 				return;
@@ -177,7 +179,10 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	}
 	function deleteTask(id: number) {
 		void action<{ pending: boolean }>('delete_task', { id }, ({ pending }) => {
-			closeDialog();
+			if (route.taskId.value === String(id)) {
+				const { state, account, entry } = query.value;
+				navigate('tasks', { state, account, entry });
+			}
 			status.value = pending ? '本机已删除任务，服务端将在联网后同步。' : '已删除任务，已保存的线索仍可查看。';
 		});
 	}

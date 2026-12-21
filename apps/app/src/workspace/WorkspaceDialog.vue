@@ -1,17 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, toRaw } from 'vue';
-import LeadSource from './LeadSource.vue';
 import NewTaskForm from './NewTaskForm.vue';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
 import RunTimeline from './RunTimeline.vue';
 import TaskFieldsEditor from './TaskFields.vue';
-import TaskConfiguration from './TaskConfiguration.vue';
 import AccountDrawer from './AccountDrawer.vue';
 import AccountLogin from './AccountLogin.vue';
 import {
 	MODES,
-	TASK_STATES,
 	WEEK,
 	intervalLabel,
 	midnight,
@@ -25,16 +22,15 @@ import {
 	type Page,
 	type Platform,
 	type Query,
-	type Replacement,
 	type Schedule,
 	type ScheduleRule,
 	type TaskFields,
 	type WorkspaceData,
-	type Lead,
 } from './model';
 
 const props = defineProps<{
 	page: Page;
+	taskId?: string;
 	query: Query;
 	data: WorkspaceData;
 	now: Date;
@@ -42,7 +38,6 @@ const props = defineProps<{
 	schedules: Record<string, Schedule>;
 	draft?: Draft;
 	prefill?: Draft;
-	replacement?: Replacement;
 	live: boolean;
 	sessionId?: string;
 	busy: boolean;
@@ -51,19 +46,14 @@ const props = defineProps<{
 const emit = defineEmits<{
 	close: [];
 	navigate: Parameters<Navigate>;
+	patch: [Query];
 	draft: [Draft];
 	schedule: [Draft];
 	consumePrefill: [];
 	saveSchedule: [Schedule];
 	removeSchedule: [string];
 	start: [Draft];
-	stop: [number];
-	continueAi: [number, string, boolean];
-	deleteTask: [number];
-	restartTask: [number, string?];
-	cancelReplacement: [];
 	runSchedule: [string];
-	copyLead: [Lead];
 }>();
 const account = computed(() => {
 	const id = props.query.open ?? '';
@@ -75,31 +65,8 @@ const fixing = computed(() => {
 	const item = Object.hasOwn(props.accounts, id) ? props.accounts[id] : undefined;
 	return item && !item.removed ? item : undefined;
 });
-const task = computed(() => props.data.tasks.find((item) => String(item.id) === props.query.open));
-const confirmAi = ref('');
+const task = computed(() => props.data.tasks.find((item) => String(item.id) === props.taskId));
 const taskAccount = computed(() => (task.value ? props.accounts[task.value.account] : undefined));
-const taskLeads = computed(() => props.data.leads.filter((item) => item.task === task.value?.id));
-function atDeliveryLimit(lead: Lead) {
-	const config = task.value?.config;
-	const content = lead.detail?.contentId;
-	if (!config?.ai?.send || !content || lead.detail?.delivery !== 'draft') return false;
-	const sent = taskLeads.value.filter(({ detail }) =>
-		detail?.contentId === content && detail.delivery === 'verified' && detail.receipt,
-	);
-	return sent.length >= config.perVideo;
-}
-const deliverySummary = computed(() => {
-	const counts = { verified: 0, draft: 0, unknown: 0, blocked: 0 };
-	for (const lead of taskLeads.value) {
-		if (lead.detail?.delivery) counts[lead.detail.delivery]++;
-	}
-	return [
-		counts.verified && `已发送 ${counts.verified}`,
-		counts.draft && `草稿 ${counts.draft}`,
-		counts.unknown && `待核实 ${counts.unknown}`,
-		counts.blocked && `未通过检查 ${counts.blocked}`,
-	].filter(Boolean).join(' · ');
-});
 const preselected = props.accounts[props.query.acc ?? ''];
 const availableAccounts = computed(() => props.data.accounts.filter((item) => !item.removed));
 const defaultFields: TaskFields = {
@@ -252,7 +219,6 @@ function keyboard(event: KeyboardEvent) {
 	if (event.key === 'Escape') {
 		event.preventDefault();
 		if (confirmAccountRemoval.value) confirmAccountRemoval.value = false;
-		else if (props.replacement) emit('cancelReplacement');
 		else if (confirmRemoval.value) confirmRemoval.value = false;
 		else emit('close');
 	}
@@ -309,137 +275,9 @@ onUnmounted(() => {
 		<NewTaskForm v-else-if="taskDraft" :initial="taskDraft" :accounts="availableAccounts" :clone-id="original?.id"
 			:clone-send="original?.config?.ai?.send" :session-id="sessionId" :live="live" :busy="busy" :status="status"
 			:entry-platform="entryPlatform" :entry-mode="entryMode"
-			@entry="$emit('navigate', 'tasks', { ...query, pf: $event[0], way: $event[1] })"
+			@entry="$emit('patch', { pf: $event[0], way: $event[1] })"
 			@close="$emit('close')" @start="$emit('start', $event)" @draft="$emit('draft', $event)"
 			@schedule="$emit('schedule', $event)" />
-
-		<template v-else-if="page === 'tasks' && task && taskAccount">
-			<header>
-				<Avatar v-bind="taskAccount" />
-				<h2 id="dialog-title">任务 #{{ task.id }} · {{ taskAccount.name }}</h2>
-				<span class="tag" :class="TASK_STATES[task.state][1]">{{ TASK_STATES[task.state][0] }}</span
-				><button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
-			</header>
-			<div class="scroll">
-				<p v-if="status" role="status" class="bad-text">{{ status }}</p>
-				<div v-if="task.aiWait" class="card" role="alert" style="padding: 14px">
-					<strong>等待 AI 服务 · {{ task.aiWait.op }}</strong>
-					<p>{{ task.aiWait.reason }}（{{ task.aiWait.code }}） · 已自动等待 {{ task.aiWait.waits }} 次</p>
-					<p v-if="task.aiWait.allowNew">确认继续只核对原请求。重新调用可能重复计费，请先核对用量。</p>
-					<button class="btn primary" :disabled="!live || busy"
-						@click="$emit('continueAi', task.id, task.aiWait.event, false)">确认继续</button>
-					<template v-if="task.aiWait.allowNew">
-						<button v-if="confirmAi === task.aiWait.event" class="btn danger" :disabled="!live || busy"
-							@click="$emit('continueAi', task.id, task.aiWait.event, true)">确认承担可能的重复费用并重新调用</button>
-						<button v-else class="btn" :disabled="!live || busy" @click="confirmAi = task.aiWait.event">重新调用 AI</button>
-					</template>
-				</div>
-				<div class="kpis" style="grid-template-columns: repeat(3, 1fr)">
-					<div class="card kpi">
-						<small>已保存</small><b>{{ task.saved }}</b
-						><span>目标 {{ task.target }} 人</span>
-					</div>
-					<div class="card kpi">
-						<small>已读评论</small><b>{{ task.reads }}</b
-						><span>{{ task.stage }}</span>
-					</div>
-					<div class="card kpi">
-						<small>开始时间</small><b style="font-size: 18px">{{ when(task.created, now) }}</b
-						><span>{{ task.schedule ? '由定时任务启动' : '手动启动' }}</span>
-					</div>
-				</div>
-				<TaskConfiguration :task="task" :account="taskAccount" />
-				<table v-if="task.skipped || task.workflowNode || task.diagnosticCode || (task.schedule && schedules[task.schedule])"
-					class="account-table" style="font-size: 13px">
-					<tbody>
-						<tr v-if="task.skipped">
-							<td class="muted">跳过作品</td>
-							<td>{{ task.skipped }} 次 · 最近原因 {{ task.skipReason }}</td>
-						</tr>
-						<tr v-if="task.workflowNode || task.diagnosticCode">
-							<td class="muted">执行节点 / 诊断</td>
-							<td>{{ task.workflowNode || '—' }}<span v-if="task.diagnosticCode" class="muted small"> · {{ task.diagnosticCode }}</span></td>
-						</tr>
-						<tr v-if="task.schedule && schedules[task.schedule]">
-							<td class="muted">定时规则</td>
-							<td>
-								<button class="text-action" @click="$emit('navigate', 'schedules', { edit: task.schedule })">
-									{{ schedules[task.schedule].name }} ›
-								</button>
-							</td>
-						</tr>
-					</tbody>
-				</table>
-				<div>
-					<h3 class="drawer-section-title">
-						本任务线索（{{ task.saved }}）
-						<span class="small muted" style="font-weight: 400">{{ deliverySummary }}</span>
-					</h3>
-					<button
-						v-if="task.saved > 8"
-						class="text-action"
-						@click="$emit('navigate', 'leads', { task: String(task.id) })"
-					>
-						查看本任务全部线索
-					</button>
-					<div class="card">
-						<div class="list">
-							<div v-for="lead in taskLeads.slice(0, 8)" :key="lead.id" class="lead">
-								<Avatar :name="lead.name" />
-								<div>
-									<b>{{ lead.name }}</b>
-									<LeadSource :lead="lead" :at-delivery-limit="atDeliveryLimit(lead)" />
-								</div>
-								<button class="btn sm" :disabled="!lead.profile" @click="$emit('copyLead', lead)">
-									复制主页
-								</button>
-							</div>
-							<p v-if="!taskLeads.length" class="empty">还没有线索</p>
-						</div>
-					</div>
-				</div>
-			</div>
-			<footer>
-				<button
-					v-if="task.state === 'running'"
-					class="btn danger"
-					:disabled="!live || busy"
-					@click="$emit('stop', task.id)"
-				>
-					停止任务
-				</button>
-				<template v-else-if="replacement && task.resumable">
-					<div role="alert" class="small" style="flex-basis: 100%">
-						<b>服务端脚本已变更</b>（{{ replacement.replacement.slice(0, 8) }}）
-						<div>确认后将用新脚本创建任务，只补齐剩余 {{ replacement.remaining }} 人。原任务将从列表移除，已保存的 {{ task.saved }} 条线索仍可查看。</div>
-					</div>
-					<button class="btn" :disabled="busy" @click="$emit('cancelReplacement')">取消</button>
-					<button class="btn primary" :disabled="!live || busy"
-						@click="$emit('restartTask', task.id, replacement.replacement)">确认换版继续</button>
-				</template>
-				<template v-else-if="confirmRemoval">
-					<span class="muted small">删除本次任务，已保存的线索仍可查看。</span>
-					<button class="btn" :disabled="busy" @click="confirmRemoval = false">取消</button>
-					<button class="btn danger" :disabled="!live || busy" @click="$emit('deleteTask', task.id)">
-						确认删除任务
-					</button>
-				</template>
-				<template v-else-if="task.state === 'failed' || task.state === 'stopped'">
-					<span v-if="task.resumable" class="small muted" style="flex-basis: 100%">
-						继续任务会保留已保存的线索，{{ task.saved < task.target ? '补齐剩余 ' + (task.target - task.saved) + ' 人' : '处理未完成的步骤' }}。脚本变化时需确认。
-					</span>
-					<button v-if="task.resumable" class="btn primary" :disabled="!live || busy"
-						@click="$emit('restartTask', task.id)">继续任务</button>
-					<button class="btn danger" :disabled="!live || busy" @click="confirmRemoval = true">删除任务</button>
-				</template>
-				<div v-if="!confirmRemoval && !replacement" class="right">
-					<button v-if="task.config && ['done', 'failed', 'stopped'].includes(task.state)"
-						class="btn" :class="{ primary: !task.resumable }" :disabled="busy || !live"
-						@click="$emit('navigate', 'tasks', { ...query, open: String(task.id), new: '1' })">克隆任务</button>
-					<button class="btn" @click="$emit('close')">关闭</button>
-				</div>
-			</footer>
-		</template>
 
 		<template v-else>
 			<header>

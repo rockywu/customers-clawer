@@ -7,10 +7,11 @@ import WorkspaceDialog from './workspace/WorkspaceDialog.vue';
 import Home from './workspace/pages/Home.vue';
 import Accounts from './workspace/pages/Accounts.vue';
 import Tasks from './workspace/pages/Tasks.vue';
+import TaskDetail from './workspace/pages/TaskDetail.vue';
 import Schedules from './workspace/pages/Schedules.vue';
 import Leads from './workspace/pages/Leads.vue';
 import Settings from './workspace/pages/Settings.vue';
-import { PAGES, localDateTime, type Page, type Query } from './workspace/model';
+import { PAGES, localDateTime, taskHref, workspaceHref, type Page, type Query } from './workspace/model';
 import { provideWorkspace } from './workspace/useWorkspace';
 import { setTheme, theme, themes } from './workspace/theme';
 import './workspace/shell.css';
@@ -36,45 +37,54 @@ function updateHeaderClock() {
 onMounted(updateHeaderClock);
 onUnmounted(() => clearTimeout(headerTimer));
 function currentRoute() {
-	const [path, search] = location.hash.replace(/^#\/?/, '').split('?');
-	const page = Object.hasOwn(PAGES, path) ? (path as Page) : 'home';
-	return { page, query: Object.fromEntries(new URLSearchParams(search)) as Query };
+	let [path, search] = location.hash.replace(/^#\/?/, '').split('?');
+	const query: Query = Object.fromEntries(new URLSearchParams(search));
+	if (path === 'tasks' && query.open && /^\d+$/.test(query.open)) {
+		path = `tasks/${query.open}`;
+		delete query.open;
+		history.replaceState(history.state, '', workspaceHref(path, query));
+	}
+	const taskId = /^tasks\/(\d+)$/.exec(path)?.[1];
+	const page = taskId ? 'tasks' : Object.hasOwn(PAGES, path) ? (path as Page) : 'home';
+	return { page, taskId, query };
 }
 const route = ref(currentRoute());
 const page = computed(() => route.value.page);
 const query = computed(() => route.value.query);
-function navigate(target: Page, params: Query = {}, replace = false) {
-	const search = new URLSearchParams();
-	for (const [key, value] of Object.entries(params)) if (value) search.set(key, value);
-	const hash = `#/${target}${search.size ? '?' + search : ''}`;
+const taskId = computed(() => route.value.taskId);
+function setHash(hash: string, replace = false) {
 	if (replace) location.replace(hash);
-	else location.hash = hash;
+	else {
+		location.hash = hash;
+		updateRoute();
+	}
+}
+function navigate(target: Page, params: Query = {}, replace = false) {
+	setHash(workspaceHref(target, params), replace);
 }
 function patch(params: Query, replace = false) {
-	navigate(page.value, { ...query.value, ...params }, replace);
+	setHash(workspaceHref(taskId.value ? `tasks/${taskId.value}` : page.value, { ...query.value, ...params }), replace);
 }
 function updateRoute() {
 	const next = currentRoute();
-	if (next.page !== page.value) window.scrollTo(0, 0);
+	if (next.page !== page.value || next.taskId !== taskId.value) window.scrollTo(0, 0);
 	route.value = next;
 }
 onMounted(() => window.addEventListener('hashchange', updateRoute));
 onUnmounted(() => window.removeEventListener('hashchange', updateRoute));
 function closeDialog() {
 	const { open, add, fix, login, verifiedBefore, pf, way, fromSchedule, new: create, edit, acc, ...filters } = query.value;
-	navigate(page.value, filters);
+	setHash(workspaceHref(taskId.value ? `tasks/${taskId.value}` : page.value, filters));
 }
 const {
-	accounts, busy, clock, continueAi, copyLead, data, deleteTask, issues, live, openSchedule,
-	ready, removeSchedule, replacement, restartTask, running, runSchedule, savedDraft, saveDraft, schedulePrefill,
-	schedules, startTask, status, stopTask, storeSchedule,
-} = provideWorkspace(props, { page, query, navigate, patch, closeDialog });
+	accounts, busy, clock, data, issues, live, openSchedule, ready, removeSchedule, replacement,
+	running, runSchedule, savedDraft, saveDraft, schedulePrefill, schedules, startTask, status, storeSchedule,
+} = provideWorkspace(props, { page, taskId, query, navigate, patch, closeDialog });
 const dialogOpen = computed(() => Boolean(
 	(page.value === 'accounts' && (query.value.add === '1' || [query.value.fix, query.value.open].some(id => id && Object.hasOwn(accounts.value, id) && !accounts.value[id].removed))) ||
-	(page.value === 'tasks' &&
-		(query.value.open
-			? data.tasks.some(({ id, config }) => String(id) === query.value.open && (!query.value.new || config))
-			: query.value.new && ready.value && (!query.value.fromSchedule || Object.hasOwn(schedules.value, query.value.fromSchedule)))) ||
+	(page.value === 'tasks' && query.value.new && ready.value &&
+		(taskId.value ? data.tasks.some(({ id, config }) => String(id) === taskId.value && config)
+			: !query.value.fromSchedule || Object.hasOwn(schedules.value, query.value.fromSchedule))) ||
 	(page.value === 'schedules' && (query.value.edit === 'new' || schedules.value[query.value.edit ?? ''])),
 ));
 const seenWaits = new Set<string>();
@@ -82,9 +92,9 @@ watch([() => data.tasks, dialogOpen], () => {
 	for (const task of data.tasks) {
 		const event = task.aiWait?.event;
 		if (!event || seenWaits.has(event)) continue;
-		if (dialogOpen.value && (page.value !== 'tasks' || query.value.open !== String(task.id))) continue;
+		if (dialogOpen.value) continue;
 		seenWaits.add(event);
-		if (!dialogOpen.value) navigate('tasks', { open: String(task.id) });
+		if (taskId.value !== String(task.id)) setHash(taskHref(task.id));
 		break;
 	}
 });
@@ -103,7 +113,7 @@ watch(
 	{ flush: 'pre' },
 );
 const dialogKey = computed(() =>
-	[page.value, query.value.open, query.value.add, query.value.fix, query.value.new, query.value.edit, query.value.acc, query.value.fromSchedule].join(
+	[page.value, taskId.value, query.value.open, query.value.add, query.value.fix, query.value.new, query.value.edit, query.value.acc, query.value.fromSchedule].join(
 		'/',
 	),
 );
@@ -149,8 +159,8 @@ watch(dialogKey, () => { replacement.value = undefined; });
 		<main class="main">
 			<header class="top">
 				<div>
-					<div class="eyebrow">{{ pageNames[page] }} · {{ localDateTime(headerClock) }}</div>
-					<h1>{{ PAGES[page][0] }}</h1>
+					<div class="eyebrow">{{ taskId ? `MISSION · ${taskId}` : `${pageNames[page]} · ${localDateTime(headerClock)}` }}</div>
+					<h1>{{ taskId ? `任务 #${taskId}` : PAGES[page][0] }}</h1>
 				</div>
 				<div class="top-actions">
 					<a class="live-pill" :class="{ active: running.length }" href="#/tasks?state=running">
@@ -168,7 +178,8 @@ watch(dialogKey, () => { replacement.value = undefined; });
 
 			<div class="content">
 				<p v-if="status && !dialogOpen" class="bad-text" role="status">{{ status }}</p>
-				<component :is="pageComponents[page]" />
+				<TaskDetail v-if="taskId" :key="taskId" :id="taskId" />
+				<component v-else :is="pageComponents[page]" />
 			</div>
 		</main>
 	</div>
@@ -177,6 +188,7 @@ watch(dialogKey, () => { replacement.value = undefined; });
 		v-if="dialogOpen"
 		:key="dialogKey"
 		:page="page"
+		:task-id="taskId"
 		:query="query"
 		:data="data"
 		:now="clock"
@@ -188,18 +200,12 @@ watch(dialogKey, () => { replacement.value = undefined; });
 		:busy="busy"
 		:status="status"
 		:prefill="schedulePrefill"
-		:replacement="replacement"
-		@cancel-replacement="replacement = undefined"
 		@close="closeDialog"
 		@navigate="navigate"
+		@patch="patch"
 		@draft="saveDraft"
 		@start="startTask"
 		@run-schedule="runSchedule"
-		@stop="stopTask"
-		@continue-ai="continueAi"
-		@delete-task="deleteTask"
-		@restart-task="restartTask"
-		@copy-lead="copyLead"
 		@schedule="openSchedule"
 		@consume-prefill="schedulePrefill = undefined"
 		@save-schedule="storeSchedule"

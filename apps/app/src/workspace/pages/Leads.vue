@@ -2,10 +2,17 @@
 import { computed, ref, watch } from 'vue';
 import Avatar from '../Avatar.vue';
 import LeadSource from '../LeadSource.vue';
-import { ARCHIVE, DELIVERY, INTENT, MODES, PLATFORMS, when } from '../model';
+import { ARCHIVE, DELIVERY, INTENT, MODES, PLATFORMS, taskHref, when, workspaceHref, type Lead } from '../model';
+import { deliveryLimitCheck, taskWhen } from '../taskDisplay';
 import { useWorkspace } from '../useWorkspace';
 
-const { accounts, clock, copyLead, data, leadView, live, patch, query } = useWorkspace();
+const { accounts, clock, copyLead, data, leadView, live, patch, query, ready } = useWorkspace();
+const openedLead = computed(() => data.leads.find(lead => String(lead.id) === query.value.open));
+const sourceTask = computed(() => data.tasks.find(task => task.id === openedLead.value?.task));
+const atDeliveryLimit = computed(() => deliveryLimitCheck(sourceTask.value, data.leads));
+function sourceLabel(lead: Lead) {
+	return `${accounts.value[lead.account]?.name ?? '已移除的账号'} 的任务 #${lead.task}`;
+}
 const { intent, leadLimit, leadSearch, minimumFit } = leadView;
 const filteredLeads = computed(() =>
 	data.leads.filter(
@@ -104,6 +111,21 @@ function exportLeads() {
 </script>
 
 <template>
+	<section v-if="query.open !== undefined" class="card lead-detail" aria-label="线索详情">
+		<header><a class="text-action" :href="workspaceHref('leads', { ...query, open: undefined })">返回线索列表</a></header>
+		<div v-if="openedLead" class="lead">
+			<Avatar :name="openedLead.name" />
+			<div style="min-width: 0">
+				<h2>{{ openedLead.name }}</h2>
+				<p class="small muted">{{ taskWhen(openedLead.at, clock) }}</p>
+				<LeadSource :lead="openedLead" :at-delivery-limit="atDeliveryLimit(openedLead)" />
+				<p class="small muted">来自 <a class="text-action" :href="taskHref(openedLead.task)">{{ sourceLabel(openedLead) }}</a></p>
+			</div>
+			<button class="btn sm" :disabled="!openedLead.profile" @click="copyLead(openedLead)">复制主页</button>
+		</div>
+		<p v-else class="empty">{{ ready ? '没有找到这条线索' : '正在读取线索…' }}</p>
+	</section>
+	<template v-else>
 	<div class="toolbar" style="flex-wrap: wrap">
 		<input
 			v-model="leadSearch"
@@ -168,8 +190,8 @@ function exportLeads() {
 					<b>{{ lead.name }}</b> <span class="faint small">· {{ when(lead.at, clock) }}</span>
 					<LeadSource :lead="lead" />
 					<p class="muted small">
-						来自 {{ accounts[lead.account]?.name }} 的任务 #{{ lead.task }} ·
-						{{ PLATFORMS[accounts[lead.account].platform] }}
+						来自 <a class="text-action" :href="taskHref(lead.task)">{{ sourceLabel(lead) }}</a>
+						<template v-if="accounts[lead.account]"> · {{ PLATFORMS[accounts[lead.account].platform] }}</template>
 					</p>
 				</div>
 				<button class="btn sm" :disabled="!lead.profile" @click="copyLead(lead)">复制主页</button>
@@ -186,4 +208,10 @@ function exportLeads() {
 		</div>
 		<div v-else class="sentinel">已经到底了</div>
 	</section>
+	</template>
 </template>
+
+<style scoped>
+.lead-detail > .lead { padding: 16px 20px; }
+.lead-detail h2 { overflow-wrap: anywhere; }
+</style>

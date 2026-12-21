@@ -20,6 +20,7 @@ const ICON = {
 	spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 3v4M17 5h4"/>',
 	radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="m12 12 6.4-6.4"/><circle cx="12" cy="12" r="1"/>',
 	x: '<path d="M6 6l12 12M18 6 6 18"/>',
+	back: '<path d="m14 6-6 6 6 6"/>',
 };
 
 defineProps<{ name: keyof typeof ICON; size?: number; filled?: boolean }>();

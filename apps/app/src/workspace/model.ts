@@ -41,6 +41,16 @@ export type Page = keyof typeof PAGES;
 export type Query = Record<string, string | undefined>;
 export type Navigate = (page: Page, query?: Query) => void;
 
+export function workspaceHref(path: string, query: Query = {}) {
+	const search = new URLSearchParams();
+	for (const [key, value] of Object.entries(query)) if (value) search.set(key, value);
+	return `#/${path}${search.size ? '?' + search : ''}`;
+}
+
+export function taskHref(id: number, query?: Query) {
+	return workspaceHref(`tasks/${id}`, query);
+}
+
 export interface Account {
 	loginStage?: string | null;
 	id: string;

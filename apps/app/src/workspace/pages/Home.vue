@@ -2,7 +2,7 @@
 import { computed, toRefs } from 'vue';
 import Avatar from '../Avatar.vue';
 import TaskRow from '../TaskRow.vue';
-import { ACCOUNT_STATES, MODES, PLATFORMS, midnight, when } from '../model';
+import { ACCOUNT_STATES, MODES, PLATFORMS, midnight, when, taskHref } from '../model';
 import { useWorkspace } from '../useWorkspace';
 
 const { identity, accounts, clock, data, issues, navigate, openAccountFix, running, scheduled, visibleAccounts } = useWorkspace();
@@ -52,7 +52,7 @@ const upcoming = computed(() => scheduled(+clock.value, midnight(clock.value, 3)
 						:key="task.id"
 						:task="task"
 						:account="accounts[task.account]"
-						@open="navigate('tasks', { open: String(task.id) })"
+						:href="taskHref(task.id)"
 					/>
 					<p v-if="!running.length" class="empty">当前没有任务在运行</p>
 				</div>
