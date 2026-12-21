@@ -7,13 +7,14 @@ test('workspace shell routes, persists themes and fits PC viewports', { timeout:
   const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } });
   let browser;
   try {
-    browser = await chromium.launch({ channel: 'chrome', timeout: 7000 });
+    browser = await chromium.launch({ channel: 'chrome', timeout: 7000, args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(3000);
     page.setDefaultNavigationTimeout(5000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const url = server.resolvedUrls.local[0];
+    await page.route('**/*', route => route.request().url().startsWith(url) ? route.continue() : route.abort());
     const pages = [
       ['home', '工作台'], ['accounts', '平台账号'], ['tasks', '获客任务'],
       ['schedules', '定时任务'], ['leads', '线索'], ['settings', '设置'],

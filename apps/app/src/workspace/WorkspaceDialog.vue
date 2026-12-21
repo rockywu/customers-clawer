@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, toRaw } from 'vue';
 import LeadSource from './LeadSource.vue';
-import ReplyRules from './ReplyRules.vue';
+import NewTaskForm from './NewTaskForm.vue';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
 import RunTimeline from './RunTimeline.vue';
@@ -10,6 +10,7 @@ import TaskConfiguration from './TaskConfiguration.vue';
 import TaskRow from './TaskRow.vue';
 import {
 	ACCOUNT_STATES,
+	MODES,
 	PLATFORMS,
 	TASK_STATES,
 	WEEK,
@@ -17,6 +18,8 @@ import {
 	intervalLabel,
 	midnight,
 	occurrences,
+	pickableAccount,
+	taskSourceError,
 	ruleText,
 	when,
 	type Account,
@@ -113,44 +116,57 @@ const defaultFields: TaskFields = {
 	platform: 'douyin',
 	mode: 'keyword',
 	source: '',
-	words: '',
 	target: 30,
 	accounts: [],
 };
 const original = props.query.new ? task.value : undefined;
 function initialDraft(): Draft {
+	let draft: Draft;
 	if (original?.config && taskAccount.value) {
 		const account = taskAccount.value;
-		const { ai, keywords, channel, perVideo, requestedTarget, autoSearch } = original.config;
-		return {
+		const { ai, channel, perVideo, requestedTarget, autoSearch } = original.config;
+		draft = {
 			platform: account.platform,
 			mode: original.mode,
 			source: autoSearch ? '' : original.source,
-			words: keywords.join('，'),
 			target: requestedTarget ?? original.target,
-			accounts: !account.removed && account.verified && account.state !== 'relogin' ? [account.id] : [],
+			accounts: pickableAccount(account) ? [account.id] : [],
 			channel,
 			perVideo,
 			ai: structuredClone(toRaw(ai)),
 		};
+	} else if (props.query.fromSchedule && props.schedules[props.query.fromSchedule]) {
+		const { platform, mode, source, target, accounts, ai } = props.schedules[props.query.fromSchedule];
+		draft = structuredClone({ platform, mode, source, target, accounts: toRaw(accounts), channel: 'manual', perVideo: 1, ai: toRaw(ai) });
+	} else if (props.draft && !props.query.acc) {
+		const { platform, mode, source, target, accounts, channel, perVideo, ai } = props.draft;
+		draft = structuredClone({ platform, mode, source, target, accounts: toRaw(accounts), channel, perVideo, ai: toRaw(ai) });
+	} else {
+		const selectedPlatform = preselected?.platform ?? 'douyin';
+		const first = props.query.acc ? preselected : availableAccounts.value.find(account => account.platform === selectedPlatform && account.state === 'ok');
+		draft = {
+			...defaultFields, platform: selectedPlatform, accounts: pickableAccount(first) ? [first.id] : [],
+			channel: 'manual', perVideo: 1, ai: { target: '', goal: '', keywords: '', forbidden: '', strict: false, send: false, rules: [] },
+		};
 	}
-	if (preselected) return { ...defaultFields, platform: preselected.platform, accounts: [preselected.id], channel: 'manual', perVideo: 1 };
-	return props.draft ? structuredClone(toRaw(props.draft)) : { ...defaultFields, channel: 'manual', perVideo: 1 };
+	if (draft.ai) draft.ai.send = false;
+	if (!draft.ai || draft.mode === 'live') draft.channel = 'manual';
+	return draft;
 }
-const taskDraft = ref<Draft>(initialDraft());
-if (taskDraft.value.ai) taskDraft.value.ai.send = false;
-if (!taskDraft.value.ai) taskDraft.value.channel = 'manual';
+const isNewTask = props.page === 'tasks' && !!props.query.new;
+const taskDraft = isNewTask ? initialDraft() : undefined;
+const entryPlatform = computed(() => props.query.pf === 'kuaishou' || props.query.pf === 'douyin' ? props.query.pf : undefined);
+const entryMode = computed(() => Object.keys(MODES).find(key => key === props.query.way) as TaskFields['mode'] | undefined);
 const isNewSchedule = props.query.edit === 'new';
 const existing = props.schedules[props.query.edit ?? ''];
 const baseFields = { ...defaultFields };
 if (props.prefill && isNewSchedule) {
-	const { platform, mode, source, words, target, accounts } = props.prefill;
+	const { platform, mode, source, target, accounts } = props.prefill;
 	Object.assign(baseFields, {
 		ai: props.prefill.ai ? { ...structuredClone(toRaw(props.prefill.ai)), send: false } : null,
 		platform,
 		mode,
 		source,
-		words,
 		target,
 		accounts: [...accounts],
 	});
@@ -204,15 +220,6 @@ const nextRuns = computed(() =>
 		: [],
 );
 const scheduleRuns = computed(() => props.data.runs.filter((item) => item.schedule === schedule.value.id));
-function editAsSchedule() {
-	emit('schedule', structuredClone(toRaw(taskDraft.value)));
-}
-function saveDraft() {
-	emit('draft', structuredClone(toRaw(taskDraft.value)));
-}
-function startTask() {
-	emit('start', structuredClone(toRaw(taskDraft.value)));
-}
 function addTime() {
 	const times = schedule.value.rule.times;
 	if (newTime.value && !times.includes(newTime.value)) {
@@ -228,6 +235,11 @@ function saveSchedule() {
 	const current = schedule.value;
 	if (!current.name.trim()) {
 		error.value = '请填写名称。';
+		return;
+	}
+	const sourceError = taskSourceError(current.platform, current.mode, current.source.trim(), !!current.ai);
+	if (sourceError) {
+		error.value = sourceError;
 		return;
 	}
 	if (!current.accounts.length) {
@@ -255,9 +267,9 @@ function keyboard(event: KeyboardEvent) {
 		else emit('close');
 	}
 	if (event.key !== 'Tab') return;
-	const items = dialog.value?.querySelectorAll<HTMLElement>(
-		'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]',
-	);
+	const items = Array.from(dialog.value?.querySelectorAll<HTMLElement>(
+		'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], summary, [tabindex="0"]',
+	) ?? []).filter(item => item.getClientRects().length > 0);
 	if (!items?.length) return;
 	const first = items[0];
 	const last = items[items.length - 1];
@@ -277,7 +289,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-	<div class="scrim" aria-hidden="true" @click="$emit('close')"></div>
+	<div class="scrim" :class="{ 'new-task-scrim': isNewTask }" aria-hidden="true" @mousedown.prevent @click="$emit('close')"></div>
 	<div
 		v-if="page === 'accounts' && query.add"
 		ref="dialog"
@@ -319,7 +331,7 @@ onUnmounted(() => {
 	<aside
 		v-else
 		ref="dialog"
-		class="drawer"
+		:class="isNewTask ? 'modal new-task-modal' : 'drawer'"
 		role="dialog"
 		aria-modal="true"
 		aria-labelledby="dialog-title"
@@ -460,47 +472,12 @@ onUnmounted(() => {
 			</footer>
 		</template>
 
-		<template v-else-if="page === 'tasks' && query.new">
-			<header>
-				<h2 id="dialog-title">{{ original ? '克隆任务 #' + original.id : '新建获客任务' }}</h2>
-				<button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
-			</header>
-			<div class="scroll">
-				<p v-if="status" role="status" class="bad-text">{{ status }}</p>
-				<div v-if="original" class="small muted">
-					按原配置新建独立任务，进度从零开始。<template v-if="original.config?.ai?.send">自动发送需重新勾选。</template>
-					<template v-if="!taskDraft.accounts.length">请选择可用的执行账号。</template>
-				</div>
-				<TaskFieldsEditor
-					:session-id="sessionId"
-					v-model="taskDraft"
-					:accounts="availableAccounts"
-					hint="选中多个账号时，每个账号各跑一条任务，进度分开显示。"
-					@add="addAccount"
-				/>
-				<ReplyRules v-model="taskDraft" />
-			</div>
-			<footer>
-				<button class="btn" @click="editAsSchedule">改为定时执行</button>
-				<div class="right">
-					<button class="btn" :disabled="busy" @click="saveDraft">保存草稿</button>
-					<button
-						class="btn primary"
-						:disabled="
-							!live ||
-							busy ||
-							!taskDraft.accounts.length ||
-							(!taskDraft.source.trim() && !(taskDraft.ai && taskDraft.mode === 'keyword')) ||
-							(!!taskDraft.ai && !taskDraft.ai.target.trim())
-						"
-						@click="startTask"
-					>
-						{{ taskDraft.ai?.send ? '开始获客并发送' : '开始获客'
-						}}{{ taskDraft.accounts.length > 1 ? `（${taskDraft.accounts.length} 个账号）` : '' }}
-					</button>
-				</div>
-			</footer>
-		</template>
+		<NewTaskForm v-else-if="taskDraft" :initial="taskDraft" :accounts="availableAccounts" :clone-id="original?.id"
+			:clone-send="original?.config?.ai?.send" :session-id="sessionId" :live="live" :busy="busy" :status="status"
+			:entry-platform="entryPlatform" :entry-mode="entryMode"
+			@entry="$emit('navigate', 'tasks', { ...query, pf: $event[0], way: $event[1] })"
+			@close="$emit('close')" @start="$emit('start', $event)" @draft="$emit('draft', $event)"
+			@schedule="$emit('schedule', $event)" />
 
 		<template v-else-if="page === 'tasks' && task && taskAccount">
 			<header>
@@ -810,6 +787,7 @@ onUnmounted(() => {
 			</div>
 			<footer>
 				<template v-if="!isNewSchedule">
+					<button class="btn" @click="$emit('navigate', 'tasks', { new: '1', fromSchedule: schedule.id })">按此规则新建获客任务</button>
 					<button v-if="confirmRemoval" class="btn danger" @click="$emit('removeSchedule', schedule.id)">
 						确认删除
 					</button>
@@ -826,3 +804,18 @@ onUnmounted(() => {
 		</template>
 	</aside>
 </template>
+
+<style scoped>
+.new-task-scrim { background: rgba(2, 4, 10, .55); backdrop-filter: blur(4px); }
+:global(html[data-theme='light']) .new-task-scrim { background: rgba(20, 30, 60, .25); }
+.new-task-modal {
+	width: min(1180px, 94vw);
+	max-height: 92dvh;
+	padding: 0;
+	gap: 0;
+	border: 1px solid var(--line-2);
+	border-radius: 22px;
+	overflow: hidden;
+}
+.new-task-modal::before { content: ''; height: 2px; flex: none; background: var(--grad); }
+</style>

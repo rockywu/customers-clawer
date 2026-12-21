@@ -44,6 +44,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 				},
 	);
 	const live = computed(() => !props.preview && !!props.sessionId);
+	const ready = ref(!live.value);
 	const visibleAccounts = computed(() => data.accounts.filter((account) => !account.removed));
 	const status = ref('');
 	const busy = ref(false);
@@ -58,6 +59,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 		Object.assign(data, next);
 		savedDraft.value = next.draft ?? undefined;
 		clock.value = new Date();
+		ready.value = true;
 	}
 	async function refresh() {
 		if (!alive || !live.value) return;
@@ -120,7 +122,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 		if (result.failures.length) status.value = result.failures.join('；');
 	}
 	function startTask(form: Draft) {
-		void action<JobResult>('start', { form }, launched);
+		void action<JobResult>('start', { form: { ...form, words: '' } }, launched);
 	}
 	function runSchedule(id: string) {
 		void action<JobResult>('run_schedule', { id }, launched);
@@ -131,7 +133,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 			closeDialog();
 			return;
 		}
-		void action('draft', { form }, closeDialog);
+		void action('draft', { form: { ...form, words: '' } }, closeDialog);
 	}
 	async function stopTask(id: number) {
 		if (!live.value || busy.value) return;
@@ -215,7 +217,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	}
 	function storeSchedule(item: Schedule) {
 		if (live.value) {
-			void action('schedule', { schedule: item }, closeDialog);
+			void action('schedule', { schedule: { ...item, words: '' } }, closeDialog);
 			return;
 		}
 		const index = data.schedules.findIndex(({ id }) => id === item.id);
@@ -244,7 +246,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	});
 	const workspace = {
 		identity: props, accounts, addAccount, busy, changeSettings, clock, continueAi, copyLead, data, deleteTask,
-		issues, leadView, live, moveAccount, navigate, openSchedule, patch, query, removeAccount, removeSchedule,
+		issues, leadView, live, moveAccount, navigate, openSchedule, patch, query, ready, removeAccount, removeSchedule,
 		replacement, restartTask, running, runSchedule, savedDraft, saveDraft, scheduled, schedulePrefill,
 		schedules, startTask, status, stopTask, storeSchedule, toggleSchedule, updateAccount, verify, visibleAccounts,
 	};

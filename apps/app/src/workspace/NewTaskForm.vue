@@ -1,0 +1,487 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, toRaw, watch } from 'vue';
+import type { CustomerProfile } from '../../runner/profile';
+import Avatar from './Avatar.vue';
+import Icon from './Icon.vue';
+import ReplyRules from './ReplyRules.vue';
+import { ACCOUNT_STATES, MODES, PLATFORMS, SOURCE_LABELS, pickableAccount, taskSourceError, taskSourcePlaceholder, type Account, type AISettings,
+	type Draft, type Mode, type Platform } from './model';
+import { profileDimensions, profileLevels, requestProfile, validProfile } from './taskProfile';
+
+const props = defineProps<{
+	initial: Draft;
+	accounts: Account[];
+	cloneId?: number;
+	cloneSend?: boolean;
+	sessionId?: string;
+	live: boolean;
+	busy: boolean;
+	status: string;
+	entryPlatform?: Platform;
+	entryMode?: Mode;
+}>();
+const emit = defineEmits<{ close: []; start: [Draft]; draft: [Draft]; schedule: [Draft]; entry: [[Platform, Mode]] }>();
+const baseEntry = { platform: props.initial.platform, mode: props.initial.mode };
+const form = ref<Draft>(props.initial);
+const ai = ref<AISettings>(form.value.ai ?? { target: '', goal: '', keywords: '', forbidden: '', strict: false, send: false, rules: [] });
+const usingAI = ref(!!form.value.ai);
+const chooseEntry = ref(false);
+const entryButton = ref<HTMLButtonElement>();
+const specifySearch = ref(!!form.value.source);
+const touchedSource = ref(false);
+const error = ref('');
+const source = computed(() => form.value.source.trim());
+const link = computed(() => form.value.mode !== 'keyword');
+const sourceLabel = computed(() => SOURCE_LABELS[form.value.mode]);
+const sourcePlaceholder = computed(() => taskSourcePlaceholder(form.value.platform, form.value.mode));
+const sourceError = computed(() => taskSourceError(form.value.platform, form.value.mode, source.value, usingAI.value));
+const entryIcons = { keyword: 'search', peer: 'users', live: 'live' } as const;
+const entryDescription = { keyword: '搜索作品读评论', peer: '读同行主页作品下的评论', live: '进入直播间读弹幕' };
+const accounts = computed(() => props.accounts.filter(account => account.platform === form.value.platform));
+const canPick = (account?: Account): account is Account => pickableAccount(account) && (account.state === 'ok' || account.state === 'running');
+const selected = computed(() => form.value.accounts.filter(id => canPick(accounts.value.find(account => account.id === id))));
+function accountDescription(account: Account) {
+	if (account.state === 'running') return '运行中 · 新任务会排队';
+	if (account.state !== 'ok') return ACCOUNT_STATES[account.state][0];
+	const handle = account.handle?.trim();
+	if (handle) return handle.startsWith('@') ? handle : `@${handle}`;
+	return account.remark?.trim() || ACCOUNT_STATES[account.state][0];
+}
+function stepTarget(amount: number) {
+	const value = Number(form.value.target);
+	form.value.target = Math.min(10000, Math.max(1, Math.round(Number.isFinite(value) ? value + amount : 1)));
+}
+
+function switchEntry(platform: Platform, mode: Mode) {
+	chooseEntry.value = false;
+	if (platform === form.value.platform && mode === form.value.mode) return;
+	if (platform !== form.value.platform) {
+		const first = props.accounts.find(account => account.platform === platform && account.state === 'ok' && pickableAccount(account));
+		form.value.accounts = first ? [first.id] : [];
+	}
+	form.value.platform = platform;
+	form.value.mode = mode;
+	form.value.source = '';
+	specifySearch.value = false;
+	touchedSource.value = false;
+}
+function chooseTaskEntry(platform: Platform, mode: Mode) {
+	switchEntry(platform, mode);
+	entryButton.value?.focus();
+	if (props.entryPlatform !== platform || props.entryMode !== mode) emit('entry', [platform, mode]);
+}
+watch([() => props.entryPlatform, () => props.entryMode], ([platform, mode]) => {
+	switchEntry(platform ?? baseEntry.platform, mode ?? baseEntry.mode);
+});
+function toggleAccount(id: string) {
+	if (!canPick(accounts.value.find(account => account.id === id))) return;
+	form.value.accounts = selected.value.includes(id) ? selected.value.filter(item => item !== id) : [...selected.value, id];
+}
+function toggleAI() {
+	if (usingAI.value) ai.value.send = false;
+	usingAI.value = !usingAI.value;
+	form.value.ai = usingAI.value ? ai.value : null;
+	if (usingAI.value && !link.value && source.value) specifySearch.value = true;
+}
+
+const suggestion = ref<Awaited<ReturnType<typeof requestProfile>>>();
+const standard = computed(() => suggestion.value?.profile ?? ai.value.profile);
+const edit = ref<CustomerProfile>();
+const custom = ref(false);
+const raw = ref(!!form.value.ai?.target.trim() && !ai.value.profile);
+const previewError = ref('');
+const scanning = ref(false);
+const voided = ref(false);
+const composing = ref(false);
+const descriptionError = computed(() => !ai.value.target.trim() ? '请填写你想找的客户。' :
+	ai.value.target.includes('\0') || [...ai.value.target].length > 1000 ? '客户描述最多 1000 字。' : '');
+const level = computed(() => profileLevels.find(([score]) => score === standard.value?.minimum)?.[1] ?? '自定义');
+let revision = 0;
+watch(() => ai.value.target, () => {
+	voided.value ||= !!(standard.value || scanning.value || raw.value);
+	delete ai.value.profile;
+	suggestion.value = undefined;
+	edit.value = undefined;
+	raw.value = false;
+	previewError.value = '';
+	scanning.value = false;
+	revision++;
+}, { flush: 'sync' });
+watch(usingAI, () => {
+	revision++;
+	scanning.value = false;
+}, { flush: 'sync' });
+onUnmounted(() => { revision++; });
+
+async function analyze(force = false) {
+	if (!usingAI.value || composing.value || scanning.value || (!force && (standard.value || raw.value || previewError.value))) return;
+	const sessionId = props.sessionId;
+	if (descriptionError.value || !sessionId) {
+		if (force) error.value = descriptionError.value || '请先登录桌面客户端，再整理筛选标准。';
+		return;
+	}
+	const request = ++revision;
+	const current = () => revision === request && sessionId === props.sessionId;
+	if (force && ai.value.send) {
+		ai.value.send = false;
+		sendReset.value = true;
+	}
+	previewError.value = '';
+	scanning.value = true;
+	try {
+		const result = await requestProfile(sessionId, ai.value.target.trim(), current);
+		if (!result || !current()) return;
+		suggestion.value = result;
+		raw.value = false;
+		voided.value = false;
+	} catch (reason) {
+		if (current()) previewError.value = String(reason);
+	} finally {
+		if (current()) scanning.value = false;
+	}
+}
+function startEdit() {
+	if (!standard.value) return;
+	edit.value = { ...standard.value };
+	custom.value = !profileLevels.some(([score]) => score === edit.value?.minimum);
+	ai.value.send = false;
+}
+function finishEdit() {
+	if (!edit.value || !validProfile(edit.value)) return;
+	suggestion.value = { ...suggestion.value, profile: { ...edit.value }, missing: suggestion.value?.missing ?? [], advice: suggestion.value?.advice ?? '' };
+	edit.value = undefined;
+}
+function useRaw() {
+	delete ai.value.profile;
+	suggestion.value = undefined;
+	previewError.value = '';
+	raw.value = true;
+	ai.value.send = false;
+}
+
+const sendReset = ref(false);
+watch([() => form.value.platform, () => form.value.mode, () => form.value.channel,
+	() => selected.value.join(','), () => ai.value.target], () => {
+	if (ai.value.send) {
+		ai.value.send = false;
+		sendReset.value = true;
+	}
+	if (form.value.mode === 'live') form.value.channel = 'manual';
+}, { flush: 'sync' });
+watch(() => ai.value.send, sending => { if (sending) sendReset.value = false; });
+watch([() => form.value.source, () => form.value.target, () => selected.value.join(','), () => ai.value.target, usingAI], () => { error.value = ''; });
+switchEntry(props.entryPlatform ?? baseEntry.platform, props.entryMode ?? baseEntry.mode);
+
+const sending = computed(() => usingAI.value && !edit.value && form.value.mode !== 'live' && form.value.channel !== 'manual' && ai.value.send);
+const replySummary = computed(() => !usingAI.value || form.value.mode === 'live' || form.value.channel === 'manual' ? '只保存客户' :
+	ai.value.send ? '自动发送' : '生成草稿，不发送');
+const sendLabel = computed(() => sending.value ? (form.value.channel === 'private_message' ? '，自动发私信' : '，自动回复评论') : '');
+const needsPreview = computed(() => usingAI.value && !standard.value && !raw.value);
+const primaryLabel = computed(() => {
+	if (!usingAI.value) return '开始获客';
+	if (scanning.value) return '正在整理筛选标准…';
+	if (needsPreview.value) return '查看筛选标准';
+	if (raw.value && !standard.value) return `按原描述开始获客${sendLabel.value}`;
+	return sending.value ? `确认标准并开始获客${sendLabel.value}` : '确认筛选标准并开始获客';
+});
+const unconfirmed = computed(() => usingAI.value && !!suggestion.value);
+
+function submit(kind: 'start' | 'draft' | 'schedule') {
+	if (props.busy || edit.value || scanning.value || composing.value) return;
+	if (kind === 'start' && needsPreview.value) {
+		void analyze(true);
+		return;
+	}
+	if (kind === 'start' && !props.live) return;
+	touchedSource.value = true;
+	if (sourceError.value) return;
+	if (usingAI.value && descriptionError.value) { error.value = descriptionError.value; return; }
+	if (!Number.isInteger(form.value.target) || form.value.target < 1 || form.value.target > 10000) {
+		error.value = '每个账号的目标线索数应为 1 到 10000。';
+		return;
+	}
+	if (kind === 'start' && (!selected.value.length || selected.value.length > 40)) {
+		error.value = '请选择 1 到 40 个已核验的执行账号。';
+		return;
+	}
+	const snapshot = structuredClone(toRaw(form.value));
+	snapshot.source = source.value;
+	snapshot.accounts = [...selected.value];
+	if (!snapshot.ai || snapshot.mode === 'live' || kind === 'schedule') snapshot.channel = 'manual';
+	if (snapshot.channel === 'manual' || snapshot.mode !== 'keyword' || snapshot.platform !== 'douyin') snapshot.perVideo = 1;
+	if (snapshot.ai) {
+		if (standard.value) {
+			if (!validProfile(standard.value)) { error.value = '请检查筛选标准。'; return; }
+			snapshot.ai.profile = { ...standard.value, industry: standard.value.industry.trim(), description: standard.value.description.trim() };
+		}
+		snapshot.ai.send = kind === 'start' && sending.value;
+		if (snapshot.channel === 'manual') Object.assign(snapshot.ai, { goal: '', keywords: '', forbidden: '', strict: false, rules: [] });
+	}
+	if (kind === 'start') emit('start', snapshot);
+	else if (kind === 'draft') emit('draft', snapshot);
+	else emit('schedule', snapshot);
+}
+</script>
+
+<template>
+	<header class="nt-head">
+		<div class="nt-title">
+			<div class="nt-eyebrow">NEW MISSION · {{ form.platform.toUpperCase() }} · {{ form.mode.toUpperCase() }}</div>
+			<h2 id="dialog-title">{{ cloneId ? `克隆任务 #${cloneId}` : '新建获客任务' }}</h2>
+			<p class="small muted" v-if="cloneId">按原配置新建独立任务，进度从零开始。{{ cloneSend ? '自动发送需重新开启。' : '' }}</p>
+			<p class="small muted" v-else>{{ entryDescription[form.mode] }}。先说清楚想找谁，确认筛选标准后开始。默认只保存客户，不发送消息。</p>
+		</div>
+		<div class="nt-entry">
+			<Icon :name="entryIcons[form.mode]" :size="15" />
+			<span>{{ PLATFORMS[form.platform] }} · {{ MODES[form.mode] }}</span>
+			<button ref="entryButton" class="text-action" type="button" :aria-expanded="chooseEntry" aria-controls="nt-entries" @click="chooseEntry = !chooseEntry">切换</button>
+		</div>
+		<button class="x" aria-label="关闭" @mousedown.prevent @click="$emit('close')"><Icon name="x" :size="18" /></button>
+	</header>
+	<div v-show="chooseEntry" id="nt-entries" class="nt-entries" role="group" aria-label="选择找客入口">
+		<template v-for="(platformName, platform) in PLATFORMS" :key="platform">
+			<button v-for="(modeName, mode) in MODES" :key="mode" class="btn sm" type="button"
+				:aria-pressed="form.platform === platform && form.mode === mode" @click="chooseTaskEntry(platform, mode)">{{ platformName }} · {{ modeName }}</button>
+		</template>
+	</div>
+	<div class="nt-body">
+		<div class="nt-left">
+			<section v-if="link || !usingAI" class="nt-section nt-source">
+				<label class="f" for="nt-source">{{ sourceLabel }} <span class="tag warn" aria-hidden="true">必填</span></label>
+				<input id="nt-source" v-model="form.source" class="input" :placeholder="sourcePlaceholder" maxlength="2048" required
+					:aria-invalid="!!sourceError && (touchedSource || !!source)" aria-describedby="nt-source-hint" @blur="touchedSource = true" />
+				<p id="nt-source-hint" class="small" :class="sourceError ? 'warn-text' : 'muted'" :role="sourceError && touchedSource ? 'alert' : undefined">
+					{{ sourceError || (link ? `已填写${PLATFORMS[form.platform]}${sourceLabel}。` : '从搜索到的作品中保存评论者。') }}
+				</p>
+			</section>
+			<div class="nt-field-head">
+				<label v-if="usingAI" for="nt-target">你想找什么样的客户？</label>
+				<strong v-else>不用 AI，保存全部</strong>
+				<button type="button" class="text-action" @mousedown.prevent @click="toggleAI">{{ usingAI ? '不用 AI，保存全部' : '改用 AI 筛选' }}</button>
+			</div>
+			<template v-if="usingAI">
+				<div class="nt-ask">
+					<textarea id="nt-target" v-model="ai.target" maxlength="1000" aria-describedby="nt-ai-hint" rows="4"
+						placeholder="例如：想找准备装修、在问设计师或整装报价的人，排除同行。"
+						@compositionstart="composing = true" @compositionend="composing = false" @blur="analyze()"></textarea>
+					<span class="small muted" aria-hidden="true">{{ ai.target.length }} / 1000</span>
+				</div>
+				<p id="nt-ai-hint" class="nt-ai-hint small muted"><Icon name="spark" :size="13" /><span>输入完成后自动整理筛选标准。MiniMax 按次计费，会处理任务描述、作品文字和评论文本。</span></p>
+				<div v-if="scanning" class="nt-scanner" role="status">
+					<strong>正在整理筛选标准…</strong>
+					<p class="small muted">整理完成后请核对行业、门槛和筛选描述，不会自动开始获客。</p>
+				</div>
+				<div v-else-if="previewError" class="nt-message nt-failed" role="status">
+					<strong>未能整理筛选标准，原话已保留</strong>
+					<p class="small">{{ previewError }}</p>
+					<button class="btn sm" type="button" @click="analyze(true)">重试</button>
+					<button class="btn sm" type="button" @click="useRaw">按原描述筛选</button>
+				</div>
+				<section v-if="!scanning && standard" class="nt-standard" aria-label="筛选标准">
+					<div class="nt-field-head">
+						<strong>{{ edit ? '修改筛选标准' : '请核对筛选标准' }}</strong>
+						<span v-if="suggestion && !edit" class="tag accent">待确认</span>
+						<button v-if="!edit" class="text-action" type="button" @click="startEdit">修改</button>
+					</div>
+					<template v-if="edit">
+						<label class="nt-row"><span>行业</span><input v-model="edit.industry" class="input" maxlength="60" /></label>
+						<div class="nt-row"><span>门槛</span><div class="nt-threshold">
+							<div class="seg" role="group" aria-label="筛选门槛">
+								<button v-for="[score, name] of profileLevels" :key="score" type="button" :aria-pressed="!custom && edit.minimum === score"
+									@click="custom = false; edit.minimum = score">{{ name }} {{ score }}</button>
+								<button type="button" :aria-pressed="custom" @click="custom = true">自定义</button>
+							</div>
+							<input v-if="custom" v-model.number="edit.minimum" class="input nt-minimum" aria-label="自定义最低匹配分" type="number" min="1" max="100" />
+						</div></div>
+						<label class="nt-row"><span>想找 / 排除</span><textarea v-model="edit.description" class="input" rows="4" maxlength="1000" /></label>
+						<div class="nt-row nt-edit-actions">
+							<span class="small muted">修改不会重新调用模型。</span>
+							<button class="btn sm" type="button" @click="edit = undefined">取消</button>
+							<button class="btn primary sm" type="button" :disabled="!validProfile(edit)" @click="finishEdit">完成</button>
+						</div>
+					</template>
+					<template v-else>
+						<div class="nt-row"><span>行业</span><b>{{ standard.industry }}</b></div>
+						<div class="nt-row"><span>门槛</span><div class="nt-threshold">
+							<b>{{ level }} · 最低 {{ standard.minimum }} 分</b><meter min="0" max="100" :value="standard.minimum" aria-label="最低匹配分" />
+						</div></div>
+						<div class="nt-row"><span>想找 / 排除</span><p>{{ standard.description }}</p></div>
+						<details>
+							<summary>查看建议和评分说明</summary>
+							<p class="small muted">原描述清晰度 {{ standard.clarity }} / 100。业务对象 30 分 · 本人项目 30 分 · 行动 40 分。</p>
+							<p v-if="suggestion?.missing.length" class="small muted">待补充：{{ suggestion.missing.map(key => profileDimensions[key]).join('、') }}</p>
+							<p v-if="suggestion?.advice" class="small muted">{{ suggestion.advice }}</p>
+							<div class="nt-standard-actions">
+								<button class="text-action" type="button" :disabled="!sessionId" @click="analyze(true)">重新整理</button>
+								<button class="text-action" type="button" @click="useRaw">按原描述筛选</button>
+							</div>
+						</details>
+					</template>
+				</section>
+				<div v-else-if="!scanning && !previewError && raw" class="nt-message">
+					<p>按原描述筛选，不使用整理后的画像或最低分。</p>
+					<button class="text-action" type="button" :disabled="!sessionId" @click="analyze(true)">整理筛选标准</button>
+				</div>
+				<div v-else-if="!scanning && !previewError" class="nt-message" :class="{ 'nt-voided': voided }" role="status">
+					{{ voided ? '原话已修改，旧的筛选标准已作废。输入完成后会重新整理。' : '写下你想找的客户，这里会整理出筛选标准，供你核对。' }}
+				</div>
+			</template>
+			<div v-else class="nt-message">不筛选，保存找到的客户，不生成回复。切回 AI 筛选时会保留你写的描述。</div>
+			<p class="small muted nt-archive">保存的客户资料、来源、评论与回复记录会归档到当前账号的服务端。</p>
+		</div>
+		<div class="nt-right">
+			<section class="nt-section" aria-labelledby="nt-accounts">
+				<div class="nt-field-head nt-account-head">
+					<strong id="nt-accounts">执行账号</strong><span class="small muted">{{ PLATFORMS[form.platform] }} · 只能选已核验的账号</span>
+					<a class="text-action" :href="`#/accounts?add=1&pf=${form.platform}`">＋ 添加账号</a>
+				</div>
+				<div class="nt-account-grid">
+					<button v-for="account in accounts" :key="account.id" type="button" class="nt-account-card" role="checkbox"
+						:disabled="!canPick(account)" :aria-checked="selected.includes(account.id)" @click="toggleAccount(account.id)">
+						<Avatar v-bind="account" :size="32" />
+						<span class="nt-account-info"><span :title="account.name">{{ account.name }}</span><small :title="accountDescription(account)">{{ accountDescription(account) }}</small></span>
+						<span class="nt-account-check" aria-hidden="true"><Icon v-if="selected.includes(account.id)" name="check" :size="13" /></span>
+					</button>
+					<p v-if="!accounts.length" class="small muted">还没有{{ PLATFORMS[form.platform] }}账号</p>
+				</div>
+				<div class="nt-count">
+					<label for="nt-target-count">每个账号找</label>
+					<div class="nt-stepper">
+						<button type="button" aria-label="减少人数" :disabled="form.target <= 1" @click="stepTarget(-10)">−</button>
+						<input id="nt-target-count" v-model.number="form.target" aria-label="每个账号的目标线索数" type="number" min="1" max="10000" required />
+						<button type="button" aria-label="增加人数" :disabled="form.target >= 10000" @click="stepTarget(10)">+</button>
+					</div>
+					<span>人</span>
+				</div>
+				<p class="nt-count-summary small" :class="selected.length ? '' : 'warn-text'">
+					<Icon name="users" :size="13" />
+					<span>{{ selected.length > 1 ? `${selected.length} 个账号，各找 ${form.target} 人，分别执行` : selected.length ? `1 个账号，找 ${form.target} 人` : '请选择已核验的执行账号。' }}</span>
+				</p>
+			</section>
+			<section v-if="!link && usingAI" class="nt-section">
+				<div class="nt-summary-line">
+					<label v-if="specifySearch" class="nt-summary-key" for="nt-keyword">搜索词</label>
+					<span v-else class="nt-summary-key">搜索词</span>
+					<input v-if="specifySearch" id="nt-keyword" v-model="form.source" class="input nt-summary-value" aria-label="找客关键词" :placeholder="sourcePlaceholder" maxlength="2048" />
+					<span v-else class="nt-summary-value">运行时由 AI 生成</span>
+					<button type="button" class="text-action" @click="specifySearch = !specifySearch; if (!specifySearch) form.source = ''">{{ specifySearch ? '交给 AI' : '指定' }}</button>
+				</div>
+				<p v-if="specifySearch" class="small muted">选填，留空时 AI 根据原描述生成搜索词。</p>
+			</section>
+			<ReplyRules v-model="form" :can-send="!!selected.length" />
+			<p v-if="sendReset && usingAI && form.mode !== 'live'" class="small warn-text" role="status">自动发送已取消，需要时请重新开启。</p>
+		</div>
+	</div>
+	<div v-if="error || status" class="nt-submit-error bad-text small" role="status">{{ error || status }}</div>
+	<footer class="nt-footer">
+		<ul class="nt-footer-summary" role="list" aria-label="任务摘要">
+			<li class="tag">{{ PLATFORMS[form.platform] }} · {{ MODES[form.mode] }}</li>
+			<li class="tag">{{ !usingAI ? '不用 AI · 保存全部' : scanning ? '正在整理筛选标准' : needsPreview ? 'AI 筛选 · 待确认标准' : raw ? '按原描述筛选' : `AI 筛选 · ${level} ${standard?.minimum} 分` }}</li>
+			<li class="tag">{{ selected.length }} 个账号 × {{ form.target }} 人</li>
+			<li class="tag" :class="{ warn: replySummary === '自动发送' }">{{ replySummary }}</li>
+		</ul>
+		<button class="btn" :disabled="busy || !!edit || scanning" @mousedown.prevent @click="submit('draft')">{{ unconfirmed ? '确认并保存草稿' : '保存草稿' }}</button>
+		<button class="btn" :disabled="busy || !!edit || scanning" @mousedown.prevent @click="submit('schedule')">{{ unconfirmed ? '确认并转为定时' : '改为定时执行' }}</button>
+		<button class="btn primary" :class="{ 'nt-send': sending && !needsPreview }"
+			:disabled="busy || !!edit || (usingAI && (scanning || composing)) || (!needsPreview && (!live || !selected.length))"
+			@mousedown.prevent @click="submit('start')"><Icon name="spark" :size="16" />{{ primaryLabel }}</button>
+	</footer>
+</template>
+
+<style scoped>
+.nt-head, .nt-footer { display: flex; align-items: center; gap: 12px; padding: 18px 26px; }
+.nt-head { gap: 16px; padding-top: 22px; border-bottom: 1px solid var(--line); }
+.nt-title { flex: 1; }
+.nt-eyebrow { color: var(--muted); font: 10.5px var(--mono); letter-spacing: .18em; margin-bottom: 4px; }
+.nt-title h2 { font-size: 20px; }
+.nt-title p, .nt-section p { margin: 4px 0 0; }
+.nt-entry { display: flex; align-items: center; gap: 8px; padding: 7px 11px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--field); font-size: 13px; font-weight: 600; }
+.nt-entry svg { flex: none; }
+.nt-entry button { border-left: 1px solid var(--line-2); padding-left: 10px; }
+.nt-entries { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 12px 26px; border-bottom: 1px solid var(--line); }
+.nt-entries button[aria-pressed="true"] { color: var(--accent-text); background: var(--accent-soft); }
+.nt-body { min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+.nt-left, .nt-right { min-width: 0; padding: 22px 26px; }
+.nt-right { display: flex; flex-direction: column; gap: 16px; border-left: 1px solid var(--line); background: linear-gradient(180deg, rgba(var(--accent-rgb), .025), transparent); }
+.nt-section { padding: 13px 15px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.nt-source { margin-bottom: 18px; }
+.nt-source label { display: flex; flex-direction: row; align-items: center; }
+.nt-field-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.nt-field-head > button { margin-left: auto; }
+.nt-left > .nt-field-head > :first-child { font-weight: 650; font-size: 16px; }
+.nt-ask { position: relative; padding: 1px; margin-top: 8px; border-radius: 16px; background: var(--line-2); }
+.nt-ask:focus-within { background: var(--grad); box-shadow: 0 0 24px rgba(var(--accent-rgb), .14); }
+.nt-ask textarea { display: block; width: 100%; min-height: 112px; padding: 14px 16px 27px; border: 0; outline: none; border-radius: 15px; color: var(--text); background: var(--panel-solid); resize: vertical; font: inherit; font-size: 15px; line-height: 1.65; }
+.nt-ask > span { position: absolute; right: 20px; bottom: 7px; pointer-events: none; }
+.nt-ai-hint { display: flex; align-items: start; gap: 6px; margin: 8px 0 18px; }
+.nt-ai-hint svg { color: var(--accent-text); flex: none; margin-top: 2px; }
+.nt-message, .nt-scanner { border: 1px dashed var(--line-2); border-radius: 16px; padding: 20px; min-height: 88px; color: var(--muted); }
+.nt-message p { margin-top: 0; }
+.nt-message button + button { margin-left: 8px; }
+.nt-voided { color: var(--warn-text); border-color: var(--warn); }
+.nt-failed { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); }
+.nt-failed + .nt-standard { margin-top: 10px; }
+.nt-scanner, .nt-standard { border: 1px solid rgba(var(--accent-rgb), .35); border-radius: 16px; background: linear-gradient(160deg, var(--accent-soft), transparent 55%), var(--field); }
+.nt-scanner { position: relative; overflow: hidden; min-height: 155px; color: var(--accent-text); }
+.nt-scanner::before { content: ''; position: absolute; left: 0; right: 0; top: -52px; height: 52px; background: linear-gradient(transparent, var(--accent-soft), transparent); animation: nt-scan 1.6s linear infinite; }
+@keyframes nt-scan { to { top: 100%; } }
+@media (prefers-reduced-motion: reduce) { .nt-scanner::before { animation: none; } }
+.nt-standard > .nt-field-head { padding: 12px 16px 0; }
+.nt-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; align-items: start; border-top: 1px solid var(--line); padding: 10px 16px; }
+.nt-row > span { color: var(--muted); font-size: 12px; }
+.nt-row p, details p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nt-threshold, .nt-edit-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.nt-threshold .seg { flex-wrap: wrap; }
+.nt-threshold meter { flex: 1; min-width: 80px; height: 12px; accent-color: var(--accent); }
+.nt-threshold meter::-webkit-meter-optimum-value { background: var(--grad); }
+.nt-threshold .nt-minimum { width: 76px; }
+.nt-edit-actions span { margin-right: auto; }
+.nt-standard details { padding: 10px 16px; border-top: 1px solid var(--line); }
+.nt-standard details p { padding-top: 6px; }
+.nt-standard summary { cursor: pointer; color: var(--accent-text); font-size: 13px; }
+.nt-standard-actions { display: flex; gap: 12px; margin-top: 8px; }
+.nt-archive { margin: 12px 0 0; }
+.nt-account-head { column-gap: 8px; }
+.nt-account-head strong, .nt-account-head a { white-space: nowrap; }
+.nt-account-head a { margin-left: auto; font-size: 12px; text-decoration: none; }
+.nt-account-head a:hover { text-decoration: underline; }
+.nt-account-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.nt-account-card { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 9px; border: 1px solid var(--line); border-radius: 11px; text-align: left; color: var(--text); background: var(--field); }
+.nt-account-card > .avatar { flex: none; }
+.nt-account-card:disabled { opacity: .55; cursor: not-allowed; }
+.nt-account-card:not(:disabled):hover, .nt-account-card[aria-checked='true'] { border-color: rgba(var(--accent-rgb), .6); }
+.nt-account-card[aria-checked='true'] { box-shadow: 0 0 0 3px var(--accent-soft); }
+.nt-account-info { flex: 1; min-width: 0; font-size: 13px; }
+.nt-account-info > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nt-account-info small { color: var(--muted); font-size: 11.5px; }
+.nt-account-check { display: grid; place-items: center; width: 18px; height: 18px; flex: none; border: 1px solid var(--line-2); border-radius: 6px; color: var(--on-accent); }
+.nt-account-card[aria-checked='true'] .nt-account-check { background: var(--accent); border-color: var(--accent); }
+.nt-count { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px; }
+.nt-stepper { display: inline-flex; align-items: center; border: 1px solid var(--line-2); border-radius: 10px; background: var(--field); }
+.nt-stepper button { width: 32px; height: 34px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: 16px; }
+.nt-stepper button:not(:disabled):hover { color: var(--accent-text); }
+.nt-stepper input { width: 64px; height: 34px; padding: 0 3px; border: 0; text-align: center; color: var(--text); background: none; font: 600 14px var(--mono); appearance: textfield; }
+.nt-stepper input::-webkit-inner-spin-button { appearance: none; }
+.nt-section .nt-count-summary { display: flex; gap: 6px; align-items: center; margin-top: 10px; color: var(--accent-text); }
+.nt-section .nt-count-summary.warn-text { color: var(--warn-text); }
+.nt-count-summary svg { flex: none; }
+.nt-summary-line { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+.nt-summary-key { width: 70px; flex: none; color: var(--muted); font-size: 12.5px; }
+.nt-summary-value { flex: 1; min-width: 0; }
+.nt-summary-line button { flex: none; }
+.nt-submit-error { padding: 8px 26px; background: var(--bad-soft); }
+.nt-footer { flex-wrap: wrap; justify-content: flex-end; padding-block: 16px; border-top: 1px solid var(--line); }
+.nt-footer-summary { display: flex; flex: 1 1 270px; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 auto 0 0; padding: 0; list-style: none; }
+.nt-footer .primary { display: inline-flex; align-items: center; gap: 7px; }
+.nt-send { border-color: var(--warn); background: var(--warn-soft); color: var(--warn-text); }
+@media (max-width: 850px) {
+	.nt-body { grid-template-columns: minmax(0, 1fr); }
+	.nt-right { border-left: 0; border-top: 1px solid var(--line); }
+}
+@media (max-width: 580px) {
+	.nt-head, .nt-footer, .nt-entries { padding: 12px; }
+	.nt-head { flex-wrap: wrap; }
+	.nt-left, .nt-right { padding: 14px; }
+	.nt-entries { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+</style>

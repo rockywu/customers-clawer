@@ -49,12 +49,12 @@ function updateRoute() {
 onMounted(() => window.addEventListener('hashchange', updateRoute));
 onUnmounted(() => window.removeEventListener('hashchange', updateRoute));
 function closeDialog() {
-	const { open, add, pf, new: create, edit, acc, ...filters } = query.value;
+	const { open, add, pf, way, fromSchedule, new: create, edit, acc, ...filters } = query.value;
 	navigate(page.value, filters);
 }
 const {
 	accounts, addAccount, busy, clock, continueAi, copyLead, data, deleteTask, issues, live, openSchedule,
-	removeAccount, removeSchedule, replacement, restartTask, running, runSchedule, savedDraft, saveDraft, schedulePrefill,
+	ready, removeAccount, removeSchedule, replacement, restartTask, running, runSchedule, savedDraft, saveDraft, schedulePrefill,
 	schedules, startTask, status, stopTask, storeSchedule, updateAccount, verify,
 } = provideWorkspace(props, { page, query, navigate, patch, closeDialog });
 const dialogOpen = computed(() => Boolean(
@@ -62,7 +62,7 @@ const dialogOpen = computed(() => Boolean(
 	(page.value === 'tasks' &&
 		(query.value.open
 			? data.tasks.some(({ id, config }) => String(id) === query.value.open && (!query.value.new || config))
-			: query.value.new)) ||
+			: query.value.new && ready.value && (!query.value.fromSchedule || Object.hasOwn(schedules.value, query.value.fromSchedule)))) ||
 	(page.value === 'schedules' && (query.value.edit === 'new' || schedules.value[query.value.edit ?? ''])),
 ));
 const seenWaits = new Set<string>();
@@ -91,7 +91,7 @@ watch(
 	{ flush: 'pre' },
 );
 const dialogKey = computed(() =>
-	[page.value, query.value.open, query.value.add, query.value.new, query.value.edit, query.value.acc].join(
+	[page.value, query.value.open, query.value.add, query.value.new, query.value.edit, query.value.acc, query.value.fromSchedule].join(
 		'/',
 	),
 );

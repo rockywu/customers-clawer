@@ -74,7 +74,6 @@ const state: Omit<WorkspaceData, 'leads'> = {
 			platform: 'douyin',
 			mode: 'keyword',
 			source: '小户型装修',
-			words: '多少钱，怎么联系',
 			target: 50,
 			accounts: ['a1', 'a2'],
 			rule: {
@@ -99,7 +98,6 @@ const state: Omit<WorkspaceData, 'leads'> = {
 			platform: 'douyin',
 			mode: 'peer',
 			source: 'https://www.douyin.com/user/MS4wLjABAAAA…',
-			words: '',
 			target: 30,
 			accounts: ['a2', 'a3'],
 			rule: {
@@ -128,7 +126,6 @@ const state: Omit<WorkspaceData, 'leads'> = {
 			platform: 'kuaishou',
 			mode: 'live',
 			source: 'https://live.kuaishou.com/u/3xabc…',
-			words: '报价，地址',
 			target: 20,
 			accounts: ['a4'],
 			rule: { type: 'interval', times: [], weekdays: [], every: 120, from: '19:00', to: '23:00', at: '' },
@@ -145,7 +142,6 @@ const state: Omit<WorkspaceData, 'leads'> = {
 			platform: 'kuaishou',
 			mode: 'keyword',
 			source: '全屋定制 优惠',
-			words: '',
 			target: 80,
 			accounts: ['a4', 'a5'],
 			rule: {

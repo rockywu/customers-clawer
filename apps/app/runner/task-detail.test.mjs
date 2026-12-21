@@ -7,9 +7,11 @@ test('task details use the run configuration, clone without sending and confirm 
   const server = await preview({configFile:false,preview:{host:'127.0.0.1',port:0}});
   let browser;
   try {
-    browser = await chromium.launch({channel:'chrome',timeout:7000});
+    browser = await chromium.launch({channel:'chrome',timeout:7000,args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
     const page = await browser.newPage({viewport:{width:1060,height:740},colorScheme:'dark'});
     page.setDefaultTimeout(3500);
+    const baseUrl = server.resolvedUrls.local[0];
+    await page.route('**/*',route=>route.request().url().startsWith(baseUrl)?route.continue():route.abort());
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
@@ -38,13 +40,14 @@ test('task details use the run configuration, clone without sending and confirm 
         if (cmd==='snapshot') return {accounts:[account,{...account,id:'old',removed:true}],tasks:[task,interrupted,old],
           schedules:[],runs:[],settings:{windows:1},leads:[...leads,...leads.map(l=>({...l,id:l.id+2,task:14,detail:{}}))],
           draft:{source:'另一个草稿',accounts:[],channel:'manual'}};
+	if (cmd==='preview_profile') return { profile:{industry:'健身',version:1,minimum:60,clarity:80,description:'有意愿练习'},missing:[],advice:'' };
         if (cmd!=='workspace_action') throw Error(cmd);
         window.actions.push(args.action);
         if (args.action.op==='restart_task' && !args.action.confirmed) return {replacement:'b'.repeat(64),remaining:3};
         return {tasks:[15],failures:[]};
       }};
     });
-    const url = server.resolvedUrls.local[0]+'#/tasks';
+    const url = baseUrl+'#/tasks';
     const dialog = page.getByRole('dialog');
     const button = name => dialog.getByRole('button',{name,exact:true});
     const click = name => button(name).click();
@@ -64,22 +67,35 @@ test('task details use the run configuration, clone without sending and confirm 
     await shot('results');
     await click('查看配置');
     const details = dialog.locator('#task-settings');
-    for (const value of ['体验、课程','想报名普拉提课程的学员','了解上课时间','体验课','保证','询问练习基础','固定话术','周末想来试课吗？','v5'])
+    assert.doesNotMatch(await details.innerText(), /评论关键词|体验、课程/);
+    for (const value of ['想报名普拉提课程的学员','了解上课时间','体验课','保证','询问练习基础','固定话术','周末想来试课吗？','v5'])
       assert.ok((await details.innerText()).includes(value),value);
     await shot('settings');
     await click('克隆任务');
     await page.getByText('克隆任务 #15').waitFor();
-    const send = dialog.getByLabel(/本次采集后自动发送/);
-    assert.equal(await send.isChecked(),false);
-    assert.equal(await dialog.getByLabel('回复方式',{exact:true}).inputValue(),'comment_reply');
-    await dialog.getByPlaceholder(/想报名短视频/).fill('改写目标');
+    await page.reload();
+    await page.getByText('克隆任务 #15').waitFor();
+    await page.goBack();
+    await button('查看配置').waitFor();
+    await page.goForward();
+    await page.getByText('克隆任务 #15').waitFor();
+    await dialog.getByText('生成评论草稿，不发送').waitFor();
+    await click('更改');
+    assert.equal(await button('自动发送').getAttribute('aria-pressed'),'false');
+    assert.equal(await button('回复原评论').getAttribute('aria-pressed'),'true');
+    await dialog.getByLabel('你想找什么样的客户？').fill('改写目标');
     assert.deepEqual(await page.evaluate(()=>window.actions),[]);
-    await click('开始获客');
+    await click('查看筛选标准');
+    await dialog.getByRole('region',{name:'筛选标准'}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.actions),[]);
+    await click('确认筛选标准并开始获客');
     await button('查看配置').waitFor();
     const start = await page.evaluate(()=>window.actions[0]);
     assert.equal(start.op,'start');
     assert.deepEqual(start.form.accounts,['a']);
     assert.equal(start.form.source,'塑型');
+    assert.equal(start.form.words,'');
+    assert.equal(start.form.ai.keywords,'体验课');
     assert.equal(start.form.ai.send,false);
     assert.equal(start.form.ai.strict,true);
     assert.equal(start.form.ai.rules[1].fixed,true);
@@ -94,9 +110,11 @@ test('task details use the run configuration, clone without sending and confirm 
     assert.match(await details.innerText(),/明确咨询课费/);
     await click('克隆任务');
     await page.getByText('克隆任务 #14').waitFor();
+    await dialog.getByText('运行时由 AI 生成').waitFor();
+    await click('指定');
     assert.equal(await dialog.getByLabel('找客关键词').inputValue(),'');
     assert.equal(await dialog.getByLabel('每个账号的目标线索数').inputValue(),'10');
-    await dialog.getByText(/匹配分 ≥ 70/).waitFor();
+    await dialog.getByRole('region',{name:'筛选标准'}).getByText('精准 · 最低 70 分').waitFor();
     await page.goto(url+'?open=14');
     await click('继续任务');
     await button('确认换版继续').waitFor();
@@ -113,10 +131,10 @@ test('task details use the run configuration, clone without sending and confirm 
     await click('克隆任务');
     await page.getByText('克隆任务 #5').waitFor();
     assert.ok(await button('开始获客').isDisabled());
-    assert.equal(await dialog.getByLabel('用 AI 筛选目标客户').isChecked(),false);
+    await button('改用 AI 筛选').waitFor();
+    assert.equal(await dialog.getByLabel('你想找什么样的客户？').count(),0);
     assert.deepEqual(errors,[]);
   } finally {
-    await browser?.close();
-    await server.close();
+    try { await browser?.close(); } finally { await server.close(); }
   }
 });

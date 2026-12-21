@@ -58,7 +58,6 @@ export interface Account {
 }
 export interface Task {
 	config?: {
-		keywords: string[];
 		ai: AISettings | null;
 		channel: Draft['channel'];
 		perVideo: number;
@@ -103,12 +102,41 @@ export interface TaskFields {
 	mode: Mode;
 	accounts: string[];
 	source: string;
-	words: string;
 	target: number;
 }
 export interface Draft extends TaskFields {
 	perVideo: number;
 	channel: 'manual' | 'comment_reply' | 'private_message';
+}
+
+export function taskSourcePlaceholder(platform: Platform, mode: Mode) {
+	if (mode === 'keyword') return '例如：小户型装修';
+	if (platform === 'douyin') return mode === 'peer' ? 'https://www.douyin.com/user/…' : 'https://live.douyin.com/…';
+	return mode === 'peer' ? 'https://www.kuaishou.com/profile/…' : 'https://live.kuaishou.com/u/…';
+}
+
+export function taskSourceError(platform: Platform, mode: Mode, source: string, usingAI: boolean) {
+	if (!source) return mode !== 'keyword' || !usingAI ? `请填写${SOURCE_LABELS[mode]}。` : '';
+	if (mode === 'keyword') return [...source].length <= 2048 ? '' : '找客关键词最多 2048 字。';
+	const invalid = `请填写有效的${PLATFORMS[platform]}${SOURCE_LABELS[mode]}。`;
+	if ([...source].length > 2048 || /[\p{White_Space}#\\]/u.test(source)) return invalid;
+	let url: URL;
+	try { url = new URL(source); } catch { return invalid; }
+	if (url.protocol !== 'https:' || url.port || url.username || url.password) return invalid;
+	const path = url.pathname.replace(/\/+$/, '');
+	const matches = (host: string, pattern: RegExp) => url.hostname === host && pattern.test(path);
+	if (platform === 'douyin') {
+		if (mode === 'live') return matches('live.douyin.com', /^\/[\w-]+$/) ? '' : invalid;
+		return matches('www.douyin.com', /^\/user\/[\w-]+$/) || matches('v.douyin.com', /^\/[\w-]+$/) ||
+			matches('www.iesdouyin.com', /^\/share\/user\/[\w-]+$/) ? '' : invalid;
+	}
+	if (mode === 'peer') return matches('www.kuaishou.com', /^\/profile\/[\w-]+$/) ? '' : invalid;
+	return url.hostname === 'live.kuaishou.com' && (/^\/u\/[\w-]+$/.test(path) ||
+		url.searchParams.getAll('liveStreamId').some(Boolean)) ? '' : invalid;
+}
+
+export function pickableAccount(account?: Account): account is Account {
+	return !!account && !account.removed && !!account.verified && account.state !== 'relogin';
 }
 export interface ScheduleRule {
 	type: 'once' | 'daily' | 'weekly' | 'interval';

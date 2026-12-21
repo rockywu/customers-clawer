@@ -30,7 +30,7 @@ const reply = computed(() => {
 				@click="toggle">{{ expanded ? '收起配置' : '查看配置' }}</button>
 		</div>
 		<div v-if="config" class="summary small">
-			<span>{{ ai ? 'AI 筛选' : config.keywords.length ? '关键词筛选' : '全部评论' }}<template v-if="ai?.profile"> · 匹配分 ≥ {{ ai.profile.minimum }}</template></span>
+			<span>{{ ai ? 'AI 筛选' : '不使用 AI' }}<template v-if="ai?.profile"> · 匹配分 ≥ {{ ai.profile.minimum }}</template></span>
 			<span>{{ reply }}</span>
 			<span v-if="ai?.strict && config.channel !== 'manual'">仅回复命中场景</span>
 		</div>
@@ -46,7 +46,6 @@ const reply = computed(() => {
 				</dd>
 				<dt>{{ SOURCE_LABELS[task.mode] }}</dt>
 				<dd>{{ task.source || '尚未生成' }}<span v-if="config.autoSearch" class="muted">（AI 自动生成）</span></dd>
-				<dt>评论关键词</dt><dd>{{ config.keywords.join('、') || '未设置' }}</dd>
 				<template v-if="ai">
 					<dt>目标客户</dt><dd>{{ ai.target }}</dd>
 					<dt>客户画像</dt>

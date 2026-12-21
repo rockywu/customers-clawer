@@ -1,24 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
-import { invoke } from '@tauri-apps/api/core';
 import type { CustomerProfile } from '../../runner/profile';
 import type { AISettings } from './model';
+import { profileDimensions as dimensions, profileLevels as presets, requestProfile, validProfile } from './taskProfile';
 
 const props = defineProps<{ sessionId?: string }>();
 const ai = defineModel<AISettings>({ required: true });
-const dimensions = { industry: '行业', need: '目标需求', scope: '业务范围', action: '有效行动', exclude: '排除条件' };
-type Preview = { profile: CustomerProfile; missing: (keyof typeof dimensions)[]; advice: string };
-const presets = [[70, '精准'], [60, '均衡'], [30, '广泛']] as const;
 const draft = ref<CustomerProfile>();
-const preview = ref<Preview>();
+const preview = ref<Awaited<ReturnType<typeof requestProfile>>>();
 const busy = ref(false);
 const message = ref('');
 const panel = ref<HTMLElement>();
-const valid = computed(() => {
-	const p = draft.value;
-	return p && p.industry.trim() && p.description.trim() && Number.isInteger(p.minimum) &&
-		p.minimum >= 1 && p.minimum <= 100;
-});
+const valid = computed(() => draft.value && validProfile(draft.value));
 let revision = 0;
 function close() {
 	revision++;
@@ -48,10 +41,10 @@ async function optimize() {
 	const current = revision;
 	busy.value = true;
 	try {
-		const response = await invoke<Preview>('preview_profile', {
-			sessionId: props.sessionId, target: ai.value.target.trim(),
-		});
-		if (current !== revision) return;
+		const sessionId = props.sessionId;
+		const isCurrent = () => current === revision && sessionId === props.sessionId;
+		const response = await requestProfile(sessionId, ai.value.target.trim(), isCurrent);
+		if (!response || !isCurrent()) return;
 		preview.value = response;
 		await show(response.profile);
 	} catch (error) {
