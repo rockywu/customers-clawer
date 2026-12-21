@@ -957,42 +957,6 @@ textarea.input {
 	}
 }
 
-/* 软件登录 */
-.signin-screen {
-	min-height: 100vh;
-	padding: 24px;
-	display: grid;
-	place-items: center;
-	background: radial-gradient(ellipse at left top, var(--accent-soft), transparent 65%), var(--bg);
-}
-.signin {
-	display: grid;
-	gap: 20px;
-	width: min(388px, 100%);
-	padding: 38px;
-	border-radius: 20px;
-	background: var(--panel);
-	box-shadow: var(--shadow);
-}
-.signin .brand {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	padding: 0;
-	font-size: 17px;
-	font-weight: 650;
-}
-.signin h1 {
-	margin: 10px 0 0;
-	font-size: 23px;
-}
-.signin label {
-	display: grid;
-	gap: 7px;
-}
-.signin [role='alert'] {
-	color: var(--bad);
-}
 .bad-text {
 	color: var(--bad);
 }
