@@ -147,7 +147,6 @@ html[data-theme='neon'] .acc-card.hud::after {
 .account-fields > label { min-width: 0; }
 .account-settings-foot { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
 .account-settings-foot .btn { flex: none; }
-.account-drawer .account-drawer-foot > p { margin-right: auto; }
 .account-banner.banner {
 	margin: 0;
 	padding: 12px 14px;

@@ -4,6 +4,7 @@ import WorkspaceFeedback from './WorkspaceFeedback.vue';
 import NewTaskForm from './NewTaskForm.vue';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
+import Popconfirm from './Popconfirm.vue';
 import RunTimeline from './RunTimeline.vue';
 import AccountDrawer from './AccountDrawer.vue';
 import AccountLogin from './AccountLogin.vue';
@@ -164,8 +165,6 @@ const ruleTypes: [ScheduleRule['type'], string][] = [
 ];
 const newTime = ref('12:00');
 const error = ref('');
-const confirmRemoval = ref(false);
-const confirmAccountRemoval = ref(false);
 const nextRuns = computed(() =>
 	occurrences(schedule.value.rule, +props.now, midnight(props.now, 30)).slice(0, 5),
 );
@@ -198,19 +197,12 @@ function saveSchedule(fields: TaskFields) {
 	}
 	emit('saveSchedule', { ...structuredClone(toRaw(current)), ...fields, ai: structuredClone(toRaw(fields.ai)), name: current.name.trim() });
 }
-function cancelSchedule() {
-	if (confirmRemoval.value) confirmRemoval.value = false;
-	else emit('close');
-}
-
 const dialog = ref<HTMLElement>();
 onMounted(() => dialog.value?.focus({ preventScroll: true }));
 function keyboard(event: KeyboardEvent) {
 	if (event.key === 'Escape') {
 		event.preventDefault();
-		if (confirmAccountRemoval.value) confirmAccountRemoval.value = false;
-		else if (confirmRemoval.value) confirmRemoval.value = false;
-		else emit('close');
+		emit('close');
 	}
 	if (event.key !== 'Tab') return;
 	const items = Array.from(dialog.value?.querySelectorAll<HTMLElement>(
@@ -255,7 +247,7 @@ function keyboard(event: KeyboardEvent) {
 		tabindex="-1"
 		@keydown="keyboard"
 	>
-		<AccountDrawer v-if="page === 'accounts' && account" :account="account" v-model:confirm-removal="confirmAccountRemoval" @close="$emit('close')" />
+		<AccountDrawer v-if="page === 'accounts' && account" :account="account" @close="$emit('close')" />
 
 		<NewTaskForm v-else-if="taskDraft" :initial="taskDraft" :accounts="availableAccounts" :clone-id="original?.id"
 			:clone-send="original?.config?.ai?.send" :session-id="sessionId" :live="live" :busy="busy"
@@ -269,7 +261,7 @@ function keyboard(event: KeyboardEvent) {
 		<NewTaskForm v-else :initial="scheduleFields" :accounts="availableAccounts"
 			:schedule-title="isNewSchedule ? '新建定时任务' : '编辑定时任务'"
 			:session-id="sessionId" :live="live" :busy="busy" :validation-error="error"
-			@close="cancelSchedule" @save-schedule="saveSchedule">
+			@close="$emit('close')" @save-schedule="saveSchedule">
 			<template #feedback><WorkspaceFeedback /></template>
 			<template #header>
 				<span class="small muted">启用</span>
@@ -442,10 +434,9 @@ function keyboard(event: KeyboardEvent) {
 			</template>
 			<template #actions>
 				<template v-if="!isNewSchedule">
-					<button class="btn sm danger" :class="{ 'schedule-confirm-delete': confirmRemoval }" :disabled="busy"
-						@click="confirmRemoval ? $emit('removeSchedule', schedule.id) : (confirmRemoval = true)">
-						{{ confirmRemoval ? '确认删除' : '删除' }}
-					</button>
+					<Popconfirm label="删除" :question="`确定删除定时任务「${existing?.name}」吗？`"
+						confirm-label="确认删除" placement="top-start" :disabled="busy || !existing"
+						@confirm="$emit('removeSchedule', schedule.id)">删除后将不再按此规则自动运行。</Popconfirm>
 					<button class="btn sm schedule-run" :disabled="!live || busy" @click="$emit('runSchedule', schedule.id)">
 						<Icon name="play" :size="14" /> 立即运行一次
 					</button>
@@ -475,6 +466,5 @@ function keyboard(event: KeyboardEvent) {
 .schedule-section { margin: 0 0 16px; }
 .schedule-section .icon-label > svg { color: var(--accent-text); }
 .schedule-run { display: inline-flex; align-items: center; gap: 5px; }
-.schedule-confirm-delete { border-color: var(--bad); background: var(--bad-soft); }
 .schedule-footer-spacer { flex: 1; }
 </style>

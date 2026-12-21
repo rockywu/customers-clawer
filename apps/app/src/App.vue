@@ -183,9 +183,11 @@ watch(dialogKey, () => { replacement.value = undefined; });
 			</header>
 
 			<div class="content">
-				<WorkspaceFeedback v-if="!dialogOpen && (page !== 'leads' || query.open === undefined || !ready)" />
+				<WorkspaceFeedback v-if="!dialogOpen && (!taskId || (live && !ready)) && (page !== 'leads' || query.open === undefined || !ready)" />
 				<p v-if="live && !ready" class="muted" role="status">{{ refreshError ? '工作区尚未加载。' : '正在加载工作区…' }}</p>
-				<TaskDetail v-else-if="taskId" :key="taskId" :id="taskId" />
+				<TaskDetail v-else-if="taskId" :key="taskId" :id="taskId">
+					<WorkspaceFeedback v-if="!dialogOpen" />
+				</TaskDetail>
 				<Settings v-else-if="page === 'settings'">
 					<template v-if="canLogout" #logout>
 						<button class="btn sm danger" type="button" @click="$emit('logout')"><Icon name="logout" :size="14" />退出登录</button>

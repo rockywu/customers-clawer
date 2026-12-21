@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
+import Popconfirm from './Popconfirm.vue';
 import TaskRow from './TaskRow.vue';
 import WorkspaceFeedback from './WorkspaceFeedback.vue';
 import { ACCOUNT_STATES, PLATFORMS, accountIssue, localDateTime, ruleText, taskHref, type Account } from './model';
@@ -9,17 +10,13 @@ import { useWorkspace } from './useWorkspace';
 
 const props = defineProps<{ account: Account }>();
 const emit = defineEmits<{ close: [] }>();
-const confirmRemoval = defineModel<boolean>('confirmRemoval', { required: true });
 const { busy, clock, data, live, navigate, openAccountFix, removeAccount, updateAccount } = useWorkspace();
 const accountTasks = computed(() => data.tasks.filter(task => task.account === props.account.id).sort((first, second) => second.created - first.created).slice(0, 5));
 const accountSchedules = computed(() => data.schedules.filter(schedule => schedule.accounts.includes(props.account.id)));
 const remark = ref(props.account.remark);
 const cap = ref(props.account.cap);
-const cancelRemoveButton = ref<HTMLButtonElement>();
-const removeButton = ref<HTMLButtonElement>();
 watch(() => props.account.remark, value => { remark.value = value; });
 watch(() => props.account.cap, value => { cap.value = value; });
-watch(confirmRemoval, value => (value ? cancelRemoveButton.value : removeButton.value)?.focus(), { flush: 'post' });
 const dirty = computed(() => remark.value.trim() !== props.account.remark || cap.value !== props.account.cap);
 const banner = computed(() => {
 	const { state, loginStage } = props.account;
@@ -84,17 +81,12 @@ function saveSettings() {
 		</section>
 	</div>
 	<footer class="account-drawer-foot">
-		<template v-if="confirmRemoval">
-			<p role="status" class="small">确定从平台账号列表移除「{{ account.name }}」吗？</p>
-			<button ref="cancelRemoveButton" class="btn sm" @click="confirmRemoval = false">取消</button>
-			<button class="btn sm danger" :disabled="!live || busy || account.state === 'running'" @click="removeAccount(account.id)">确认移除</button>
-		</template>
-		<template v-else>
-			<button ref="removeButton" class="btn sm danger" :disabled="!live || busy || account.state === 'running'" @click="confirmRemoval = true">移除账号</button>
-			<div v-if="!accountIssue(account) && account.state !== 'running'" class="right">
-				<button class="btn sm" @click="openAccountFix(account)">重新核验</button>
-				<button class="btn sm primary" @click="navigate('tasks', { new: '1', pf: account.platform, acc: account.id })">用此账号开始获客</button>
-			</div>
-		</template>
+		<Popconfirm label="移除账号" :question="`确定从平台账号列表移除「${account.name}」吗？`"
+			confirm-label="确认移除" placement="top-start" :disabled="!live || busy || account.state === 'running'"
+			@confirm="removeAccount(account.id)" />
+		<div v-if="!accountIssue(account) && account.state !== 'running'" class="right">
+			<button class="btn sm" @click="openAccountFix(account)">重新核验</button>
+			<button class="btn sm primary" @click="navigate('tasks', { new: '1', pf: account.platform, acc: account.id })">用此账号开始获客</button>
+		</div>
 	</footer>
 </template>

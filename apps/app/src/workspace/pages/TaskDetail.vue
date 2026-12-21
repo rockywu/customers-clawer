@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import Icon from '../Icon.vue';
+import Popconfirm from '../Popconfirm.vue';
 import TaskConfiguration from '../TaskConfiguration.vue';
 import TaskEntry from '../TaskEntry.vue';
 import TaskRadar from '../TaskRadar.vue';
@@ -37,7 +38,7 @@ const deliverySummary = computed(() => {
 		counts.unknown && `待核实 ${counts.unknown}`, counts.blocked && `未通过检查 ${counts.blocked}`].filter(Boolean).join(' · ');
 });
 const confirmAi = ref('');
-const confirmRemoval = ref(false);
+const hasIssue = computed(() => !!task.value?.diagnosticCode && !(task.value.state === 'stopped' && task.value.diagnosticCode === 'STOP'));
 const terminal = computed(() => task.value?.state === 'failed' || task.value?.state === 'stopped');
 const needsVerification = computed(() => !!task.value?.stage.includes('验证') && account.value?.state === 'captcha');
 </script>
@@ -59,64 +60,62 @@ const needsVerification = computed(() => !!task.value?.stage.includes('验证') 
 					<template v-if="task.created"> · 开始于 {{ taskWhen(task.created, clock) }}</template>
 				</p>
 			</div>
-			<div v-if="!replacement && !confirmRemoval" class="task-actions">
+			<div v-if="!replacement" class="task-actions">
 				<button v-if="task.state === 'running'" class="btn sm danger" :disabled="!live || busy" @click="stopTask(task.id)">停止任务</button>
 				<button v-if="terminal && task.resumable" class="btn sm primary" :disabled="!live || busy" @click="restartTask(task.id)">继续任务</button>
 				<button v-if="task.config && (terminal || task.state === 'done')" class="btn sm" :class="{ primary: !task.resumable }" :disabled="!live || busy" @click="patch({ new: '1' })">克隆任务</button>
-				<button v-if="terminal" class="btn sm danger" :disabled="!live || busy" @click="confirmRemoval = true">删除任务</button>
+				<Popconfirm v-if="terminal" label="删除任务" :question="`确定删除任务 #${task.id} 吗？`"
+					confirm-label="确认删除" placement="bottom-end" :disabled="!live || busy"
+					@confirm="deleteTask(task.id)">已保存的线索仍可查看。</Popconfirm>
 			</div>
 		</header>
 
-		<section v-if="task.aiWait" class="card task-banner" role="alert">
-			<Icon name="alert" :size="18" />
-			<div>
-				<strong>等待 AI 服务 · {{ task.aiWait.op }}</strong>
-				<p>{{ aiWaitMessage(task.aiWait.code) }}已自动等待 {{ task.aiWait.waits }} 次。</p>
-				<p>{{ task.aiWait.allowNew ? '确认继续只核对原请求。重新调用可能重复计费，请先核对用量。' : '确认继续只核对原请求。' }}</p>
-			</div>
-			<div class="task-actions">
-				<button class="btn sm primary" :disabled="!live || busy" @click="continueAi(task.id, task.aiWait.event, false)">确认继续</button>
-				<template v-if="task.aiWait.allowNew">
-					<button v-if="confirmAi === task.aiWait.event" class="btn sm danger" :disabled="!live || busy"
-						@click="continueAi(task.id, task.aiWait.event, true)">确认承担可能的重复费用并重新调用</button>
-					<button v-else class="btn sm" :disabled="!live || busy" @click="confirmAi = task.aiWait.event">重新调用 AI</button>
-				</template>
-			</div>
+		<section class="card task-notices" aria-label="任务提示">
+			<slot />
+			<section v-if="task.aiWait" class="task-banner" role="alert">
+				<Icon name="alert" :size="18" />
+				<div>
+					<strong>等待 AI 服务 · {{ task.aiWait.op }}</strong>
+					<p>{{ aiWaitMessage(task.aiWait.code) }}已自动等待 {{ task.aiWait.waits }} 次。</p>
+					<p>{{ task.aiWait.allowNew ? '确认继续只核对原请求。重新调用可能重复计费，请先核对用量。' : '确认继续只核对原请求。' }}</p>
+				</div>
+				<div class="task-actions">
+					<button class="btn sm primary" :disabled="!live || busy" @click="continueAi(task.id, task.aiWait.event, false)">确认继续</button>
+					<template v-if="task.aiWait.allowNew">
+						<button v-if="confirmAi === task.aiWait.event" class="btn sm danger" :disabled="!live || busy"
+							@click="continueAi(task.id, task.aiWait.event, true)">确认承担可能的重复费用并重新调用</button>
+						<button v-else class="btn sm" :disabled="!live || busy" @click="confirmAi = task.aiWait.event">重新调用 AI</button>
+					</template>
+				</div>
+			</section>
+			<section v-if="hasIssue || task.skipped || task.skipReason || needsVerification" class="task-banner">
+				<Icon name="alert" :size="18" />
+				<div>
+					<strong>{{ needsVerification ? '需要平台验证' : hasIssue ? '运行遇到问题' : '已跳过部分作品' }}</strong>
+					<p v-if="hasIssue || needsVerification">{{ taskStage(task) }}</p>
+					<p v-if="task.skipped || task.skipReason">
+						{{ task.skipped ? `跳过作品 ${task.skipped} 次` : '跳过作品' }}<template v-if="task.skipReason"> · 有些作品或评论未能确认。</template>
+					</p>
+					<p v-if="needsVerification">请在该账号专用的浏览器窗口完成平台验证。</p>
+					<p v-else-if="hasIssue && terminal && !task.resumable">请先检查账号和已保存的线索，再决定是否重新创建任务。</p>
+					<p v-else-if="task.skipReason && task.state === 'running'">可在运行记录中查看当前进度。</p>
+				</div>
+				<a v-if="needsVerification && account" class="btn sm" :href="workspaceHref('accounts', { fix: account.id })">去验证</a>
+			</section>
+			<section v-if="replacement && task.resumable" class="task-banner" role="alert">
+				<Icon name="alert" :size="18" />
+				<div><b>服务端脚本已变更</b>（{{ replacement.replacement.slice(0, 8) }}）
+					<p>确认后将用新脚本创建任务，只补齐剩余 {{ replacement.remaining }} 人。原任务将从列表移除，已保存的 {{ task.saved }} 条线索仍可查看。</p>
+				</div>
+				<div class="task-actions">
+					<button class="btn sm" :disabled="busy" @click="replacement = undefined">取消</button>
+					<button class="btn sm primary" :disabled="!live || busy" @click="restartTask(task.id, replacement.replacement)">确认换版继续</button>
+				</div>
+			</section>
+			<p v-else-if="terminal && task.resumable" class="muted small">
+				继续任务会保留已保存的线索，{{ task.saved < task.target ? `补齐剩余 ${task.target - task.saved} 人` : '处理未完成的步骤' }}。脚本变化时需确认。
+			</p>
 		</section>
-		<section v-if="task.diagnosticCode || task.skipped || task.skipReason || needsVerification" class="card task-banner">
-			<Icon name="alert" :size="18" />
-			<div>
-				<strong>{{ needsVerification ? '需要平台验证' : task.diagnosticCode ? '运行遇到问题' : '已跳过部分作品' }}</strong>
-				<p v-if="task.diagnosticCode || needsVerification">{{ taskStage(task) }}</p>
-				<p v-if="task.skipped || task.skipReason">
-					{{ task.skipped ? `跳过作品 ${task.skipped} 次` : '跳过作品' }}<template v-if="task.skipReason"> · 有些作品或评论未能确认。</template>
-				</p>
-				<p v-if="needsVerification">请在该账号专用的浏览器窗口完成平台验证。</p>
-				<p v-else-if="task.diagnosticCode && terminal && !task.resumable">请先检查账号和已保存的线索，再决定是否重新创建任务。</p>
-				<p v-else-if="task.skipReason && task.state === 'running'">可在运行记录中查看当前进度。</p>
-			</div>
-			<a v-if="needsVerification && account" class="btn sm" :href="workspaceHref('accounts', { fix: account.id })">去验证</a>
-		</section>
-		<section v-if="replacement && task.resumable" class="card task-banner" role="alert">
-			<Icon name="alert" :size="18" />
-			<div><b>服务端脚本已变更</b>（{{ replacement.replacement.slice(0, 8) }}）
-				<p>确认后将用新脚本创建任务，只补齐剩余 {{ replacement.remaining }} 人。原任务将从列表移除，已保存的 {{ task.saved }} 条线索仍可查看。</p>
-			</div>
-			<div class="task-actions">
-				<button class="btn sm" :disabled="busy" @click="replacement = undefined">取消</button>
-				<button class="btn sm primary" :disabled="!live || busy" @click="restartTask(task.id, replacement.replacement)">确认换版继续</button>
-			</div>
-		</section>
-		<section v-else-if="terminal && confirmRemoval" class="card task-banner" role="alert">
-			<Icon name="alert" :size="18" /><p>删除本次任务，已保存的线索仍可查看。</p>
-			<div class="task-actions">
-				<button class="btn sm" :disabled="busy" @click="confirmRemoval = false">取消</button>
-				<button class="btn sm danger" :disabled="!live || busy" @click="deleteTask(task.id)">确认删除任务</button>
-			</div>
-		</section>
-		<p v-else-if="terminal && task.resumable" class="card task-banner muted small">
-			<Icon name="alert" :size="18" />继续任务会保留已保存的线索，{{ task.saved < task.target ? `补齐剩余 ${task.target - task.saved} 人` : '处理未完成的步骤' }}。脚本变化时需确认。
-		</p>
 
 		<div class="task-hud">
 			<section class="card hud hud-progress" role="progressbar" aria-label="获客进度" :aria-valuenow="percent"
@@ -183,6 +182,7 @@ const needsVerification = computed(() => !!task.value?.stage.includes('验证') 
 		<div class="task-configs"><TaskConfiguration :task="task" :account="account" /></div>
 	</article>
 	<section v-else class="card empty">
+		<slot />
 		<p v-if="!ready">正在读取任务…</p>
 		<p v-else>没有找到任务 #{{ id }}。已保存的客户仍可在线索中查看。</p>
 		<a class="text-action" :href="listHref">返回任务列表</a>
@@ -198,7 +198,11 @@ const needsVerification = computed(() => !!task.value?.stage.includes('验证') 
 .task-heading-copy p { margin-top: 8px; }
 .task-back { padding-inline: 7px; color: var(--text); }
 .task-actions { justify-content: flex-end; }
-.task-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 16px; border-color: color-mix(in srgb, var(--warn) 36%, var(--line)); background: var(--warn-soft); overflow-wrap: anywhere; }
+.task-heading > .task-actions { margin-left: auto; }
+.task-notices { display: grid; gap: 8px; padding: 12px 16px; border-color: color-mix(in srgb, var(--warn) 36%, var(--line)); background: var(--warn-soft); overflow-wrap: anywhere; }
+.task-notices:empty { display: none; }
+.task-notices :deep(.workspace-error) { padding: 0; border: 0; background: transparent; }
+.task-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .task-banner > svg { color: var(--warn-text); }
 .task-banner > div:not(.task-actions) { flex: 1 1 300px; min-width: 0; }
 .task-banner p { font-size: 13px; }
