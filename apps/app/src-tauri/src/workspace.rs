@@ -8,7 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 const STORE: &str = "无法读写本机工作区。";
 
@@ -688,12 +688,15 @@ pub(super) fn dispatch(
 
 #[tauri::command]
 pub(super) async fn snapshot(
+    app: AppHandle,
     account: State<'_, Account>,
     session_id: String,
     workers: State<'_, Workers>,
 ) -> Result<Value, String> {
     account.access(&session_id, |current| {
-        read_snapshot(&current.store, &workers)
+        let mut data = read_snapshot(&current.store, &workers)?;
+        data["previewOpen"] = json!(app.get_webview_window("task-preview").is_some());
+        Ok(data)
     })
 }
 // Bind each decision to one live wait in this software user's database.

@@ -1,3 +1,4 @@
+import { taskPreview } from './preview.js';
 import { deliveryLedger } from './delivery-ledger.js';
 import type { AISettings, Selection } from './semantic.js';
 import { JobTrace } from './diagnostics.js';
@@ -61,6 +62,7 @@ let browser: BrowserContext | undefined;
 let guard: PlatformRiskGuard | undefined;
 let closing: Promise<void> | undefined;
 let finishing = false;
+let preview: ReturnType<typeof taskPreview> | undefined;
 function closeBrowser() {
   if (browser) closing ??= browser.close();
   return closing;
@@ -108,6 +110,10 @@ function setLease(ms: unknown) {
 }
 signal.addEventListener('abort', () => rejectRelease(signal.reason), { once: true });
 messages.on('line', (line) => {
+  if (line === 'preview' || line === 'focus' || line === 'preview-off') {
+    preview?.(line);
+    return;
+  }
   if (line === 'lease-lost') return abort(Error('LEASE_LOST'));
   if (line === 'stop') return abort(Error('STOP'));
   try {
@@ -254,6 +260,9 @@ async function run() {
       throw error;
     }
     verified = { identity, webUserId, initial };
+    if (task) preview ??= taskPreview(page, platform, () =>
+      !finishing && !signal.aborted && Date.now() < leaseWall && performance.now() < leaseMono && Date.now() < deadline,
+    );
   }
   function previousVerification() {
     if (!verified) throw Error('CHANGED');
@@ -599,6 +608,7 @@ try {
         : detail);
 } finally {
   finishing = true;
+  preview?.('preview-off');
   // Persist the actual interruption even if browser cleanup fails afterwards.
   if (task && state !== 'done') {
     db.prepare('UPDATE jobs SET diagnostic=? WHERE id=?').run(trace.encode(), job);

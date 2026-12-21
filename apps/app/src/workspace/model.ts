@@ -217,6 +217,7 @@ export interface Settings {
 	sleepGuard: boolean;
 }
 export interface WorkspaceData {
+	previewOpen?: boolean;
 	accounts: Account[];
 	tasks: Task[];
 	schedules: Schedule[];

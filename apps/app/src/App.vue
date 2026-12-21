@@ -80,7 +80,7 @@ function closeDialog() {
 }
 const {
 	accounts, busy, clock, data, issues, live, openSchedule, ready, removeSchedule, replacement,
-	refresh, refreshing, refreshError, refreshStalled, running, runSchedule, savedDraft, saveDraft, schedulePrefill, schedules, startTask, storeSchedule,
+	refresh, refreshing, refreshError, refreshStalled, running, runSchedule, savedDraft, saveDraft, schedulePrefill, schedules, startTask, storeSchedule, togglePreview,
 } = provideWorkspace(props, { page, taskId, query, navigate, showTask: id => setHash(taskHref(id)), patch, closeDialog });
 const dialogOpen = computed(() => Boolean(
 	(page.value === 'accounts' && (query.value.add === '1' || [query.value.fix, query.value.open].some(id => id && Object.hasOwn(accounts.value, id) && !accounts.value[id].removed))) ||
@@ -145,6 +145,9 @@ watch(dialogKey, () => { replacement.value = undefined; });
 						<span class="rail-label">{{ label }}</span>
 						<i v-if="key === 'accounts' && issues.length" class="issue-dot" :title="`${issues.length} 个账号需要处理`" aria-hidden="true"></i>
 					</a>
+					<button v-if="live" class="nav" aria-label="任务画面" :aria-pressed="!!data.previewOpen" @click="togglePreview">
+						<Icon name="screen" :size="20" /><span class="rail-label">任务画面</span>
+					</button>
 				</nav>
 				<div class="me">
 					<Avatar :name="preview && !canLogout ? '吴' : username" :size="34" />
@@ -168,6 +171,10 @@ watch(dialogKey, () => { replacement.value = undefined; });
 					<slot name="preview-tools" />
 					<button v-if="live" type="button" class="btn sm" :disabled="refreshing || refreshStalled" :aria-busy="refreshing" @click="refresh">
 						<Icon name="refresh" :size="15" />{{ refreshStalled ? '等待读取恢复' : refreshing ? '正在刷新…' : '刷新数据' }}
+					</button>
+					<button v-if="live" class="btn sm preview-toggle" :aria-pressed="!!data.previewOpen"
+						:title="data.previewOpen ? '隐藏任务画面' : '显示任务画面'" @click="togglePreview">
+						<Icon name="screen" :size="15" />任务画面
 					</button>
 					<a class="live-pill" :class="{ active: running.length }" href="#/tasks?state=running">
 						<i aria-hidden="true"></i>{{ running.length }} 个任务运行中

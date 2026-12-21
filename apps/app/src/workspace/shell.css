@@ -138,6 +138,8 @@ html[data-theme='mono'] .workspace-aurora {
 	background: var(--panel-hi);
 	color: var(--text);
 }
+.nav[aria-pressed='true'],
+.preview-toggle[aria-pressed='true'],
 .nav[aria-current='page'] {
 	background: linear-gradient(90deg, rgba(var(--accent-rgb), .15), rgba(var(--accent2-rgb), .07));
 	box-shadow: inset 2px 0 var(--accent);

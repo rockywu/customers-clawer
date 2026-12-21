@@ -210,10 +210,16 @@ async fn save_draft(
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
+            app.manage(jobs::preview::Selection::default());
             app.manage(jobs::Workers::default());
             app.manage(session::Account::default());
             session::start(app.handle().clone());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                jobs::preview::close(window.app_handle());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             ai::preview_profile,
@@ -223,6 +229,9 @@ fn main() {
             list_drafts,
             save_draft,
             jobs::stop,
+            jobs::preview::preview_window,
+            jobs::preview::preview_read,
+            jobs::preview::preview_frames,
             workspace::snapshot,
             workspace::workspace_action
         ])

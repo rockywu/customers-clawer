@@ -11,7 +11,7 @@ import { ACCOUNT_STATES, midnight, MODES, PLATFORMS, taskHref, workspaceHref, ty
 import { taskStage, taskTitle, taskWhen } from '../taskDisplay';
 import { useWorkspace } from '../useWorkspace';
 
-const { accounts, clock, data, issues, openAccountFix, ready, running, scheduled, visibleAccounts } = useWorkspace();
+const { accounts, clock, live, showPreview, data, issues, openAccountFix, ready, running, scheduled, visibleAccounts } = useWorkspace();
 const leadsToday = computed(() => visibleAccounts.value.reduce((count, account) => count + account.today, 0));
 const commentsRead = computed(() => data.tasks.reduce((count, task) => count + (task.mode === 'live' ? 0 : task.reads), 0));
 const runningCount = computed(() => running.value.length);
@@ -78,6 +78,9 @@ function issueText(account: Account) {
 				<header>
 					<h2 id="home-running">正在运行</h2>
 					<span class="sub">每个账号同时只跑一个任务</span>
+					<button v-if="live && running.length" class="btn sm" @click="showPreview(running[0].id)">
+						<Icon name="screen" :size="15" />任务画面
+					</button>
 					<a class="btn sm ghost section-link" href="#/tasks?state=running">全部任务</a>
 				</header>
 				<div v-if="running.length" class="task-stack">

@@ -1,3 +1,4 @@
+pub mod preview;
 use super::{
     session::{self, Account, Connected},
     Channel, Draft, DraftStore, Platform,
@@ -19,6 +20,7 @@ struct Active {
     platform: Platform,
     profile: String,
     input: ChildStdin,
+    preview: Option<Arc<Mutex<preview::Frame>>>,
     account_lease: Option<Value>,
     cancelled: bool,
     stopping: bool,
@@ -937,7 +939,7 @@ fn launch(
         .arg(&store.0)
         .arg(id.to_string())
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(if collecting { Stdio::piped() } else { Stdio::null() })
         .stderr(Stdio::null())
         .spawn();
     let Ok(mut child) = child else {
@@ -954,6 +956,7 @@ fn launch(
         .map_err(|_| STORAGE)?;
         return Err("无法启动采集组件，请检查安装包。".into());
     };
+    let preview = child.stdout.take().map(preview::receive);
     let mut input = child.stdin.take().ok_or(LOCK)?;
     let account_lease = (!collecting).then(|| {
         json!({
@@ -990,6 +993,7 @@ fn launch(
             platform,
             profile: account_id.to_owned(),
             input,
+            preview,
             account_lease,
             cancelled: false,
             stopping: false,

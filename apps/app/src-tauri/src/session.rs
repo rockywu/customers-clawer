@@ -197,6 +197,7 @@ pub async fn software_session(account: State<'_, Account>) -> Result<Option<Iden
         .map(|s| s.identity.clone()))
 }
 fn disconnect(app: &AppHandle, connected: Connected) {
+    jobs::preview::close(app);
     app.state::<jobs::Workers>().interrupt();
     if send(&connected.pipe, json!({"op":"logout"})).is_err() {
         eprintln!("Session ended locally; remote logout could not be confirmed.");

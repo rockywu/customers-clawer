@@ -208,6 +208,46 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	const schedules = computed(() => Object.fromEntries(data.schedules.map((item) => [item.id, item])));
 
 	const running = computed(() => data.tasks.filter((item) => item.state === 'running'));
+	const previewKey = 'cc-auto-preview:' + props.username;
+	const autoPreview = ref(true);
+	try {
+		autoPreview.value = localStorage.getItem(previewKey) !== 'off';
+	} catch {
+		// The preference still works for the current session without storage.
+	}
+	function toggleAutoPreview() {
+		autoPreview.value = !autoPreview.value;
+		try {
+			localStorage.setItem(previewKey, autoPreview.value ? 'on' : 'off');
+		} catch {
+			notice.value = '未能保存在本机，本次登录期间仍然有效。';
+		}
+	}
+	let changingPreview = false;
+	async function showPreview(id?: number, close = false) {
+		if (!live.value || !alive || changingPreview) return;
+		changingPreview = true;
+		try {
+			await invoke('preview_window', { sessionId: props.sessionId, action: close ? 'close' : 'open', id });
+			data.previewOpen = !close;
+		} catch {
+			actionError.value = '暂时无法切换任务画面，请重试。';
+		} finally {
+			changingPreview = false;
+		}
+	}
+	function togglePreview() {
+		const active = running.value.find(t => String(t.id) === route.taskId.value);
+		void showPreview(active?.id, data.previewOpen);
+	}
+	watch(running, (tasks, before) => {
+		if (!autoPreview.value || data.previewOpen) return;
+		const started = tasks.find(t => !before.some(old => old.id === t.id));
+		if (started) void showPreview(started.id);
+	});
+	watch(route.taskId, id => {
+		if (data.previewOpen && running.value.some(t => String(t.id) === id)) void showPreview(Number(id));
+	});
 	const issues = computed(() =>
 		visibleAccounts.value
 			.filter(accountIssue)
@@ -278,6 +318,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 		window.removeEventListener('keydown', refreshShortcut);
 	});
 	const workspace = {
+		autoPreview, toggleAutoPreview, showPreview, togglePreview,
 		identity: props, accounts, actionError, addAccount, busy, changeSettings, clock, continueAi, data, deleteTask,
 		issues, live, moveAccount, navigate, openAccountFix, openSchedule, patch, query, ready, removeAccount, removeSchedule,
 		notice, refresh, refreshing, refreshError, refreshStalled, replacement, restartTask, running, runSchedule, savedDraft, saveDraft,

@@ -14,7 +14,7 @@ import { aiWaitMessage } from '../workspaceError';
 
 const props = defineProps<{ id: string }>();
 const { accounts, busy, clock, continueAi, data, deleteTask, live, patch, query, ready,
-	replacement, restartTask, schedules, stopTask } = useWorkspace();
+	replacement, restartTask, schedules, showPreview, stopTask } = useWorkspace();
 const task = computed(() => data.tasks.find(item => String(item.id) === props.id));
 const account = computed(() => task.value ? accounts.value[task.value.account] : undefined);
 const schedule = computed(() => task.value?.schedule ? schedules.value[task.value.schedule] : undefined);
@@ -61,6 +61,9 @@ const needsVerification = computed(() => !!task.value?.stage.includes('验证') 
 				</p>
 			</div>
 			<div v-if="!replacement" class="task-actions">
+				<button v-if="live && task.state === 'running'" class="btn sm" @click="showPreview(task.id)">
+					<Icon name="screen" :size="15" />任务画面
+				</button>
 				<button v-if="task.state === 'running'" class="btn sm danger" :disabled="!live || busy" @click="stopTask(task.id)">停止任务</button>
 				<button v-if="terminal && task.resumable" class="btn sm primary" :disabled="!live || busy" @click="restartTask(task.id)">继续任务</button>
 				<button v-if="task.config && (terminal || task.state === 'done')" class="btn sm" :class="{ primary: !task.resumable }" :disabled="!live || busy" @click="patch({ new: '1' })">克隆任务</button>

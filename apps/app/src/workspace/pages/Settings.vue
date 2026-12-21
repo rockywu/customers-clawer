@@ -2,7 +2,7 @@
 import { setTheme, theme, themes } from '../theme';
 import { useWorkspace } from '../useWorkspace';
 
-const { busy, changeSettings, data, identity, ready } = useWorkspace();
+const { autoPreview, toggleAutoPreview, live, busy, changeSettings, data, identity, ready } = useWorkspace();
 const descriptions = {
 	neon: '深蓝底色，青紫光效',
 	mono: '黑灰底色，简洁低调',
@@ -30,6 +30,14 @@ const descriptions = {
 						:disabled="!ready || busy"
 						@click="changeSettings({ autorun: !data.settings.autorun })"
 					></button>
+				</div>
+				<div v-if="live" class="setting-row">
+					<div class="setting-copy">
+						<b id="settings-preview">任务开始时自动弹出任务画面</b>
+						<p id="settings-preview-help" class="small muted">在屏幕右下角置顶显示进度。关闭小窗不会停止任务。</p>
+					</div>
+					<button class="switch" type="button" role="switch" aria-labelledby="settings-preview"
+						aria-describedby="settings-preview-help" :aria-checked="autoPreview" @click="toggleAutoPreview"></button>
 				</div>
 			</section>
 			<section class="card settings-group" aria-labelledby="settings-limits">
