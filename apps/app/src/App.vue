@@ -85,7 +85,7 @@ const dialogOpen = computed(() => Boolean(
 	(page.value === 'tasks' && query.value.new && ready.value &&
 		(taskId.value ? data.tasks.some(({ id, config }) => String(id) === taskId.value && config)
 			: !query.value.fromSchedule || Object.hasOwn(schedules.value, query.value.fromSchedule))) ||
-	(page.value === 'schedules' && (query.value.edit === 'new' || schedules.value[query.value.edit ?? ''])),
+	(page.value === 'schedules' && (query.value.new === '1' || query.value.edit === 'new' || Object.hasOwn(schedules.value, query.value.edit ?? ''))),
 ));
 const seenWaits = new Set<string>();
 watch([() => data.tasks, dialogOpen], () => {

@@ -4,7 +4,6 @@ import NewTaskForm from './NewTaskForm.vue';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
 import RunTimeline from './RunTimeline.vue';
-import TaskFieldsEditor from './TaskFields.vue';
 import AccountDrawer from './AccountDrawer.vue';
 import AccountLogin from './AccountLogin.vue';
 import {
@@ -14,13 +13,11 @@ import {
 	midnight,
 	occurrences,
 	pickableAccount,
-	taskSourceError,
 	when,
 	type Account,
 	type Draft,
 	type Navigate,
 	type Page,
-	type Platform,
 	type Query,
 	type Schedule,
 	type ScheduleRule,
@@ -114,9 +111,10 @@ const isNewTask = props.page === 'tasks' && !!props.query.new;
 const taskDraft = isNewTask ? initialDraft() : undefined;
 const entryPlatform = computed(() => props.query.pf === 'kuaishou' || props.query.pf === 'douyin' ? props.query.pf : undefined);
 const entryMode = computed(() => Object.keys(MODES).find(key => key === props.query.way) as TaskFields['mode'] | undefined);
-const isNewSchedule = props.query.edit === 'new';
-const existing = props.schedules[props.query.edit ?? ''];
-const baseFields = { ...defaultFields };
+const isNewSchedule = props.page === 'schedules' && (props.query.new === '1' || props.query.edit === 'new');
+const editId = props.query.edit ?? '';
+const existing = !isNewSchedule && Object.hasOwn(props.schedules, editId) ? props.schedules[editId] : undefined;
+const baseFields: TaskFields = { ...defaultFields, ai: { target: '', goal: '', keywords: '', forbidden: '', strict: false, send: false, rules: [] } };
 if (props.prefill && isNewSchedule) {
 	const { platform, mode, source, target, accounts } = props.prefill;
 	Object.assign(baseFields, {
@@ -157,10 +155,7 @@ const schedule = ref<Schedule>(
 			},
 );
 if (isNewSchedule && props.prefill) emit('consumePrefill');
-const scheduleFields = computed({
-	get: () => schedule.value,
-	set: (fields: TaskFields) => Object.assign(schedule.value, fields),
-});
+const scheduleFields: Draft = { ...structuredClone(toRaw(schedule.value)), channel: 'manual', perVideo: 1 };
 const ruleTypes: [ScheduleRule['type'], string][] = [
 	['once', '仅一次'],
 	['daily', '每天'],
@@ -172,11 +167,9 @@ const error = ref('');
 const confirmRemoval = ref(false);
 const confirmAccountRemoval = ref(false);
 const nextRuns = computed(() =>
-	schedule.value.accounts.length
-		? occurrences(schedule.value.rule, +props.now, midnight(props.now, 30)).slice(0, 5)
-		: [],
+	occurrences(schedule.value.rule, +props.now, midnight(props.now, 30)).slice(0, 5),
 );
-const scheduleRuns = computed(() => props.data.runs.filter((item) => item.schedule === schedule.value.id));
+const scheduleRuns = computed(() => props.data.runs.filter((item) => item.schedule === schedule.value.id).sort((left, right) => right.at - left.at).slice(0, 5));
 function addTime() {
 	const times = schedule.value.rule.times;
 	if (newTime.value && !times.includes(newTime.value)) {
@@ -188,18 +181,14 @@ function toggleWeekday(day: number) {
 	const days = schedule.value.rule.weekdays;
 	schedule.value.rule.weekdays = days.includes(day) ? days.filter((item) => item !== day) : [...days, day];
 }
-function saveSchedule() {
+function saveSchedule(fields: TaskFields) {
 	const current = schedule.value;
+	error.value = '';
 	if (!current.name.trim()) {
 		error.value = '请填写名称。';
 		return;
 	}
-	const sourceError = taskSourceError(current.platform, current.mode, current.source.trim(), !!current.ai);
-	if (sourceError) {
-		error.value = sourceError;
-		return;
-	}
-	if (!current.accounts.length) {
+	if (!fields.accounts.length) {
 		error.value = '请至少选择一个执行账号。';
 		return;
 	}
@@ -207,10 +196,11 @@ function saveSchedule() {
 		error.value = '请检查运行时间。';
 		return;
 	}
-	emit('saveSchedule', { ...structuredClone(toRaw(current)), name: current.name.trim() });
+	emit('saveSchedule', { ...structuredClone(toRaw(current)), ...fields, ai: structuredClone(toRaw(fields.ai)), name: current.name.trim() });
 }
-function addAccount(selected: Platform) {
-	emit('navigate', 'accounts', { add: '1', pf: selected });
+function cancelSchedule() {
+	if (confirmRemoval.value) confirmRemoval.value = false;
+	else emit('close');
 }
 
 const dialog = ref<HTMLElement>();
@@ -245,7 +235,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-	<div class="scrim" :class="{ 'new-task-scrim': isNewTask }" aria-hidden="true" @mousedown.prevent @click="$emit('close')"></div>
+	<div class="scrim" :class="{ 'new-task-scrim': isNewTask || page === 'schedules' }" aria-hidden="true" @mousedown.prevent @click="$emit('close')"></div>
 	<div
 		v-if="page === 'accounts' && (query.add === '1' || fixing)"
 		ref="dialog"
@@ -262,7 +252,7 @@ onUnmounted(() => {
 	<aside
 		v-else
 		ref="dialog"
-		:class="isNewTask ? 'modal new-task-modal' : page === 'accounts' ? 'drawer account-drawer' : 'drawer'"
+		:class="isNewTask ? 'modal new-task-modal' : page === 'accounts' ? 'drawer account-drawer' : 'drawer schedule-drawer'"
 		role="dialog"
 		aria-modal="true"
 		:aria-labelledby="page === 'accounts' ? undefined : 'dialog-title'"
@@ -279,9 +269,12 @@ onUnmounted(() => {
 			@close="$emit('close')" @start="$emit('start', $event)" @draft="$emit('draft', $event)"
 			@schedule="$emit('schedule', $event)" />
 
-		<template v-else>
-			<header>
-				<h2 id="dialog-title">{{ isNewSchedule ? '新建定时任务' : '编辑定时任务' }}</h2>
+		<NewTaskForm v-else :initial="scheduleFields" :accounts="availableAccounts"
+			:schedule-title="isNewSchedule ? '新建定时任务' : '编辑定时任务'"
+			:session-id="sessionId" :live="live" :busy="busy" :status="error || status"
+			@close="cancelSchedule" @save-schedule="saveSchedule">
+			<template #header>
+				<span class="small muted">启用</span>
 				<button
 					class="switch"
 					role="switch"
@@ -289,22 +282,15 @@ onUnmounted(() => {
 					:aria-checked="schedule.enabled"
 					@click="schedule.enabled = !schedule.enabled"
 				></button>
-				<button class="x" aria-label="关闭" @click="$emit('close')"><Icon name="x" :size="18" /></button>
-			</header>
-			<div class="scroll">
-				<p v-if="status" role="status" class="bad-text">{{ status }}</p>
+			</template>
+			<template #name>
 				<label class="f"
 					>名称<input v-model="schedule.name" class="input" placeholder="例如：早间关键词找客" maxlength="80"
 				/></label>
-				<TaskFieldsEditor
-					:session-id="sessionId"
-					v-model="scheduleFields"
-					:accounts="availableAccounts"
-					hint="到点后每个账号各启动一条任务。账号忙、登录失效或达到每日上限时，按下方规则处理。"
-					@add="addAccount"
-				/>
-				<fieldset>
-					<legend>什么时候运行</legend>
+			</template>
+			<template #rules="{ selected }">
+				<fieldset class="schedule-section">
+					<legend><Icon name="clock" :size="15" /> 什么时候运行</legend>
 					<div class="seg" role="group" aria-label="运行频率">
 						<button
 							v-for="[key, label] in ruleTypes"
@@ -387,8 +373,8 @@ onUnmounted(() => {
 						<small>每次在设定时间后随机等几分钟再开始，避免每天固定同一分钟</small>
 					</label>
 				</fieldset>
-				<fieldset>
-					<legend>遇到情况时</legend>
+				<fieldset class="schedule-section">
+					<legend><Icon name="alert" :size="15" /> 遇到情况时</legend>
 					<p class="form-group">电脑关机、休眠或软件未登录而错过时间点</p>
 					<div class="radio-cards" role="group" aria-label="错过时间点">
 						<button
@@ -434,13 +420,13 @@ onUnmounted(() => {
 						平台登录失效、需要人工验证、达到账号每日上限时，本次自动跳过并发通知。平台弹出验证后，该账号当天不再自动重试。
 					</p>
 				</fieldset>
-				<div class="preview">
-					<b>接下来 5 次运行</b>
-					<ol v-if="nextRuns.length">
+				<div class="schedule-section preview">
+					<b><Icon name="clock" :size="15" /> 接下来 5 次运行</b>
+					<ol v-if="selected.length && nextRuns.length">
 						<li v-for="time in nextRuns" :key="time">
 							{{ when(time, now) }} ·
 							{{
-								schedule.accounts
+								selected
 									.map((id) => accounts[id]?.name)
 									.filter(Boolean)
 									.join('、')
@@ -448,32 +434,28 @@ onUnmounted(() => {
 						</li>
 					</ol>
 					<span v-else class="muted small">{{
-						schedule.accounts.length ? '30 天内没有运行时间，请检查规则' : '先选择执行账号'
+						selected.length ? '30 天内没有运行时间，请检查规则' : '先选择执行账号'
 					}}</span>
 				</div>
 				<div v-if="scheduleRuns.length">
 					<h3 class="drawer-section-title">最近运行</h3>
 					<RunTimeline :runs="scheduleRuns" :now="now" :accounts="accounts" :schedules="schedules" />
 				</div>
-				<p v-if="error" role="alert" class="bad-text">{{ error }}</p>
-			</div>
-			<footer>
+			</template>
+			<template #actions>
 				<template v-if="!isNewSchedule">
-					<button class="btn" @click="$emit('navigate', 'tasks', { new: '1', fromSchedule: schedule.id })">按此规则新建获客任务</button>
-					<button v-if="confirmRemoval" class="btn danger" @click="$emit('removeSchedule', schedule.id)">
-						确认删除
+					<button class="btn sm danger" :class="{ 'schedule-confirm-delete': confirmRemoval }" :disabled="busy"
+						@click="confirmRemoval ? $emit('removeSchedule', schedule.id) : (confirmRemoval = true)">
+						{{ confirmRemoval ? '确认删除' : '删除' }}
 					</button>
-					<button v-else class="btn danger" @click="confirmRemoval = true">删除</button>
-					<button class="btn" :disabled="!live || busy" @click="$emit('runSchedule', schedule.id)">
-						立即运行一次
+					<button class="btn sm schedule-run" :disabled="!live || busy" @click="$emit('runSchedule', schedule.id)">
+						<Icon name="play" :size="14" /> 立即运行一次
 					</button>
+					<button class="btn sm" @click="$emit('navigate', 'tasks', { new: '1', fromSchedule: schedule.id })">按此规则新建获客任务</button>
 				</template>
-				<div class="right">
-					<button class="btn" @click="confirmRemoval ? (confirmRemoval = false) : $emit('close')">取消</button
-					><button class="btn primary" :disabled="busy" @click="saveSchedule">保存</button>
-				</div>
-			</footer>
-		</template>
+				<span class="schedule-footer-spacer"></span>
+			</template>
+		</NewTaskForm>
 	</aside>
 </template>
 
@@ -490,4 +472,11 @@ onUnmounted(() => {
 	overflow: hidden;
 }
 .new-task-modal::before { content: ''; height: 2px; flex: none; background: var(--grad); }
+.schedule-drawer { width: min(760px, 94vw); }
+.schedule-drawer :deep(.schedule-head h2) { font-size: 18px; }
+.schedule-section { margin: 0 0 16px; }
+.schedule-section svg { vertical-align: -2px; color: var(--accent-text); }
+.schedule-run { display: inline-flex; align-items: center; gap: 5px; }
+.schedule-confirm-delete { border-color: var(--bad); background: var(--bad-soft); }
+.schedule-footer-spacer { flex: 1; }
 </style>

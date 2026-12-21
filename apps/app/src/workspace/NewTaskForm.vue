@@ -5,7 +5,7 @@ import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
 import ReplyRules from './ReplyRules.vue';
 import { ACCOUNT_STATES, MODES, PLATFORMS, SOURCE_LABELS, pickableAccount, taskSourceError, taskSourcePlaceholder, type Account, type AISettings,
-	type Draft, type Mode, type Platform } from './model';
+	type Draft, type Mode, type Platform, type TaskFields } from './model';
 import { profileDimensions, profileLevels, requestProfile, validProfile } from './taskProfile';
 
 const props = defineProps<{
@@ -19,8 +19,9 @@ const props = defineProps<{
 	status: string;
 	entryPlatform?: Platform;
 	entryMode?: Mode;
+	scheduleTitle?: string;
 }>();
-const emit = defineEmits<{ close: []; start: [Draft]; draft: [Draft]; schedule: [Draft]; entry: [[Platform, Mode]] }>();
+const emit = defineEmits<{ close: []; start: [Draft]; draft: [Draft]; schedule: [Draft]; saveSchedule: [TaskFields]; entry: [[Platform, Mode]] }>();
 const baseEntry = { platform: props.initial.platform, mode: props.initial.mode };
 const form = ref<Draft>(props.initial);
 const ai = ref<AISettings>(form.value.ai ?? { target: '', goal: '', keywords: '', forbidden: '', strict: false, send: false, rules: [] });
@@ -38,8 +39,8 @@ const sourceError = computed(() => taskSourceError(form.value.platform, form.val
 const entryIcons = { keyword: 'search', peer: 'users', live: 'live' } as const;
 const entryDescription = { keyword: '搜索作品读评论', peer: '读同行主页作品下的评论', live: '进入直播间读弹幕' };
 const accounts = computed(() => props.accounts.filter(account => account.platform === form.value.platform));
-const canPick = (account?: Account): account is Account => pickableAccount(account) && (account.state === 'ok' || account.state === 'running');
-const selected = computed(() => form.value.accounts.filter(id => canPick(accounts.value.find(account => account.id === id))));
+const canPick = (account?: Account): account is Account => pickableAccount(account) && (!!props.scheduleTitle || account.state === 'ok' || account.state === 'running');
+const selected = computed(() => props.scheduleTitle ? form.value.accounts : form.value.accounts.filter(id => canPick(accounts.value.find(account => account.id === id))));
 function accountDescription(account: Account) {
 	if (account.state === 'running') return '运行中 · 新任务会排队';
 	if (account.state !== 'ok') return ACCOUNT_STATES[account.state][0];
@@ -55,13 +56,14 @@ function stepTarget(amount: number) {
 function switchEntry(platform: Platform, mode: Mode) {
 	chooseEntry.value = false;
 	if (platform === form.value.platform && mode === form.value.mode) return;
+	const keepSearch = props.scheduleTitle && mode === 'keyword' && mode === form.value.mode;
 	if (platform !== form.value.platform) {
-		const first = props.accounts.find(account => account.platform === platform && account.state === 'ok' && pickableAccount(account));
+		const first = !props.scheduleTitle && props.accounts.find(account => account.platform === platform && account.state === 'ok' && pickableAccount(account));
 		form.value.accounts = first ? [first.id] : [];
 	}
 	form.value.platform = platform;
 	form.value.mode = mode;
-	form.value.source = '';
+	if (!keepSearch) form.value.source = '';
 	specifySearch.value = false;
 	touchedSource.value = false;
 }
@@ -185,6 +187,31 @@ const primaryLabel = computed(() => {
 	return sending.value ? `确认标准并开始获客${sendLabel.value}` : '确认筛选标准并开始获客';
 });
 const unconfirmed = computed(() => usingAI.value && !!suggestion.value);
+const scheduleLabel = computed(() => scanning.value ? '正在整理筛选标准…' : needsPreview.value || unconfirmed.value ? '确认筛选标准' : '保存定时任务');
+
+async function confirmOrSaveSchedule() {
+	if (props.busy || edit.value || scanning.value || composing.value) return;
+	if (needsPreview.value) {
+		await analyze(true);
+		return;
+	}
+	if (unconfirmed.value && suggestion.value) {
+		const profile = suggestion.value.profile;
+		if (!validProfile(profile)) { error.value = '请检查筛选标准。'; return; }
+		ai.value.profile = { ...profile, industry: profile.industry.trim(), description: profile.description.trim() };
+		suggestion.value = undefined;
+		return;
+	}
+	touchedSource.value = true;
+	if (sourceError.value) { error.value = sourceError.value; return; }
+	if (usingAI.value && descriptionError.value) { error.value = descriptionError.value; return; }
+	if (!Number.isInteger(form.value.target) || form.value.target < 1 || form.value.target > 10000) {
+		error.value = '每个账号的目标线索数应为 1 到 10000。';
+		return;
+	}
+	const { platform, mode, target, accounts } = form.value;
+	emit('saveSchedule', { platform, mode, target, accounts: [...accounts], source: source.value, ai: form.value.ai });
+}
 
 function submit(kind: 'start' | 'draft' | 'schedule') {
 	if (props.busy || edit.value || scanning.value || composing.value) return;
@@ -224,18 +251,19 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 </script>
 
 <template>
-	<header class="nt-head">
+	<header class="nt-head" :class="{ 'schedule-head': scheduleTitle }">
 		<div class="nt-title">
-			<div class="nt-eyebrow">NEW MISSION · {{ form.platform.toUpperCase() }} · {{ form.mode.toUpperCase() }}</div>
-			<h2 id="dialog-title">{{ cloneId ? `克隆任务 #${cloneId}` : '新建获客任务' }}</h2>
-			<p class="small muted" v-if="cloneId">按原配置新建独立任务，进度从零开始。{{ cloneSend ? '自动发送需重新开启。' : '' }}</p>
-			<p class="small muted" v-else>{{ entryDescription[form.mode] }}。先说清楚想找谁，确认筛选标准后开始。默认只保存客户，不发送消息。</p>
+			<div class="nt-eyebrow">{{ scheduleTitle ? 'SCHEDULE' : `NEW MISSION · ${form.platform.toUpperCase()} · ${form.mode.toUpperCase()}` }}</div>
+			<h2 id="dialog-title">{{ scheduleTitle || (cloneId ? `克隆任务 #${cloneId}` : '新建获客任务') }}</h2>
+			<p class="small muted" v-if="!scheduleTitle && cloneId">按原配置新建独立任务，进度从零开始。{{ cloneSend ? '自动发送需重新开启。' : '' }}</p>
+			<p class="small muted" v-else-if="!scheduleTitle">{{ entryDescription[form.mode] }}。先说清楚想找谁，确认筛选标准后开始。默认只保存客户，不发送消息。</p>
 		</div>
-		<div class="nt-entry">
+		<div v-if="!scheduleTitle" class="nt-entry">
 			<Icon :name="entryIcons[form.mode]" :size="15" />
 			<span>{{ PLATFORMS[form.platform] }} · {{ MODES[form.mode] }}</span>
 			<button ref="entryButton" class="text-action" type="button" :aria-expanded="chooseEntry" aria-controls="nt-entries" @click="chooseEntry = !chooseEntry">切换</button>
 		</div>
+		<slot name="header" />
 		<button class="x" aria-label="关闭" @mousedown.prevent @click="$emit('close')"><Icon name="x" :size="18" /></button>
 	</header>
 	<div v-show="chooseEntry" id="nt-entries" class="nt-entries" role="group" aria-label="选择找客入口">
@@ -244,8 +272,24 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 				:aria-pressed="form.platform === platform && form.mode === mode" @click="chooseTaskEntry(platform, mode)">{{ platformName }} · {{ modeName }}</button>
 		</template>
 	</div>
-	<div class="nt-body">
+	<div class="nt-body" :class="{ 'schedule-body': scheduleTitle }">
+		<slot name="name" />
 		<div class="nt-left">
+			<div v-if="scheduleTitle" class="nt-section schedule-entry">
+				<div class="nt-field-head"><strong><Icon name="radar" :size="15" /> 找客内容</strong></div>
+				<div class="schedule-entry-groups">
+					<div class="form-group">平台
+						<div class="seg" role="group" aria-label="平台">
+							<button v-for="(name, platform) in PLATFORMS" :key="platform" :aria-pressed="form.platform === platform" @click="switchEntry(platform, form.mode)">{{ name }}</button>
+						</div>
+					</div>
+					<div class="form-group">找客方式
+						<div class="seg" role="group" aria-label="找客方式">
+							<button v-for="(name, mode) in MODES" :key="mode" :aria-pressed="form.mode === mode" @click="switchEntry(form.platform, mode)"><Icon :name="entryIcons[mode]" :size="13" /> {{ name }}</button>
+						</div>
+					</div>
+				</div>
+			</div>
 			<section v-if="link || !usingAI" class="nt-section nt-source">
 				<label class="f" for="nt-source">{{ sourceLabel }} <span class="tag warn" aria-hidden="true">必填</span></label>
 				<input id="nt-source" v-model="form.source" class="input" :placeholder="sourcePlaceholder" maxlength="2048" required
@@ -261,7 +305,7 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 			</div>
 			<template v-if="usingAI">
 				<div class="nt-ask">
-					<textarea id="nt-target" v-model="ai.target" maxlength="1000" aria-describedby="nt-ai-hint" rows="4"
+					<textarea id="nt-target" v-model="ai.target" maxlength="1000" aria-describedby="nt-ai-hint" :rows="scheduleTitle ? 3 : 4"
 						placeholder="例如：想找准备装修、在问设计师或整装报价的人，排除同行。"
 						@compositionstart="composing = true" @compositionend="composing = false" @blur="analyze()"></textarea>
 					<span class="small muted" aria-hidden="true">{{ ai.target.length }} / 1000</span>
@@ -281,6 +325,7 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 					<div class="nt-field-head">
 						<strong>{{ edit ? '修改筛选标准' : '请核对筛选标准' }}</strong>
 						<span v-if="suggestion && !edit" class="tag accent">待确认</span>
+						<span v-else-if="scheduleTitle && !edit" class="tag ok">已确认</span>
 						<button v-if="!edit" class="text-action" type="button" @click="startEdit">修改</button>
 					</div>
 					<template v-if="edit">
@@ -326,13 +371,22 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 					{{ voided ? '原话已修改，旧的筛选标准已作废。输入完成后会重新整理。' : '写下你想找的客户，这里会整理出筛选标准，供你核对。' }}
 				</div>
 			</template>
+			<p v-else-if="scheduleTitle" class="small muted">不筛选，保存找到的客户。切回 AI 筛选时会保留你写的描述。</p>
 			<div v-else class="nt-message">不筛选，保存找到的客户，不生成回复。切回 AI 筛选时会保留你写的描述。</div>
-			<p class="small muted nt-archive">保存的客户资料、来源、评论与回复记录会归档到当前账号的服务端。</p>
+			<section v-if="scheduleTitle && !link && usingAI" class="schedule-search">
+				<label class="f">搜索词 <span class="small muted">选填，留空时运行时由 AI 生成</span>
+					<input v-model="form.source" class="input" :placeholder="sourcePlaceholder" maxlength="2048" />
+				</label>
+			</section>
+			<label v-if="scheduleTitle" class="f schedule-count" for="schedule-target-count">每个账号的目标线索数
+				<input id="schedule-target-count" v-model.number="form.target" class="input" type="number" min="1" max="10000" required />
+			</label>
+			<p class="small muted nt-archive">{{ scheduleTitle ? '定时任务只保存客户，不会自动发送消息。' : '保存的客户资料、来源、评论与回复记录会归档到当前账号的服务端。' }}</p>
 		</div>
 		<div class="nt-right">
 			<section class="nt-section" aria-labelledby="nt-accounts">
 				<div class="nt-field-head nt-account-head">
-					<strong id="nt-accounts">执行账号</strong><span class="small muted">{{ PLATFORMS[form.platform] }} · 只能选已核验的账号</span>
+					<strong id="nt-accounts">执行账号</strong><span class="small muted">{{ scheduleTitle ? `已选 ${selected.length} 个` : `${PLATFORMS[form.platform]} · 只能选已核验的账号` }}</span>
 					<a class="text-action" :href="`#/accounts?add=1&pf=${form.platform}`">＋ 添加账号</a>
 				</div>
 				<div class="nt-account-grid">
@@ -344,7 +398,7 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 					</button>
 					<p v-if="!accounts.length" class="small muted">还没有{{ PLATFORMS[form.platform] }}账号</p>
 				</div>
-				<div class="nt-count">
+				<div v-if="!scheduleTitle" class="nt-count">
 					<label for="nt-target-count">每个账号找</label>
 					<div class="nt-stepper">
 						<button type="button" aria-label="减少人数" :disabled="form.target <= 1" @click="stepTarget(-10)">−</button>
@@ -353,12 +407,13 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 					</div>
 					<span>人</span>
 				</div>
-				<p class="nt-count-summary small" :class="selected.length ? '' : 'warn-text'">
+				<p v-if="scheduleTitle" class="small muted">到点后每个账号各启动一条任务。账号忙、登录失效或达到每日上限时，按下方规则处理。</p>
+				<p v-else class="nt-count-summary small" :class="selected.length ? '' : 'warn-text'">
 					<Icon name="users" :size="13" />
 					<span>{{ selected.length > 1 ? `${selected.length} 个账号，各找 ${form.target} 人，分别执行` : selected.length ? `1 个账号，找 ${form.target} 人` : '请选择已核验的执行账号。' }}</span>
 				</p>
 			</section>
-			<section v-if="!link && usingAI" class="nt-section">
+			<section v-if="!scheduleTitle && !link && usingAI" class="nt-section">
 				<div class="nt-summary-line">
 					<label v-if="specifySearch" class="nt-summary-key" for="nt-keyword">搜索词</label>
 					<span v-else class="nt-summary-key">搜索词</span>
@@ -368,12 +423,18 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 				</div>
 				<p v-if="specifySearch" class="small muted">选填，留空时 AI 根据原描述生成搜索词。</p>
 			</section>
-			<ReplyRules v-model="form" :can-send="!!selected.length" />
-			<p v-if="sendReset && usingAI && form.mode !== 'live'" class="small warn-text" role="status">自动发送已取消，需要时请重新开启。</p>
+			<ReplyRules v-if="!scheduleTitle" v-model="form" :can-send="!!selected.length" />
+			<p v-if="!scheduleTitle && sendReset && usingAI && form.mode !== 'live'" class="small warn-text" role="status">自动发送已取消，需要时请重新开启。</p>
 		</div>
+		<slot name="rules" :selected="selected" />
 	</div>
 	<div v-if="error || status" class="nt-submit-error bad-text small" role="status">{{ error || status }}</div>
-	<footer class="nt-footer">
+	<footer v-if="scheduleTitle" class="nt-footer schedule-footer">
+		<slot name="actions" />
+		<button class="btn sm" @mousedown.prevent @click="$emit('close')">取消</button>
+		<button class="btn sm primary" :disabled="busy || !!edit || (usingAI && (scanning || composing))" @mousedown.prevent @click="confirmOrSaveSchedule">{{ scheduleLabel }}</button>
+	</footer>
+	<footer v-else class="nt-footer">
 		<ul class="nt-footer-summary" role="list" aria-label="任务摘要">
 			<li class="tag">{{ PLATFORMS[form.platform] }} · {{ MODES[form.mode] }}</li>
 			<li class="tag">{{ !usingAI ? '不用 AI · 保存全部' : scanning ? '正在整理筛选标准' : needsPreview ? 'AI 筛选 · 待确认标准' : raw ? '按原描述筛选' : `AI 筛选 · ${level} ${standard?.minimum} 分` }}</li>
@@ -474,6 +535,19 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 .nt-footer-summary { display: flex; flex: 1 1 270px; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 auto 0 0; padding: 0; list-style: none; }
 .nt-footer .primary { display: inline-flex; align-items: center; gap: 7px; }
 .nt-send { border-color: var(--warn); background: var(--warn-soft); color: var(--warn-text); }
+.schedule-head, .schedule-footer { flex: none; }
+.schedule-body { display: block; flex: 1; padding: 20px 24px; }
+.schedule-body .nt-left, .schedule-body .nt-right { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 16px 0; }
+.schedule-body .nt-section { padding: 0; border: 0; background: transparent; }
+.schedule-body .nt-field-head strong, .schedule-entry .seg button { display: inline-flex; align-items: center; gap: 5px; }
+.schedule-entry { margin-bottom: 14px; }
+.schedule-entry-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.schedule-entry-groups .form-group { display: grid; gap: 6px; }
+.schedule-entry-groups .seg { flex-wrap: wrap; }
+.schedule-body .nt-source, .schedule-search, .schedule-count { margin-block: 12px; }
+.schedule-body .nt-ask textarea { min-height: 92px; padding: 12px 14px 22px; font-size: 13.5px; }
+.schedule-count { max-width: 260px; }
+.schedule-footer { gap: 8px; justify-content: flex-start; }
 @media (max-width: 850px) {
 	.nt-body { grid-template-columns: minmax(0, 1fr); }
 	.nt-right { border-left: 0; border-top: 1px solid var(--line); }

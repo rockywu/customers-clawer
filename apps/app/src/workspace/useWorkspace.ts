@@ -231,7 +231,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	const schedulePrefill = ref<Draft>();
 	function openSchedule(draft: Draft) {
 		schedulePrefill.value = draft;
-		navigate('schedules', { edit: 'new' });
+		navigate('schedules', { new: '1' });
 	}
 	function storeSchedule(item: Schedule) {
 		if (live.value) {

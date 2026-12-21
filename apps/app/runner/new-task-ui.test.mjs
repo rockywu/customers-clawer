@@ -211,14 +211,25 @@ test('新建任务：六个入口共用筛选流程', { timeout: 40000 }, async 
       assert.deepEqual(await page.evaluate(() => window.calls), []);
       assert.doesNotMatch(await dialog.innerText(), /旧评论条件|评论关键词/);
       await button('改为定时执行').click();
-      await dialog.getByText(/匹配分 ≥ 70/).waitFor();
+      await page.waitForURL('**/#/schedules?new=1');
+      await standard.getByText('精准 · 最低 70 分').waitFor();
       await dialog.getByPlaceholder('例如：早间关键词找客').fill('新定时规则');
-      await button('保存').click();
+      await target.fill('找主动询问整装报价的业主');
+      await dialog.getByText(/旧的筛选标准已作废/).waitFor();
+      assert.equal(await button('保存定时任务').count(), 0);
+      await button('确认筛选标准').click();
+      await standard.getByText('待确认', { exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.actions), []);
+      await button('确认筛选标准').click();
+      await standard.getByText('已确认', { exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.actions), []);
+      await button('保存定时任务').click();
       await page.waitForFunction(() => window.actions.length === 1);
       const [{ op, schedule }] = await page.evaluate(() => window.actions);
       assert.equal(op, 'schedule');
       assert.equal(schedule.words, '');
       assert.equal(schedule.ai.send, false);
+      assert.equal(schedule.ai.profile.minimum, 60);
     });
 
     await suite.test('三套主题的对话框均在窗口内，主提示具有足够对比度', async () => {

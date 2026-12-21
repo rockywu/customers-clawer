@@ -121,9 +121,10 @@ test('profile preview, editing, late answers, draft, schedule, leads and CSV', {
     await click('整理筛选标准');
     await panel.waitFor();
     await click('确认并转为定时');
-    await page.getByText(new RegExp(`匹配分 ≥ ${previewData.profile.minimum}`)).waitFor();
-    await page.getByLabel('目标客户描述').fill('改成找学员');
-    assert.equal(await button('编辑画像').count(),0);
+    await page.getByRole('region',{name:'筛选标准',exact:true}).getByText(new RegExp(`最低 ${previewData.profile.minimum} 分`)).waitFor();
+    await target.fill('改成找学员');
+    await page.getByText(/旧的筛选标准已作废/).waitFor();
+    assert.equal(await button('保存定时任务').count(),0);
     await page.goto(url+'#/leads');
     await page.getByText('历史线索').waitFor();
     await page.getByText(/匹配 100 分/).first().waitFor();
