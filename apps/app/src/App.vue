@@ -26,7 +26,7 @@ const props = defineProps<{
 }>();
 defineEmits<{ logout: [] }>();
 
-const pageComponents = { home: Home, accounts: Accounts, tasks: Tasks, schedules: Schedules, leads: Leads, settings: Settings };
+const pageComponents = { home: Home, accounts: Accounts, tasks: Tasks, schedules: Schedules, leads: Leads };
 const pageNames = { home: 'HOME', accounts: 'ACCOUNTS', tasks: 'MISSIONS', schedules: 'SCHEDULES', leads: 'LEADS', settings: 'SETTINGS' };
 const headerClock = ref(new Date());
 let headerTimer: ReturnType<typeof setTimeout>;
@@ -179,6 +179,11 @@ watch(dialogKey, () => { replacement.value = undefined; });
 			<div class="content">
 				<p v-if="status && !dialogOpen" class="bad-text" role="status">{{ status }}</p>
 				<TaskDetail v-if="taskId" :key="taskId" :id="taskId" />
+				<Settings v-else-if="page === 'settings'">
+					<template v-if="canLogout" #logout>
+						<button class="btn sm danger" type="button" @click="$emit('logout')"><Icon name="logout" :size="14" />退出登录</button>
+					</template>
+				</Settings>
 				<component v-else :is="pageComponents[page]" />
 			</div>
 		</main>
