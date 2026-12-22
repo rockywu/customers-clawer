@@ -97,3 +97,15 @@ func TestProfileThreshold(t *testing.T) {
 		t.Fatal("duplicate index")
 	}
 }
+
+func TestNormalizeSearchTerms(t *testing.T) {
+	terms, err := normalizeSearchTerms([]string{" 杭州旧房翻新 ", "宁波旧房翻新", "杭州旧房翻新"})
+	if err != nil || strings.Join(terms, "|") != "杭州旧房翻新|宁波旧房翻新" {
+		t.Fatal(terms, err)
+	}
+	for _, invalid := range [][]string{nil, {""}, {"杭州、宁波"}, {"杭州\n装修"}, {"[已隐去]"}, {strings.Repeat("装", 33)}, {"家装", "餐饮", "教育", "衣服", "美妆", "摄影"}} {
+		if _, err := normalizeSearchTerms(invalid); err == nil {
+			t.Fatal("invalid search terms accepted")
+		}
+	}
+}

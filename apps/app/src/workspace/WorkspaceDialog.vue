@@ -81,11 +81,12 @@ function initialDraft(): Draft {
 	let draft: Draft;
 	if (original?.config && taskAccount.value) {
 		const account = taskAccount.value;
-		const { ai, channel, perVideo, requestedTarget, autoSearch } = original.config;
+		const { ai, channel, perVideo, requestedTarget } = original.config;
 		draft = {
 			platform: account.platform,
 			mode: original.mode,
-			source: autoSearch ? '' : original.source,
+			source: original.source,
+			searchTerms: original.searchTerms?.slice(),
 			target: requestedTarget ?? original.target,
 			accounts: pickableAccount(account) ? [account.id] : [],
 			channel,
@@ -93,11 +94,11 @@ function initialDraft(): Draft {
 			ai: structuredClone(toRaw(ai ?? defaultFields.ai)),
 		};
 	} else if (props.query.fromSchedule && props.schedules[props.query.fromSchedule]) {
-		const { platform, mode, source, target, accounts, ai } = props.schedules[props.query.fromSchedule];
-		draft = structuredClone({ platform, mode, source, target, accounts: toRaw(accounts), channel: 'manual', perVideo: 1, ai: toRaw(ai ?? defaultFields.ai) });
+		const { platform, mode, source, searchTerms, target, accounts, ai } = props.schedules[props.query.fromSchedule];
+		draft = structuredClone({ platform, mode, source, searchTerms: toRaw(searchTerms), target, accounts: toRaw(accounts), channel: 'manual', perVideo: 1, ai: toRaw(ai ?? defaultFields.ai) });
 	} else if (props.draft && !props.query.acc) {
-		const { platform, mode, source, target, accounts, channel, perVideo, ai } = props.draft;
-		draft = structuredClone({ platform, mode, source, target, accounts: toRaw(accounts), channel, perVideo, ai: toRaw(ai ?? defaultFields.ai) });
+		const { platform, mode, source, searchTerms, target, accounts, channel, perVideo, ai } = props.draft;
+		draft = structuredClone({ platform, mode, source, searchTerms: toRaw(searchTerms), target, accounts: toRaw(accounts), channel, perVideo, ai: toRaw(ai ?? defaultFields.ai) });
 	} else {
 		const selectedPlatform = preselected?.platform ?? 'douyin';
 		const first = props.query.acc ? preselected : availableAccounts.value.find(account => account.platform === selectedPlatform && account.state === 'ok');
@@ -119,12 +120,13 @@ const editId = props.query.edit ?? '';
 const existing = !isNewSchedule && Object.hasOwn(props.schedules, editId) ? props.schedules[editId] : undefined;
 const baseFields = structuredClone(defaultFields);
 if (props.prefill && isNewSchedule) {
-	const { platform, mode, source, target, accounts } = props.prefill;
+	const { platform, mode, source, searchTerms, target, accounts } = props.prefill;
 	Object.assign(baseFields, {
 		ai: { ...structuredClone(toRaw(props.prefill.ai)), send: false },
 		platform,
 		mode,
 		source,
+		searchTerms: searchTerms?.slice(),
 		target,
 		accounts: [...accounts],
 	});
@@ -439,7 +441,7 @@ function keyboard(event: KeyboardEvent) {
 					<Popconfirm label="删除" :question="`确定删除定时任务「${existing?.name}」吗？`"
 						confirm-label="确认删除" placement="top-start" :disabled="busy || !existing"
 						@confirm="$emit('removeSchedule', schedule.id)">删除后将不再按此规则自动运行。</Popconfirm>
-					<button v-if="existing?.ai" class="btn sm schedule-run" :disabled="!live || busy" @click="$emit('runSchedule', schedule.id)">
+					<button v-if="existing?.ai && existing.source" class="btn sm schedule-run" :disabled="!live || busy" @click="$emit('runSchedule', schedule.id)">
 						<Icon name="play" :size="14" /> 立即运行一次
 					</button>
 					<button class="btn sm" @click="$emit('navigate', 'tasks', { new: '1', fromSchedule: schedule.id })">按此规则新建获客任务</button>

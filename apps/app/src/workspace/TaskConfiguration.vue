@@ -24,7 +24,7 @@ const ai = computed(() => config.value?.ai);
 					<template v-else>{{ task.target }} 人</template>
 				</dd>
 				<dt>{{ SOURCE_LABELS[task.mode] }}</dt>
-				<dd>{{ task.source || '尚未生成' }}<span v-if="config.autoSearch" class="muted">（AI 自动生成）</span></dd>
+				<dd>{{ task.searchTerms?.join('、') || task.source || '尚未生成' }}<span v-if="config.autoSearch" class="muted">（AI 自动生成）</span></dd>
 				<template v-if="ai">
 					<dt>想找</dt><dd>{{ ai.target }}</dd>
 					<template v-if="ai.profile">

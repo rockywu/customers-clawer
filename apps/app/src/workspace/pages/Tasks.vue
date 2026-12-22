@@ -75,7 +75,7 @@ function openRow(event: MouseEvent, id: number) {
 					<td>
 						<div class="task-source">
 							<TaskEntry :mode="task.mode" :platform="accounts[task.account]?.platform" />
-							<span class="muted small ellipsis" :title="task.source">{{ task.source || (task.config?.autoSearch ? '由 AI 生成搜索词' : '未记录来源') }}</span>
+							<span class="muted small ellipsis" :title="task.searchTerms?.join('、') || task.source">{{ task.searchTerms?.join('、') || task.source || '未记录来源' }}</span>
 							<span v-if="task.schedule" class="tag schedule-chip" :title="schedules[task.schedule]?.name">
 								<Icon name="clock" :size="11" /><span class="ellipsis">定时 · {{ schedules[task.schedule]?.name ?? '已删除的规则' }}</span>
 							</span>

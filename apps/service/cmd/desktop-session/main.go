@@ -618,6 +618,7 @@ func (c *client) handle(in command, reply fields) error {
 			return err
 		}
 		reply["workflowSha"] = route.SHA256
+		reply["supportsBatchDelivery"] = route.Engine == control.KeywordWorkflowEngine && route.SHA256 != ""
 		return nil
 	case "claim":
 		return c.claim(in, reply)

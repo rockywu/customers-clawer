@@ -35,7 +35,7 @@ const nextRuns = computed(() =>
 	),
 );
 function sourceText(item: Schedule) {
-	if (item.mode === 'keyword') return item.source ? `「${item.source}」` : item.ai ? '由 AI 生成搜索词' : '未填写搜索词';
+	if (item.mode === 'keyword') return item.source ? `「${item.searchTerms?.join('、') || item.source}」` : '请先编辑并确认搜索词';
 	return item.source.replace(/^https?:\/\/(www\.)?/, '') || '未填写链接';
 }
 </script>
@@ -75,7 +75,7 @@ function sourceText(item: Schedule) {
 					role="switch"
 					:aria-checked="item.enabled"
 					:aria-label="`启用「${item.name}」`"
-					:disabled="busy || !item.ai"
+					:disabled="busy || !item.ai || !item.source"
 					@click.stop="toggleSchedule(item)"
 				></button>
 				<div class="schedule-info">

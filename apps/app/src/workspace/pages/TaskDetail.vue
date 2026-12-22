@@ -160,7 +160,7 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 					</div>
 					<div v-if="task.created" class="task-record">
 						<div class="record-title"><span>任务创建</span><time class="muted small">{{ taskWhen(task.created, clock) }}</time></div>
-						<p v-if="task.source" class="muted small">来源 · {{ task.source }}</p>
+						<p v-if="task.source" class="muted small">来源 · {{ task.searchTerms?.join('、') || task.source }}</p>
 					</div>
 					<p v-if="!task.stage && !task.workflowNode && !task.created" class="empty">暂无运行记录</p>
 				</div>

@@ -1,3 +1,4 @@
+import { searchRounds, drainedSource } from './search-rounds.js';
 import { taskPreview } from './preview.js';
 import { deliveryLedger } from './delivery-ledger.js';
 import type { AISettings, Selection } from './semantic.js';
@@ -52,6 +53,7 @@ type Config = {
   channel: string;
   ai: AISettings;
   source: string;
+  searchTerms?: string[];
   target: number;
   keywords: string[];
 };
@@ -143,11 +145,22 @@ const status = db.prepare(
   "UPDATE jobs SET stage=?, reads=max(reads,?), diagnostic=? WHERE id=? AND state='running'",
 );
 let lastStage = '领取脚本';
+let previousReads = 0;
+let currentReads = 0;
+let round: ReturnType<typeof searchRounds> | undefined;
+function nextTerm(saved:number) {
+  if (!round?.advance(saved)) return false;
+  previousReads += currentReads;
+  currentReads = 0;
+  return true;
+}
 function report(stage: string, count = 0) {
   lastStage = stage;
   signal.throwIfAborted();
   trace.stage(stage);
-  if (!status.run(stage, count, task ? trace.encode() : null, job).changes) throw Error('STOP');
+  currentReads = Math.max(currentReads,count);
+  const label = round && round.count > 1 ? stage + ' · 搜索词 ' + (round.index + 1) + '/' + round.count : stage;
+  if (!status.run(label, previousReads + currentReads, task ? trace.encode() : null, job).changes) throw Error('STOP');
 }
 async function run() {
   if (
@@ -157,12 +170,14 @@ async function run() {
         (task.mode === 'live' || !['comment_reply', 'private_message'].includes(task.channel))))
   )
     throw Error('INVALID_JOB');
+  if (task) round = searchRounds(task);
   const frame = await releaseReady;
   if (task && (frame.scriptVersion < 4 || (task.ai.send && (!manualStart || task.channel === 'manual'))))
     throw Error('INVALID_JOB');
   if (frame.adding && (task || expectedOwner)) throw Error('INVALID_JOB');
   const entry = platform + '.' + (task?.mode ?? (frame.adding ? 'add' : 'verify'));
   const plan = workflowSHA ? loadWorkflow(frame.scripts as WorkflowPackage, entry, workflowSHA) : undefined;
+  if (task?.ai.send && round!.count > 1 && plan?.engine !== 2) throw Error('MULTI_SEND_UNSUPPORTED');
   if (localWorkflow && (!plan || plan.engine !== 2 || task?.ai.send))
     throw Error('INVALID_JOB');
   if (plan && (!task || (!manualStart && task.channel !== 'manual') || (plan.engine === 1 && (!manualStart || task.ai.send))))
@@ -301,6 +316,19 @@ async function run() {
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(job,subject) DO NOTHING`);
   let saved = plan ? Number(db.prepare('SELECT count(*) AS n FROM leads WHERE job=?').get(job)?.n) : 0;
+  if (round && round.count > 1 && saved) {
+    // Restore the cumulative boundary from actual hits, including a partially
+    // filled earlier round. Revisit an unfinished draft before moving on.
+    const rows = db.prepare(`SELECT json_extract(detail,'$.searchTerm') AS term, count(*) AS n,
+      max(workflow_pending) AS pending FROM leads WHERE job=? GROUP BY json_extract(detail,'$.searchTerm')`).all(job);
+    const hits = new Map(rows.map(item => [item.term,item]));
+    let total = 0;
+    while (true) {
+      const item = hits.get(round.term);
+      total += Number(item?.n ?? 0);
+      if (item?.pending || (total === saved && total < round.limit) || !round.advance(total)) break;
+    }
+  }
   const known = db.prepare('SELECT workflow_pending,workflow_scenario,comment_id,comment,detail FROM leads WHERE job=? AND subject=?');
   const lineage = new Set<string>();
   if (plan && lineageRoot) {
@@ -429,6 +457,7 @@ async function run() {
           candidate.id,
           candidate.published,
           JSON.stringify({
+            searchTerm: task.mode === 'keyword' ? round?.term : undefined,
             title: source.content.title,
             contentId: source.content.id,
             observed: Date.now(),
@@ -459,7 +488,7 @@ async function run() {
       commitIdentity,
       // The signed script gets its own copy. In particular, changing nested
       // AI settings must never turn a draft into permission to send.
-      task: task && Object.freeze(structuredClone(task)),
+      task: task && Object.freeze({...structuredClone(task), source:round!.term}),
       manualStart,
       previousVerification,
       startGuard,
@@ -479,6 +508,13 @@ async function run() {
         report('已跳过无法读取的作品 · '+reason);
       },
       savedCount: () => saved,
+      termLimit: () => round!.limit,
+      nextSearchTerm(exhausted:boolean) {
+        authorized();
+        if (!round || (saved < round.limit && !exhausted) || !nextTerm(saved)) return;
+        return round.term;
+      },
+      drainedSource,
       pendingDrafts: () => !!db.prepare('SELECT 1 FROM leads WHERE job=? AND workflow_pending=1').get(job),
       reserve,
       verify,
@@ -543,21 +579,39 @@ async function run() {
       pause = undefined;
     }
     try {
-      await execute!(Object.freeze({
-        ...host,
-        startGuard() {
-          if (!verified) throw Error('INVALID_JOB');
-          pause = verificationWait(verificationHost,verified.identity.web_id,300000);
-        },
-        report(stage: string, count?: number) {
-          if (stage === '正在回复评论' || stage === '正在发送私信') finishCollection();
-          report(stage,count);
-        },
-        reserve(...args: Parameters<typeof reserve>) {
-          finishCollection();
-          return reserve(...args);
-        },
-      }));
+      for (;;) {
+        authorized();
+        const target = round!.limit - saved;
+        const current = Object.freeze({...host.task!,source:round!.term,target});
+        try {
+          await execute!(Object.freeze({
+            ...host,
+            task:current,
+            startGuard() {
+              if (!verified) throw Error('INVALID_JOB');
+              pause = verificationWait(verificationHost,verified.identity.web_id,300000);
+            },
+            report(stage: string, count?: number) {
+              if (stage === '正在回复评论' || stage === '正在发送私信') finishCollection();
+              report(stage,count);
+            },
+            reserve(...args: Parameters<typeof reserve>) {
+              finishCollection();
+              return reserve(...args);
+            },
+          }));
+          if (saved !== round!.limit) throw Error('INSUFFICIENT');
+        } catch (error) {
+          if (!pause || task.ai.send || !drainedSource(error) || round!.index + 1 === round!.count) throw error;
+        }
+        if (saved >= task.target) break;
+        await check();
+        await recheck();
+        finishCollection();
+        await guard?.dispose();
+        guard = undefined;
+        if (!nextTerm(saved)) throw Error('INSUFFICIENT');
+      }
     } finally {
       finishCollection();
     }
@@ -569,6 +623,7 @@ async function run() {
 }
 const errors: Record<string, string> = {
   ...aiErrors,
+  MULTI_SEND_UNSUPPORTED: '当前脚本不支持多词统一发送，请改用草稿或单个搜索词',
   PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED:'多个作品评论读取失败，请检查评论区或平台脚本',
   PLATFORM_COLLECTION_LIST_UNCONFIRMED:'无法确认更多搜索结果，已保留有效线索',
   PLATFORM_COLLECTION_BUDGET_EXHAUSTED:'采集时间不足，已保留有效线索',

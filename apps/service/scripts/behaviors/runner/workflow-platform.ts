@@ -2,6 +2,7 @@ import { crawlers } from './platforms.mjs';
 import { observeLiveOwner } from './kuaishou-live-owner.js';
 export { verificationWait } from './verification-wait.js';
 import { collectChain, type ChainDefinition } from 'playwright-tools/runtime';
+import { authorizationUrls } from './identity.js';
 import { account } from './account.js';
 import { searchTerm } from './search-term.js';
 import { identify, type Decision, type Row } from './identify.js';
@@ -16,6 +17,9 @@ type WorkflowHost = VerificationHost & {
   skippedWork(reason:string):void;
   blockDraft(candidate:Row['candidate']):Promise<void>;
   savedCount(): number;
+  termLimit(): number;
+  nextSearchTerm(exhausted:boolean): string | undefined;
+  drainedSource(error:unknown): boolean;
   pendingDrafts(): boolean;
   savedDecision(candidate: Row['candidate']): Omit<Decision,'index'> | undefined;
 };
@@ -118,6 +122,8 @@ export function browserWorkflow(host: WorkflowHost) {
   let term = '';
   let search = '';
   let feed: ReturnType<typeof stream> | undefined;
+  let keywordChain: ChainDefinition | undefined;
+  let workTerm = '';
   let pending: Row[] | undefined;
   let ended = false;
   let work: Work | undefined;
@@ -138,11 +144,39 @@ export function browserWorkflow(host: WorkflowHost) {
     return lead;
   }
   async function peek() {
-    if (!pending?.length && !ended) {
-      pending = await feed!.take();
-      if (!pending) ended = true;
+    while (!ended) {
+      let exhausted = false;
+      if (!keywordChain || host.savedCount() < host.termLimit() || host.pendingDrafts()) {
+        if (pending?.length) return pending;
+        try {
+          pending = await feed!.take();
+          if (pending?.length) return pending;
+        } catch (error) {
+          if (!keywordChain || host.pendingDrafts() || !host.drainedSource(error)) throw error;
+          if (host.savedCount() >= task!.target) throw error;
+        }
+        if (!keywordChain || host.pendingDrafts()) break;
+        exhausted = true;
+      }
+      const next = host.nextSearchTerm(exhausted);
+      if (!next) {
+        if (exhausted) throw Error('INSUFFICIENT');
+        break;
+      }
+      // Keep a single graph, risk guard, reply queue and per-video budget. Never
+      // let an old comment listener or an old batch follow us into a new search.
+      pending = undefined;
+      await feed!.close();
+      await host.check();
+      await host.recheckOwner();
+      await host.page.goto(authorizationUrls[host.platform], {waitUntil:'domcontentloaded', timeout:30000});
+      await host.check();
+      await host.recheckOwner();
+      term = next;
+      feed = stream(host,keywordChain!,term,waits,pause);
     }
-    return pending;
+    ended = true;
+    return undefined;
   }
   async function send(channel: 'comment' | 'message', active: AbortSignal) {
     if (!queue || !identity || dispatch !== channel || !reached ||
@@ -164,6 +198,7 @@ export function browserWorkflow(host: WorkflowHost) {
   async function nextWork() {
     const rows = await peek();
     if (!rows) return done;
+    workTerm = term;
     work = rows[0].source.content;
     open = false;
     return output('item','item',work);
@@ -171,7 +206,7 @@ export function browserWorkflow(host: WorkflowHost) {
   async function readBatch({work: selected,batchSize}: {work:Work;batchSize:number}) {
     if (!open || work !== selected) throw Error('SCRIPT_INVALID');
     const rows = await peek();
-    if (!rows || rows[0].source.content.id !== selected.id) return done;
+    if (!rows || workTerm !== term || rows[0].source.content.id !== selected.id) return done;
     return output('item','item',rows.splice(0,batchSize));
   }
   const operations = {
@@ -249,7 +284,8 @@ export function browserWorkflow(host: WorkflowHost) {
     },
     'works.list': async ({selector}: {selector:string}) => {
       if (!term || !waits || !pause || chain.mode !== 'keyword') throw Error('SCRIPT_INVALID');
-      feed ??= stream(host,{...chain,search,cards:css(chain,selector,'cards')},term,waits,pause);
+      keywordChain ??= {...chain,search,cards:css(chain,selector,'cards')};
+      feed ??= stream(host,keywordChain,term,waits,pause);
       return nextWork();
     },
     'work.open': async ({work: selected}: {work:Work}) => {
@@ -274,7 +310,9 @@ export function browserWorkflow(host: WorkflowHost) {
         if (decision) recovered.push({row,decision:{...decision,index:0}});
         else fresh.push(row);
       }
-      const found = [...recovered,...await identify(host,fresh,instruction)];
+      const remaining = Math.max(0,host.termLimit() - host.savedCount());
+      const selected = remaining ? await identify(host,fresh,instruction) : [];
+      const found = [...recovered,...selected.slice(0,remaining)];
       for (const match of found) matches.add(match);
       return output('ok','matches',found);
     },

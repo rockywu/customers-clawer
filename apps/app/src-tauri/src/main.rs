@@ -41,6 +41,8 @@ struct Draft {
     platform: Platform,
     mode: Mode,
     source: String,
+    #[serde(default, rename = "searchTerms", skip_serializing_if = "Vec::is_empty")]
+    search_terms: Vec<String>,
     keywords: Vec<String>,
     target: u16,
     channel: Channel,
@@ -100,6 +102,27 @@ impl Draft {
 
     fn normalize(&mut self) -> Result<(), String> {
         self.source = self.source.trim().to_owned();
+        if !self.search_terms.is_empty() {
+            let mut seen = std::collections::HashSet::new();
+            if self.mode != Mode::Keyword
+                || self.search_terms.len() > 5
+                || self.search_terms[0] != self.source
+                || self.search_terms.iter().any(|term| {
+                    term.is_empty()
+                        || term.trim() != term
+                        || term.chars().any(char::is_control)
+                        || term.chars().count() > 2048
+                        || !seen.insert(
+                            term.split_whitespace()
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                                .to_lowercase(),
+                        )
+                })
+            {
+                return Err("请确认 1 到 5 个不同的搜索词，首个词应与任务来源一致。".into());
+            }
+        }
         if !self.valid_source() {
             return Err("请检查找客关键词或对应平台的链接。".into());
         }
@@ -270,6 +293,7 @@ mod tests {
             platform,
             mode: Mode::Keyword,
             source: source.into(),
+            search_terms: vec![],
             keywords: vec![" 报价 ".into(), "报价".into(), "联系".into()],
             target: 20,
             channel: Channel::Manual,

@@ -84,6 +84,7 @@ export interface Task {
 	account: string;
 	mode: Mode;
 	source: string;
+	searchTerms?: string[];
 	target: number;
 	saved: number;
 	reads: number;
@@ -111,6 +112,7 @@ export interface TaskFields {
 	mode: Mode;
 	accounts: string[];
 	source: string;
+	searchTerms?: string[];
 	target: number;
 }
 export interface Draft extends TaskFields {
@@ -125,7 +127,7 @@ export function taskSourcePlaceholder(platform: Platform, mode: Mode) {
 }
 
 export function taskSourceError(platform: Platform, mode: Mode, source: string) {
-	if (!source) return mode !== 'keyword' ? `请填写${SOURCE_LABELS[mode]}。` : '';
+	if (!source) return `请填写${SOURCE_LABELS[mode]}。`;
 	if (mode === 'keyword') return [...source].length <= 2048 ? '' : '找客关键词最多 2048 字。';
 	const invalid = `请填写有效的${PLATFORMS[platform]}${SOURCE_LABELS[mode]}。`;
 	if ([...source].length > 2048 || /[\p{White_Space}#\\]/u.test(source)) return invalid;

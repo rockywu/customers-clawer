@@ -28,14 +28,43 @@ const form = ref<Draft>(props.initial);
 const ai = computed(() => form.value.ai);
 const chooseEntry = ref(false);
 const entryButton = ref<HTMLButtonElement>();
-const specifySearch = ref(!!form.value.source);
+const terms = ref(form.value.searchTerms?.length ? [...form.value.searchTerms] : [form.value.source]);
+const manualTerms = ref(false);
+const suggestedTerms = ref<string[]>([]);
+const cleaned = computed(() => terms.value.map(word => word.trim()));
+const termCount = computed(() => cleaned.value.filter(Boolean).length);
 const touchedSource = ref(false);
 const error = ref('');
-const source = computed(() => form.value.source.trim());
 const link = computed(() => form.value.mode !== 'keyword');
+const source = computed(() => link.value ? form.value.source.trim() : cleaned.value[0]);
 const sourceLabel = computed(() => SOURCE_LABELS[form.value.mode]);
 const sourcePlaceholder = computed(() => taskSourcePlaceholder(form.value.platform, form.value.mode));
-const sourceError = computed(() => taskSourceError(form.value.platform, form.value.mode, source.value));
+const sourceError = computed(() => {
+	const { platform, mode } = form.value;
+	if (link.value) return taskSourceError(platform, mode, source.value);
+	if (cleaned.value.some(word => !word)) return '请填写搜索词或移除空行。';
+	if (cleaned.value.some(word => taskSourceError(platform, mode, word) || /\p{Cc}/u.test(word))) return '每行只填写一个搜索词，最多 2048 字。';
+	const keys = cleaned.value.map(word => word.toLowerCase().replace(/\s+/g, ' '));
+	return new Set(keys).size === keys.length ? '' : '搜索词重复，请修改或移除。';
+});
+function changeTerms(next: string[], manual = true) {
+	terms.value = next;
+	manualTerms.value = manual;
+	touchedSource.value = manual;
+	error.value = '';
+	if (ai.value.send) {
+		ai.value.send = false;
+		sendReset.value = true;
+	}
+}
+function updateTerm(index: number, text: string) {
+	const next = terms.value.slice();
+	next[index] = text;
+	changeTerms(next);
+}
+function searchFields() {
+	return { source: source.value, searchTerms: link.value ? [] : cleaned.value.slice() };
+}
 const entryIcons = { keyword: 'search', peer: 'users', live: 'live' } as const;
 const entryDescription = { keyword: '搜索作品读评论', peer: '读同行主页作品下的评论', live: '进入直播间读弹幕' };
 const accounts = computed(() => props.accounts.filter(account => account.platform === form.value.platform));
@@ -56,16 +85,16 @@ function stepTarget(amount: number) {
 function switchEntry(platform: Platform, mode: Mode) {
 	chooseEntry.value = false;
 	if (platform === form.value.platform && mode === form.value.mode) return;
-	const keepSearch = props.scheduleTitle && mode === 'keyword' && mode === form.value.mode;
 	if (platform !== form.value.platform) {
 		const first = !props.scheduleTitle && props.accounts.find(account => account.platform === platform && account.state === 'ok' && pickableAccount(account));
 		form.value.accounts = first ? [first.id] : [];
 	}
 	form.value.platform = platform;
 	form.value.mode = mode;
-	if (!keepSearch) form.value.source = '';
-	specifySearch.value = false;
-	touchedSource.value = false;
+	form.value.source = '';
+	changeTerms([''], false);
+	resetPreview();
+	queuePreview();
 }
 function chooseTaskEntry(platform: Platform, mode: Mode) {
 	switchEntry(platform, mode);
@@ -92,7 +121,14 @@ const descriptionError = computed(() => !ai.value.target.trim() ? '请填写你�
 	ai.value.target.includes('\0') || [...ai.value.target].length > 1000 ? '客户描述最多 1000 字。' : '');
 const level = computed(() => profileLevels.find(([score]) => score === standard.value?.minimum)?.[1] ?? '自定义');
 let revision = 0;
-watch(() => ai.value.target, () => {
+let timer: ReturnType<typeof setTimeout> | undefined;
+function queuePreview() {
+	clearTimeout(timer);
+	if (!link.value && !descriptionError.value && !composing.value) timer = setTimeout(() => void analyze(), 1000);
+}
+function resetPreview() {
+	clearTimeout(timer);
+	suggestedTerms.value = [];
 	voided.value ||= !!(standard.value || scanning.value || raw.value);
 	delete ai.value.profile;
 	suggestion.value = undefined;
@@ -101,11 +137,18 @@ watch(() => ai.value.target, () => {
 	previewError.value = '';
 	scanning.value = false;
 	revision++;
+}
+watch(() => ai.value.target, () => {
+	resetPreview();
+	if (!link.value && !manualTerms.value) changeTerms([''], false);
+	queuePreview();
 }, { flush: 'sync' });
-onUnmounted(() => { revision++; });
+onUnmounted(() => { clearTimeout(timer); revision++; });
 
 async function analyze(force = false) {
-	if (composing.value || scanning.value || (!force && (standard.value || raw.value || previewError.value))) return;
+	clearTimeout(timer);
+	if (composing.value || scanning.value || edit.value || (!force && (previewError.value ||
+		((standard.value || raw.value) && (link.value || termCount.value))))) return;
 	const sessionId = props.sessionId;
 	if (descriptionError.value || !sessionId) {
 		if (force) error.value = descriptionError.value || '请先登录桌面客户端，再整理筛选标准。';
@@ -120,10 +163,16 @@ async function analyze(force = false) {
 	previewError.value = '';
 	scanning.value = true;
 	try {
-		const result = await requestProfile(sessionId, ai.value.target.trim(), current);
+		const result = await requestProfile(sessionId, ai.value.target.trim(), current, link.value ? undefined : form.value.platform);
 		if (!result || !current()) return;
-		suggestion.value = result;
-		raw.value = false;
+		if (!link.value && result.searchTerms?.length) {
+			suggestedTerms.value = result.searchTerms;
+			if (!manualTerms.value) changeTerms([...result.searchTerms], false);
+		}
+		if (force || (!standard.value && !raw.value)) {
+			suggestion.value = result;
+			raw.value = false;
+		}
 		voided.value = false;
 	} catch (reason) {
 		if (current()) previewError.value = workspaceError(reason, 'profile');
@@ -162,6 +211,7 @@ watch([() => form.value.platform, () => form.value.mode, () => form.value.channe
 watch(() => ai.value.send, sending => { if (sending) sendReset.value = false; });
 watch([() => form.value.source, () => form.value.target, () => selected.value.join(','), () => ai.value.target], () => { error.value = ''; });
 switchEntry(props.entryPlatform ?? baseEntry.platform, props.entryMode ?? baseEntry.mode);
+if (!termCount.value) queuePreview();
 
 const sending = computed(() => !edit.value && form.value.mode !== 'live' && form.value.channel !== 'manual' && ai.value.send);
 const replySummary = computed(() => form.value.mode === 'live' || form.value.channel === 'manual' ? '只保存客户' :
@@ -198,12 +248,12 @@ async function confirmOrSaveSchedule() {
 		return;
 	}
 	const { platform, mode, target, accounts } = form.value;
-	emit('saveSchedule', { platform, mode, target, accounts: [...accounts], source: source.value, ai: form.value.ai });
+	emit('saveSchedule', { platform, mode, target, accounts: [...accounts], ...searchFields(), ai: form.value.ai });
 }
 
 function submit(kind: 'start' | 'draft' | 'schedule') {
 	if (props.busy || edit.value || scanning.value || composing.value) return;
-	if (kind === 'start' && needsPreview.value) {
+	if ((kind === 'start' || !link.value) && needsPreview.value) {
 		void analyze(true);
 		return;
 	}
@@ -220,7 +270,7 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 		return;
 	}
 	const snapshot = structuredClone(toRaw(form.value));
-	snapshot.source = source.value;
+	Object.assign(snapshot, searchFields());
 	snapshot.accounts = [...selected.value];
 	if (snapshot.mode === 'live' || kind === 'schedule') snapshot.channel = 'manual';
 	if (snapshot.channel === 'manual' || snapshot.mode !== 'keyword' || snapshot.platform !== 'douyin') snapshot.perVideo = 1;
@@ -290,10 +340,10 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 			<div class="nt-ask">
 				<textarea id="nt-target" required v-model="ai.target" maxlength="1000" aria-describedby="nt-ai-hint" :rows="scheduleTitle ? 3 : 4"
 					placeholder="例如：想找准备装修、在问设计师或整装报价的人，排除同行。"
-					@compositionstart="composing = true" @compositionend="composing = false" @blur="analyze()"></textarea>
+					@compositionstart="composing = true" @compositionend="composing = false; queuePreview()" @blur="analyze()"></textarea>
 				<span class="small muted" aria-hidden="true">{{ ai.target.length }} / 1000</span>
 			</div>
-			<p id="nt-ai-hint" class="nt-ai-hint small muted"><Icon name="spark" :size="13" /><span>输入完成后自动整理筛选标准。MiniMax 按次计费，会处理任务描述、作品文字和评论文本。</span></p>
+			<p id="nt-ai-hint" class="nt-ai-hint small muted"><Icon name="spark" :size="13" /><span>输入完成后自动整理{{ link ? '' : '搜索词和' }}筛选标准。MiniMax 按次计费，{{ link ? '' : '旧版服务可能分多次提取搜索词，' }}会处理任务描述、作品文字和评论文本。</span></p>
 			<div v-if="scanning" class="nt-scanner" role="status">
 				<strong>正在整理筛选标准…</strong>
 				<p class="small muted">整理完成后请核对行业、门槛和筛选描述，不会自动开始获客。</p>
@@ -353,11 +403,6 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 			<div v-else-if="!scanning && !previewError" class="nt-message" :class="{ 'nt-voided': voided }" role="status">
 				{{ voided ? '原话已修改，旧的筛选标准已作废。输入完成后会重新整理。' : '写下你想找的客户，这里会整理出筛选标准，供你核对。' }}
 			</div>
-			<section v-if="scheduleTitle && !link" class="schedule-search">
-				<label class="f">搜索词 <span class="small muted">选填，留空时运行时由 AI 生成</span>
-					<input v-model="form.source" class="input" :placeholder="sourcePlaceholder" maxlength="2048" />
-				</label>
-			</section>
 			<label v-if="scheduleTitle" class="f schedule-count" for="schedule-target-count">每个账号的目标线索数
 				<input id="schedule-target-count" v-model.number="form.target" class="input" type="number" min="1" max="10000" required />
 			</label>
@@ -393,15 +438,30 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 					<span>{{ selected.length > 1 ? `${selected.length} 个账号，各找 ${form.target} 人，分别执行` : selected.length ? `1 个账号，找 ${form.target} 人` : '请选择已核验的执行账号。' }}</span>
 				</p>
 			</section>
-			<section v-if="!scheduleTitle && !link" class="nt-section">
-				<div class="nt-summary-line">
-					<label v-if="specifySearch" class="nt-summary-key" for="nt-keyword">搜索词</label>
-					<span v-else class="nt-summary-key">搜索词</span>
-					<input v-if="specifySearch" id="nt-keyword" v-model="form.source" class="input nt-summary-value" aria-label="找客关键词" :placeholder="sourcePlaceholder" maxlength="2048" />
-					<span v-else class="nt-summary-value">运行时由 AI 生成</span>
-					<button type="button" class="text-action" @click="specifySearch = !specifySearch; if (!specifySearch) form.source = ''">{{ specifySearch ? '交给 AI' : '指定' }}</button>
+			<section v-if="!link" class="nt-section nt-search" aria-label="搜索词">
+				<div class="nt-field-head">
+					<strong class="icon-label"><Icon name="search" :size="15" />搜索词</strong>
+					<span v-if="termCount" class="tag accent">{{ termCount }} 个</span>
+					<button type="button" class="text-action" :disabled="terms.length >= 5 || !termCount" @click="changeTerms([...terms, ''])">＋ 添加</button>
 				</div>
-				<p v-if="specifySearch" class="small muted">选填，留空时 AI 根据原描述生成搜索词。</p>
+				<div v-for="(word, index) in terms" :key="index" class="nt-term">
+					<span class="small muted">{{ index + 1 }}</span>
+					<input class="input" :value="word" :aria-label="'搜索词 ' + (index + 1)" maxlength="2048"
+						:placeholder="scanning ? 'AI 正在提取搜索词…' : '根据客户描述自动填入，也可手填'"
+						@input="updateTerm(index, ($event.target as HTMLInputElement).value)" />
+					<button v-if="terms.length > 1" type="button" class="text-action" :aria-label="'移除搜索词 ' + (index + 1)"
+						@click="changeTerms(terms.filter((_, i) => i !== index))">移除</button>
+				</div>
+				<p v-if="sourceError && touchedSource" class="small warn-text" role="alert">{{ sourceError }}</p>
+				<p v-if="scanning" class="small muted" role="status">正在分析{{ PLATFORMS[form.platform] }}搜索词…</p>
+				<p v-else-if="suggestedTerms.length && manualTerms" class="small muted">AI 建议 · {{ suggestedTerms.join('、') }}
+					<button class="text-action" type="button" @click="changeTerms([...suggestedTerms], false)">采用建议</button>
+				</p>
+				<p v-else-if="!termCount && (previewError || raw || standard)" class="small muted">
+					请手动填写搜索词，或<button type="button" class="text-action" :disabled="!!edit" @click="analyze(true)">重新分析</button>
+				</p>
+				<p v-else-if="termCount && !manualTerms && suggestedTerms.length" class="small muted" role="status">AI 已填入，可直接修改。</p>
+				<p v-if="termCount > 1" class="small muted">按顺序搜索，每个账号共找 {{ form.target }} 人。剩余名额按词均分，跨词去重，达标即停。</p>
 			</section>
 			<ReplyRules v-if="!scheduleTitle" v-model="form" :can-send="!!selected.length" />
 			<p v-if="!scheduleTitle && sendReset && form.mode !== 'live'" class="small warn-text" role="status">自动发送已取消，需要时请重新开启。</p>
@@ -507,10 +567,9 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 .nt-section .nt-count-summary { display: flex; gap: 6px; align-items: center; margin-top: 10px; color: var(--accent-text); }
 .nt-section .nt-count-summary.warn-text { color: var(--warn-text); }
 .nt-count-summary svg { flex: none; }
-.nt-summary-line { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
-.nt-summary-key { width: 70px; flex: none; color: var(--muted); font-size: 12.5px; }
-.nt-summary-value { flex: 1; min-width: 0; }
-.nt-summary-line button { flex: none; }
+.nt-term { display: flex; align-items: center; gap: 9px; margin-block: 7px; }
+.nt-term input { flex: 1; min-width: 0; }
+.nt-search p { overflow-wrap: anywhere; line-height: 1.6; }
 .nt-submit-error { padding: 8px 26px; background: var(--bad-soft); }
 :slotted(.workspace-feedback) { padding: 8px 26px; }
 .nt-footer { flex-wrap: wrap; justify-content: flex-end; padding-block: 16px; border-top: 1px solid var(--line); }
@@ -524,7 +583,7 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 .schedule-entry-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .schedule-entry-groups .form-group { display: grid; gap: 6px; }
 .schedule-entry-groups .seg { flex-wrap: wrap; }
-.schedule-body .nt-source, .schedule-search, .schedule-count { margin-block: 12px; }
+.schedule-body .nt-source, .schedule-count { margin-block: 12px; }
 .schedule-body .nt-ask textarea { min-height: 92px; padding: 12px 14px 22px; font-size: 13.5px; }
 .schedule-count { max-width: 260px; }
 .schedule-footer { gap: 8px; justify-content: flex-start; }

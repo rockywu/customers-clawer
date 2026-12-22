@@ -55,6 +55,8 @@ export async function post(path: Operation | 'receipt' | 'profile', body: string
     const data = await response.json();
     if (!response.ok) {
       const reason = data?.error;
+      // Old profile handlers reject the extra platform field before calling the provider.
+      if (path === 'profile' && response.status === 400 && reason === 'invalid_json') throw Error('AI_PROFILE_SCHEMA');
       throw Error(typeof reason === 'string' && Object.hasOwn(reasons,reason) ? reasons[reason] : 'AI_UNKNOWN');
     }
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('AI_UNKNOWN');

@@ -1,6 +1,6 @@
 use super::{
     jobs::{self, Workers},
-    session::{Account, Connected},
+    session::{self, Account, Connected},
     Channel, Draft, DraftStore, Mode, Platform,
 };
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
@@ -58,6 +58,8 @@ pub(super) struct Form {
     platform: Platform,
     mode: Mode,
     source: String,
+    #[serde(default, rename = "searchTerms", skip_serializing_if = "Vec::is_empty")]
+    search_terms: Vec<String>,
     words: String,
     #[serde(default)]
     ai: Option<super::ai::Settings>,
@@ -80,6 +82,7 @@ impl Form {
             platform: self.platform,
             mode: self.mode,
             source: self.source.clone(),
+            search_terms: self.search_terms.clone(),
             keywords: self
                 .words
                 .split([',', '，', '\n'])
@@ -95,6 +98,9 @@ impl Form {
             ai: self.ai.clone(),
         };
         draft.normalize()?;
+        if draft.source.is_empty() {
+            return Err("请先确认搜索词。".into());
+        }
         Ok(draft)
     }
     fn validate_accounts(&self, db: &Connection) -> Result<(), String> {
@@ -132,6 +138,8 @@ struct ScheduleForm {
     platform: Platform,
     mode: Mode,
     source: String,
+    #[serde(default, rename = "searchTerms", skip_serializing_if = "Vec::is_empty")]
+    search_terms: Vec<String>,
     words: String,
     #[serde(default)]
     ai: Option<super::ai::Settings>,
@@ -145,6 +153,7 @@ impl Schedule {
             platform: f.platform,
             mode: f.mode,
             source: f.source.clone(),
+            search_terms: f.search_terms.clone(),
             words: f.words.clone(),
             ai: f.ai.clone(),
             target: f.target,
@@ -240,7 +249,7 @@ fn read_schedules(db: &Connection) -> Result<Vec<Schedule>, String> {
         let mut schedule: Schedule =
             serde_json::from_str(&raw.map_err(|_| STORE)?).map_err(|_| STORE)?;
         // Never opt old schedules into paid AI calls. Require an explicit edit.
-        schedule.enabled &= schedule.form.ai.is_some();
+        schedule.enabled &= schedule.form.ai.is_some() && !schedule.form.source.trim().is_empty();
         Ok(schedule)
     })
     .collect()
@@ -539,6 +548,16 @@ fn start_tasks(
     schedule: Option<&str>,
 ) -> Result<Value, String> {
     let draft = form.draft()?;
+    // Legacy scripts dispatch their own queue as soon as a single search ends.
+    if draft.search_terms.len() > 1 && draft.ai.as_ref().is_some_and(|ai| ai.send) {
+        let route = session::send(
+            &current.pipe,
+            json!({"op":"workflow_version","platform":draft.platform,"mode":draft.mode}),
+        )?;
+        if route["supportsBatchDelivery"] != true {
+            return Err("当前脚本不支持多词采集完成后统一发送。".into());
+        }
+    }
     let mut tasks = Vec::new();
     let mut failures = Vec::new();
     let manual_at = -Local::now().timestamp();
@@ -787,7 +806,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                 None
             } else {
                 let index = tasks.len();
-                tasks.push(json!({"id":id,"account":account,"mode":draft.mode,"source":draft.source,
+                tasks.push(json!({"id":id,"account":account,"mode":draft.mode,"source":draft.source,"searchTerms":draft.search_terms,
                     "config":{"ai":draft.ai,"keywords":draft.keywords,"channel":draft.channel,"perVideo":draft.per_video,
                         "requestedTarget":r.get::<_,Option<u16>>(19).map_err(|_|STORE)?,
                         "autoSearch":r.get::<_,Option<bool>>(20).map_err(|_|STORE)?},
@@ -833,7 +852,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
           "source":r.get::<_,String>(5).map_err(|_|STORE)?,"commentId":r.get::<_,String>(6).map_err(|_|STORE)?,
           "published":r.get::<_,Option<String>>(7).map_err(|_|STORE)?,"detail":detail,
           "archive":match archive{-1=>"saved",-2=>"local",_=>"pending"},
-          "entry":source,"mode":mode,
+          "entry":detail.as_ref().and_then(|v| v["searchTerm"].as_str()).unwrap_or(source),"mode":mode,
           "account":account,"task":job,"at":observed}));
     }
     let mut stmt=db.prepare("SELECT id,platform,nickname,remark,cap,verified_at,removed FROM platform_accounts ORDER BY position,rowid").map_err(|_|STORE)?;
@@ -920,7 +939,7 @@ mod tests {
     #[test]
     fn profile_roundtrips_through_form_schedule_and_task() {
         let profile = json!({"industry":"装修","version":1,"description":"设计需求","minimum":70,"clarity":40});
-        let raw = json!({"platform":"douyin","mode":"keyword","source":"装修","words":"",
+        let raw = json!({"platform":"douyin","mode":"keyword","source":"装修","searchTerms":["装修","宁波装修"],"words":"",
             "target":3,"accounts":["a"],"ai":{"target":"装修意向","profile":profile}});
         let form: Form = serde_json::from_value(raw.clone()).unwrap();
         let schedule: ScheduleForm = serde_json::from_value(raw).unwrap();
@@ -929,9 +948,33 @@ mod tests {
             serde_json::to_value(&schedule).unwrap(),
             serde_json::to_value(form.draft().unwrap()).unwrap(),
         ] {
+            assert_eq!(value["searchTerms"], json!(["装修", "宁波装修"]));
             assert_eq!(value["ai"]["profile"], profile);
             assert_eq!(value["ai"]["send"], false);
         }
+    }
+
+    #[test]
+    fn keyword_form_requires_confirmed_distinct_terms() {
+        let mut form: Form = serde_json::from_value(json!({
+            "platform":"kuaishou","mode":"keyword","source":"","words":"",
+            "target":3,"accounts":["a"],"ai":{"target":"找装修客户"}
+        }))
+        .unwrap();
+        assert!(form.draft().is_err());
+        form.source = "杭州装修".into();
+        assert!(form.draft().is_ok()); // stored single-term rule
+        for terms in [
+            vec!["宁波装修"],
+            vec!["杭州装修", ""],
+            vec!["杭州装修", "杭州装修"],
+            vec!["杭州装修", "a", "b", "c", "d", "e"],
+        ] {
+            form.search_terms = terms.into_iter().map(String::from).collect();
+            assert!(form.draft().is_err());
+        }
+        form.search_terms = vec!["杭州装修".into(), "宁波装修".into()];
+        assert!(form.draft().is_ok());
     }
 
     #[test]

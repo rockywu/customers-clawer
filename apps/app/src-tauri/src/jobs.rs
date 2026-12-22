@@ -535,6 +535,9 @@ fn config(platform: Platform, draft: Option<Draft>) -> Result<Option<String>, St
         return Err("请检查任务平台与账号是否一致。".into());
     }
     draft.normalize()?;
+    if draft.source.is_empty() {
+        return Err("请先确认搜索词，再启动任务。".into());
+    }
     Ok(Some(
         serde_json::to_string(&draft).map_err(|_| "任务参数无效")?,
     ))
@@ -796,10 +799,9 @@ fn launch(
     if adding && (owner.is_some() || draft.is_some()) {
         return Err("账号状态已变化，请刷新后重试。".into());
     }
-    // Keep the entered target and empty keyword choice before the daily cap
-    // and the worker's generated search term change the effective config.
+    // Preserve the requested target before applying the account's daily cap.
     let requested_target = draft.as_ref().map(|d| d.target);
-    let auto_search = draft.as_ref().map(|d| d.source.trim().is_empty());
+    let auto_search = draft.as_ref().map(|_| false);
     if restart.is_none() {
         if let Some(task) = &mut draft {
             task.target = task
@@ -1129,6 +1131,7 @@ mod tests {
             platform: Platform::Douyin,
             mode: Mode::Keyword,
             source: " 小户型装修 ".into(),
+            search_terms: vec![],
             keywords: vec![],
             target: 3,
             channel,

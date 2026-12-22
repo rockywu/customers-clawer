@@ -88,11 +88,17 @@ pub struct Preview {
     profile: Profile,
     missing: Vec<String>,
     advice: String,
+    #[serde(default, rename = "searchTerms", skip_serializing_if = "Vec::is_empty")]
+    search_terms: Vec<String>,
 }
 
 const UNKNOWN: &str = "未取得画像结果，本次可能已计费，请先核对用量。";
 
-fn generate(dir: std::path::PathBuf, target: String) -> Result<Preview, String> {
+fn generate(
+    dir: std::path::PathBuf,
+    target: String,
+    search_platform: Option<super::Platform>,
+) -> Result<Preview, String> {
     use std::{io::Write, process::Stdio};
     let mut child =
         super::jobs::worker_command(dir.join(if cfg!(windows) { "node.exe" } else { "node" }))
@@ -102,7 +108,12 @@ fn generate(dir: std::path::PathBuf, target: String) -> Result<Preview, String> 
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| "无法启动画像分析组件。")?;
-    let sent = child.stdin.take().unwrap().write_all(target.as_bytes());
+    let request = serde_json::json!({"target":target,"searchPlatform":search_platform});
+    let sent = child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(request.to_string().as_bytes());
     let output = child.wait_with_output().map_err(|_| UNKNOWN)?;
     if sent.is_err() || !output.status.success() || output.stdout.len() > 32768 {
         return Err(UNKNOWN.into());
@@ -122,6 +133,17 @@ fn generate(dir: std::path::PathBuf, target: String) -> Result<Preview, String> 
     }
     let out: Preview = serde_json::from_value(value).map_err(|_| UNKNOWN)?;
     out.profile.validate()?;
+    if search_platform.is_some()
+        && (!(1..=5).contains(&out.search_terms.len())
+            || out.search_terms.iter().any(|word| {
+                word.trim().is_empty()
+                    || word.chars().count() > 32
+                    || word.chars().any(char::is_control)
+                    || word.contains("[已隐去]")
+            }))
+    {
+        return Err("模型返回的画像不完整，原描述已保留。".into());
+    }
     let mut keys =
         std::collections::HashSet::from(["industry", "need", "scope", "action", "exclude"]);
     if !out.missing.iter().all(|k| keys.remove(k.as_str()))
@@ -140,6 +162,7 @@ pub async fn preview_profile(
     account: tauri::State<'_, super::session::Account>,
     session_id: String,
     target: String,
+    search_platform: Option<super::Platform>,
 ) -> Result<Preview, String> {
     use std::sync::Mutex;
     static PREVIEW: Mutex<()> = Mutex::new(());
@@ -152,7 +175,7 @@ pub async fn preview_profile(
         let _guard = PREVIEW
             .try_lock()
             .map_err(|_| "正在分析画像，请等待本次分析结束。")?;
-        generate(dir, target)
+        generate(dir, target, search_platform)
     })
     .await
     .map_err(|_| UNKNOWN)??;

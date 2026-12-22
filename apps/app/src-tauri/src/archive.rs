@@ -74,10 +74,19 @@ pub fn sync(current: &Connected) -> Result<(), String> {
     let mut rows = stmt.query(params![job, lead_attempt]).map_err(|_| STORE)?;
     let mut ids = Vec::new();
     let mut batch = Vec::new();
+    let mut entry = String::new();
     let mut bytes = 0;
     while let Some(r) = rows.next().map_err(|_| STORE)? {
         let col = |i: usize| r.get::<_, String>(i).map_err(|_| STORE);
-        let detail: Value = serde_json::from_str(&col(8)?).map_err(|_| STORE)?;
+        let mut detail: Value = serde_json::from_str(&col(8)?).map_err(|_| STORE)?;
+        // The wire format has one entry per batch. Keep the local hit term out of LeadDetail.
+        let term = detail.as_object_mut().and_then(|d| d.remove("searchTerm"));
+        let term = term.as_ref().and_then(Value::as_str).unwrap_or(&source);
+        if ids.is_empty() {
+            entry = term.to_owned();
+        } else if entry != term {
+            break;
+        }
         let item = json!({"subject":col(1)?,"name":col(2)?,"profile":col(3)?,"source":col(4)?,"commentId":col(5)?,"comment":col(6)?,"published":col(7)?,"detail":detail});
         bytes += item.to_string().len();
         if !ids.is_empty() && (bytes > 65536 || r.get::<_, i64>(9).map_err(|_| STORE)? > 0) {
@@ -99,7 +108,7 @@ pub fn sync(current: &Connected) -> Result<(), String> {
         tx.commit().map_err(|_| STORE.into())
     };
     update("UPDATE leads SET archive=unixepoch()+60 WHERE rowid=? AND job=? AND archive>=0")?;
-    let request = json!({"op":"archive","acquisitionId":acquisition,"batch":{"attemptId":attempt,"entry":source,"leads":batch}});
+    let request = json!({"op":"archive","acquisitionId":acquisition,"batch":{"attemptId":attempt,"entry":entry,"leads":batch}});
     if request.to_string().len() > 480 * 1024 {
         return Err(STORE.into());
     }
