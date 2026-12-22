@@ -23,7 +23,7 @@ export class JobTrace {
   private code?: string;
   private line?: number;
   // Local-only counters. The upload path whitelists diagnostic fields separately.
-  commentStats?: {expired:number; unknown:number; analyzed:number};
+  commentStats?: {expired:number; unknown:number; analyzed:number; outsideRegion:number; unknownRegion:number};
   constructor(public aiSkipped=0, public aiSplits=0) {}
 
   stage(label: string) {

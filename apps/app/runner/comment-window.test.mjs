@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {CommentWindow} from './dist/comment-window.js';
+import {CommentWindow,selectedRegions} from './dist/comment-window.js';
 
 // Exercise only the time predicate and counters, with an observed publication
 // timestamp. No account, browser, task database or model request is created.
@@ -18,7 +18,7 @@ test('只接受一天、三天、一周，按小时滚动且包含边界',()=>{
     assert.equal(window.accept(comment,cutoff),true);
     assert.equal(window.accept(comment,cutoff+1),false);
     assert.equal(window.accept(comment,cutoff+1),false);
-    assert.deepEqual(window.stats,{unknown:0,expired:1,analyzed:0});
+    assert.deepEqual(window.stats,{unknown:0,expired:1,analyzed:0,outsideRegion:0,unknownRegion:0});
   }
 });
 
@@ -36,7 +36,7 @@ test('缺失、未来和模糊时间不入选，只有同一作品的同一评�
   assert.ok(window.accept(missing,at,true));
   assert.equal(missing.published,published);
   assert.ok(window.accept(comment,at,true));
-  assert.deepEqual(window.stats,{unknown:2,expired:0,analyzed:1});
+  assert.deepEqual(window.stats,{unknown:2,expired:0,analyzed:1,outsideRegion:0,unknownRegion:0});
 });
 
 test('同一评论出现两份冲突的原始时间时不再送审',()=>{
@@ -45,5 +45,35 @@ test('同一评论出现两份冲突的原始时间时不再送审',()=>{
   assert.ok(window.accept(comment,at));
   assert.equal(window.accept({...comment,published:new Date(at-1000).toISOString()},at),false);
   assert.equal(window.accept(comment,at,true),false);
-  assert.deepEqual(window.stats,{unknown:1,expired:0,analyzed:0});
+  assert.deepEqual(window.stats,{unknown:1,expired:0,analyzed:0,outsideRegion:0,unknownRegion:0});
+});
+
+test('未选属地不限制，选定后只接受匹配的省级标签，先计时间再计属地',()=>{
+  const row={item:'a',id:'1',published};
+  assert.ok(new CommentWindow(1).accept(row,at));
+  for (const invalid of [null,'上海',['浦东'],['上海','上海'],[42]]) {
+    assert.throws(()=>selectedRegions(invalid),/INVALID_JOB/);
+  }
+  const window=new CommentWindow(1,selectedRegions(['上海','广西']));
+  assert.equal(window.accept(row,at),false);
+  assert.equal(window.accept(row,at),false);
+  assert.equal(window.stats.unknownRegion,1);
+  assert.ok(window.accept({...row,commentRegion:'上海市'},at,true));
+  assert.equal(window.stats.unknownRegion,0);
+  assert.ok(window.accept({...row,id:'2',commentRegion:'广西壮族自治区'},at,true));
+  for(const label of ['湖南','湖南省']) assert.equal(window.accept({...row,id:'3',commentRegion:label},at,true),false);
+  assert.equal(window.accept({...row,item:'b'},at,true),false);
+  assert.equal(window.accept({...row,id:'4',commentRegion:'湖南'},at+86400001,true),false);
+  assert.deepEqual(window.stats,{expired:1,unknown:0,analyzed:2,outsideRegion:1,unknownRegion:1});
+});
+
+test('属地冲突或仅含地名子串时拒绝入选',()=>{
+  const window=new CommentWindow(7,['上海']);
+  const row={item:'a',id:'1',published,commentRegion:'上海'};
+  assert.ok(window.accept(row,at));
+  assert.equal(window.accept({...row,commentRegion:'湖南'},at),false);
+  assert.equal(window.accept(row,at,true),false);
+  assert.equal(window.accept({...row,id:'2',commentRegion:'上海浦东'},at,true),false);
+  assert.equal(window.stats.unknownRegion,1);
+  assert.equal(window.stats.analyzed,0);
 });

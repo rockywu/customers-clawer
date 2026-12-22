@@ -134,6 +134,9 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 				<div v-if="task.commentDays" class="small muted">
 					近 {{ task.commentDays }} 天<template v-if="task.commentStats"> · 本轮超期 {{ task.commentStats.expired }} · 时间不明 {{ task.commentStats.unknown }} · AI 分析 {{ task.commentStats.analyzed }}</template>
 				</div>
+				<div v-if="task.commentRegions?.length" class="small muted">
+					属地 {{ task.commentRegions.length > 3 ? task.commentRegions.length + ' 个地区' : task.commentRegions.join('、') }}<template v-if="task.commentStats"> · 不符 {{ task.commentStats.outsideRegion ?? 0 }} · 不明 {{ task.commentStats.unknownRegion ?? 0 }}</template>
+				</div>
 				<div v-if="task.mode !== 'live'" class="small muted">
 					<template v-if="task.videos != null">
 						<template v-if="task.workflowVersion">已采集 {{ task.videos }} 个视频页</template>

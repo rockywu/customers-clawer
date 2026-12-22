@@ -88,6 +88,7 @@ function initialDraft(): Draft {
 			source: original.source,
 			searchTerms: original.searchTerms?.slice(),
 			commentDays: original.commentDays,
+			commentRegions: original.commentRegions?.slice(),
 			target: requestedTarget ?? original.target,
 			accounts: pickableAccount(account) ? [account.id] : [],
 			channel,
@@ -95,11 +96,11 @@ function initialDraft(): Draft {
 			ai: structuredClone(toRaw(ai ?? defaultFields.ai)),
 		};
 	} else if (props.query.fromSchedule && props.schedules[props.query.fromSchedule]) {
-		const { platform, mode, source, searchTerms, commentDays, target, accounts, ai } = props.schedules[props.query.fromSchedule];
-		draft = structuredClone({ platform, mode, source, searchTerms: toRaw(searchTerms), commentDays, target, accounts: toRaw(accounts), channel: 'manual', perVideo: 1, ai: toRaw(ai ?? defaultFields.ai) });
+		const { platform, mode, source, searchTerms, commentDays, commentRegions, target, accounts, ai } = props.schedules[props.query.fromSchedule];
+		draft = structuredClone({ platform, mode, source, searchTerms: toRaw(searchTerms), commentDays, commentRegions: toRaw(commentRegions), target, accounts: toRaw(accounts), channel: 'manual', perVideo: 1, ai: toRaw(ai ?? defaultFields.ai) });
 	} else if (props.draft && !props.query.acc) {
-		const { platform, mode, source, searchTerms, commentDays, target, accounts, channel, perVideo, ai } = props.draft;
-		draft = structuredClone({ platform, mode, source, searchTerms: toRaw(searchTerms), commentDays, target, accounts: toRaw(accounts), channel, perVideo, ai: toRaw(ai ?? defaultFields.ai) });
+		const { platform, mode, source, searchTerms, commentDays, commentRegions, target, accounts, channel, perVideo, ai } = props.draft;
+		draft = structuredClone({ platform, mode, source, searchTerms: toRaw(searchTerms), commentDays, commentRegions: toRaw(commentRegions), target, accounts: toRaw(accounts), channel, perVideo, ai: toRaw(ai ?? defaultFields.ai) });
 	} else {
 		const selectedPlatform = preselected?.platform ?? 'douyin';
 		const first = props.query.acc ? preselected : availableAccounts.value.find(account => account.platform === selectedPlatform && account.state === 'ok');
@@ -121,7 +122,7 @@ const editId = props.query.edit ?? '';
 const existing = !isNewSchedule && Object.hasOwn(props.schedules, editId) ? props.schedules[editId] : undefined;
 const baseFields = structuredClone(defaultFields);
 if (props.prefill && isNewSchedule) {
-	const { platform, mode, source, searchTerms, commentDays, target, accounts } = props.prefill;
+	const { platform, mode, source, searchTerms, commentDays, commentRegions, target, accounts } = props.prefill;
 	Object.assign(baseFields, {
 		ai: { ...structuredClone(toRaw(props.prefill.ai)), send: false },
 		platform,
@@ -129,6 +130,7 @@ if (props.prefill && isNewSchedule) {
 		source,
 		searchTerms: searchTerms?.slice(),
 		commentDays,
+		commentRegions: commentRegions?.slice(),
 		target,
 		accounts: [...accounts],
 	});

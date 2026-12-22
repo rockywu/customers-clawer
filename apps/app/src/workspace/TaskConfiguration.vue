@@ -18,6 +18,9 @@ const ai = computed(() => config.value?.ai);
 				<template v-if="task.mode !== 'live'">
 					<dt>评论时间</dt><dd>{{ task.commentDays ? '近 ' + task.commentDays + ' 天' : '旧规则（180 天内）' }}</dd>
 				</template>
+				<template v-if="task.mode !== 'live' && account?.platform === 'douyin'">
+					<dt>评论属地</dt><dd>{{ task.commentRegions?.join('、') || '不限地区' }}</dd>
+				</template>
 				<dt>执行账号</dt><dd>{{ account?.name ?? '已移除的账号' }}{{ account?.removed ? '（已移除）' : '' }}</dd>
 				<dt>线索目标</dt>
 				<dd>

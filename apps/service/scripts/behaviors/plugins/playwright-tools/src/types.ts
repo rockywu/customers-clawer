@@ -82,6 +82,7 @@ export interface Candidate {
   uid?: string;
   avatar?: string;
   bio?: string;
+  commentRegion?: string;
   published: string | null;
 }
 export interface ChainDefinition {

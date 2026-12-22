@@ -2,7 +2,7 @@ import { searchRounds, drainedSource } from './search-rounds.js';
 import { taskPreview } from './preview.js';
 import { deliveryLedger } from './delivery-ledger.js';
 import type { AISettings, Selection } from './semantic.js';
-import { CommentWindow } from './comment-window.js';
+import { CommentWindow, selectedRegions } from './comment-window.js';
 import { JobTrace } from './diagnostics.js';
 import { loadWorkflow, type WorkflowPackage } from './workflow-package.js';
 import { executeWorkflow } from './workflow.mjs';
@@ -28,6 +28,7 @@ type Candidate = {
   text: string;
   id: string;
   published: string | null;
+  commentRegion?: string|null;
   item: string;
 };
 type Source = { subject: { profile_url: string }; content: { url: string; title: string; id: string } };
@@ -35,7 +36,7 @@ const [directory, job] = process.argv.slice(2);
 const db = new DatabaseSync(join(directory, 'collection.sqlite'));
 db.exec('PRAGMA busy_timeout = 3000');
 const row = db
-  .prepare("SELECT platform, config, owner, account_id, schedule_id, workflow_sha, workflow_revision, root_job, attempt_id, comment_days, video_ids, json_extract(diagnostic,'$.aiSkipped') AS ai_skipped, json_extract(diagnostic,'$.aiSplits') AS ai_splits FROM jobs WHERE id=? AND state='running'")
+  .prepare("SELECT platform, config, owner, account_id, schedule_id, workflow_sha, workflow_revision, root_job, attempt_id, comment_days, comment_regions, video_ids, json_extract(diagnostic,'$.aiSkipped') AS ai_skipped, json_extract(diagnostic,'$.aiSplits') AS ai_splits FROM jobs WHERE id=? AND state='running'")
   .get(job);
 if (!row || !(row.platform === 'douyin' || row.platform === 'kuaishou')) throw Error('INVALID_JOB');
 const platform: AcquisitionPlatform = row.platform;
@@ -45,6 +46,7 @@ const workflowSHA = typeof row.workflow_sha === 'string' ? row.workflow_sha : un
 const localWorkflow = String(row.workflow_revision).startsWith('local:');
 const lineageRoot = row.root_job;
 const commentDays = row.comment_days;
+const regionData = row.comment_regions;
 const videos = row.video_ids === null ? null : new Set<string>(JSON.parse(String(row.video_ids)));
 const workerAttempt = typeof row.attempt_id === 'string' ? row.attempt_id : null;
 const account = String(row.account_id);
@@ -181,7 +183,9 @@ async function run() {
   )
     throw Error('INVALID_JOB');
   if (commentDays!==null && (typeof commentDays!=='number' || !task || task.mode==='live')) throw Error('INVALID_JOB');
-  const commentWindow = commentDays===null ? undefined : new CommentWindow(commentDays);
+  const regions = regionData === null ? [] : selectedRegions(JSON.parse(String(regionData)));
+  if (regions.length && (platform !== 'douyin' || commentDays === null)) throw Error('INVALID_JOB');
+  const commentWindow = commentDays===null ? undefined : new CommentWindow(commentDays,regions);
   trace.commentStats=commentWindow?.stats;
   if (task) round = searchRounds(task);
   const frame = await releaseReady;
@@ -321,6 +325,7 @@ async function run() {
     authorized();
     if (!guard) throw Error('INVALID_JOB');
     await guard.check();
+    if (legacyRegions) await legacyRegions.ready();
     authorized();
   }
   const insert =
@@ -368,9 +373,11 @@ async function run() {
       .run(id,job).changes) throw Error('STOP');
     videos.add(id);
   }
+  let legacyRegions: {label(c: Candidate): string|null|undefined; ready(): Promise<void>; dispose(): void} | undefined;
   function candidateAllowed(c: Candidate, analyzing=false) {
     // Signed v5 scripts expose candidates but no empty-page callback.
     if (!plan) collectedVideo(c.item);
+    if (legacyRegions) c.commentRegion = legacyRegions.label(c);
     return (
       !!verified &&
       !!task &&
@@ -471,6 +478,7 @@ async function run() {
     )
       return { event: randomUUID(), added: false };
     if (pending) return {event:randomUUID(),added:true};
+    if (legacyRegions) candidate.commentRegion = legacyRegions.label(candidate);
     if (commentWindow && !commentWindow.accept(candidate)) return {event:randomUUID(),added:false};
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -609,7 +617,8 @@ async function run() {
   } else if (task) {
     // Signed legacy programs start collection after identity and search preflight.
     // Keep their bytes intact. Once delivery begins, never resume or replay a send.
-    const { verificationWait } = await import(runtime);
+    const { verificationWait, observeLegacyRegions } = await import(runtime);
+    if (regions.length) legacyRegions = observeLegacyRegions(page,task.mode);
     let pause: {dispose(): void} | undefined;
     function finishCollection() {
       pause?.dispose();
@@ -651,6 +660,7 @@ async function run() {
       }
     } finally {
       finishCollection();
+      legacyRegions?.dispose();
     }
   } else {
     await execute!(host);

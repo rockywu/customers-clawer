@@ -45,6 +45,8 @@ struct Draft {
     search_terms: Vec<String>,
     #[serde(default, rename = "commentDays", skip_serializing_if = "Option::is_none")]
     comment_days: Option<u8>,
+    #[serde(default, rename = "commentRegions", skip_serializing_if = "Vec::is_empty")]
+    comment_regions: Vec<String>,
     keywords: Vec<String>,
     target: u16,
     channel: Channel,
@@ -105,6 +107,20 @@ impl Draft {
     fn normalize(&mut self) -> Result<(), String> {
         if self.comment_days.is_some_and(|days| self.mode == Mode::Live || !matches!(days, 1 | 3 | 7)) {
             return Err("评论时间应选一天内、三天内或一周内，直播间无需设置。".into());
+        }
+        if !self.comment_regions.is_empty() {
+            let allowed: Vec<&str> = serde_json::from_str(include_str!("../../runner/comment-regions.json"))
+                .map_err(|_| "无法读取评论属地列表。")?;
+            let mut seen = std::collections::HashSet::new();
+            if self.platform != Platform::Douyin
+                || self.mode == Mode::Live
+                || self.comment_days.is_none()
+                || self.comment_regions.iter().any(|region| {
+                    !allowed.contains(&region.as_str()) || !seen.insert(region)
+                })
+            {
+                return Err("请在抖音评论任务中选择有效且不重复的属地。".into());
+            }
         }
         self.source = self.source.trim().to_owned();
         if !self.search_terms.is_empty() {
@@ -300,6 +316,7 @@ mod tests {
             source: source.into(),
             search_terms: vec![],
             comment_days: None,
+            comment_regions: vec![],
             keywords: vec![" 报价 ".into(), "报价".into(), "联系".into()],
             target: 20,
             channel: Channel::Manual,

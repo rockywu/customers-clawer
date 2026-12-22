@@ -74,7 +74,7 @@ export interface Task {
 		autoSearch: boolean | null;
 	};
 	videos?: number | null;
-	commentStats?: { expired: number; unknown: number; analyzed: number } | null;
+	commentStats?: { expired: number; unknown: number; analyzed: number; outsideRegion?: number; unknownRegion?: number } | null;
 	aiSkipped?: number;
 	aiSplits?: number;
 	skipped?: number;
@@ -90,6 +90,7 @@ export interface Task {
 	source: string;
 	searchTerms?: string[];
 	commentDays?: number;
+	commentRegions?: string[];
 	target: number;
 	saved: number;
 	reads: number;
@@ -119,6 +120,7 @@ export interface TaskFields {
 	source: string;
 	searchTerms?: string[];
 	commentDays?: number;
+	commentRegions?: string[];
 	target: number;
 }
 export interface Draft extends TaskFields {

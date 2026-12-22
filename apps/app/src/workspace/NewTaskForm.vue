@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, toRaw, watch } from 'vue';
 import { workspaceError } from './workspaceError';
 import type { CustomerProfile } from '../../runner/profile';
+import regions from '../../runner/comment-regions.json';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
 import ReplyRules from './ReplyRules.vue';
@@ -26,6 +27,8 @@ const emit = defineEmits<{ close: []; start: [Draft]; draft: [Draft]; schedule: 
 const baseEntry = { platform: props.initial.platform, mode: props.initial.mode };
 const form = ref<Draft>(props.initial);
 const commentDays = ref(props.initial.commentDays ?? 7);
+const commentRegions = ref(props.initial.commentRegions?.slice() ?? []);
+const supportsRegions = computed(() => form.value.platform === 'douyin' && form.value.mode !== 'live');
 const ranges = [{days: 1, label: '一天内'}, {days: 3, label: '三天内'}, {days: 7, label: '一周内'}];
 const ai = computed(() => form.value.ai);
 const chooseEntry = ref(false);
@@ -65,7 +68,12 @@ function updateTerm(index: number, text: string) {
 	changeTerms(next);
 }
 function searchFields() {
-	return { commentDays: form.value.mode === 'live' ? undefined : commentDays.value, source: source.value, searchTerms: link.value ? [] : cleaned.value.slice() };
+	return {
+		commentDays: form.value.mode === 'live' ? undefined : commentDays.value,
+		commentRegions: supportsRegions.value && commentRegions.value.length ? commentRegions.value.slice() : undefined,
+		source: source.value,
+		searchTerms: link.value ? [] : cleaned.value.slice(),
+	};
 }
 const entryIcons = { keyword: 'search', peer: 'users', live: 'live' } as const;
 const entryDescription = { keyword: '搜索作品读评论', peer: '读同行主页作品下的评论', live: '进入直播间读弹幕' };
@@ -202,7 +210,7 @@ function useRaw() {
 }
 
 const sendReset = ref(false);
-watch([() => form.value.platform, () => form.value.mode, () => form.value.channel,
+watch([() => form.value.platform, () => form.value.mode, () => form.value.channel, commentDays, commentRegions,
 	() => selected.value.join(','), () => ai.value.target], () => {
 	if (ai.value.send) {
 		ai.value.send = false;
@@ -449,6 +457,18 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 					<button v-for="{ days, label } in ranges" :key="days" type="button" :aria-pressed="commentDays === days"
 						@click="commentDays = days">{{ label }}</button>
 				</div>
+				<details v-if="supportsRegions" class="nt-regions">
+					<summary>
+						<strong>评论属地</strong>
+						<span :class="commentRegions.length ? 'nt-picked' : 'muted'">{{ commentRegions.join('、') || '不限地区' }}</span>
+					</summary>
+					<p class="small muted" id="nt-region-hint">按评论 IP 属地筛选，可多选。选定后会跳过属地不明的评论。</p>
+					<div class="nt-region-grid" role="group" aria-label="选择评论属地" aria-describedby="nt-region-hint">
+						<button type="button" :aria-pressed="!commentRegions.length" @click="commentRegions = []">不限</button>
+						<button v-for="region in regions" :key="region" type="button" :aria-pressed="commentRegions.includes(region)"
+							@click="commentRegions = commentRegions.includes(region) ? commentRegions.filter(r => r !== region) : [...commentRegions, region]">{{ region }}</button>
+					</div>
+				</details>
 			</section>
 			<section v-if="!link" class="nt-section nt-search" aria-label="搜索词">
 				<div class="nt-field-head">
@@ -572,6 +592,18 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 .nt-account-card[aria-checked='true'] .nt-account-check { background: var(--accent); border-color: var(--accent); }
 .nt-range { display: flex; }
 .nt-range button { flex: 1; }
+.nt-regions { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.nt-regions summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+.nt-regions summary::-webkit-details-marker { display: none; }
+.nt-regions summary strong { white-space: nowrap; }
+.nt-regions summary span { margin-left: auto; text-align: right; font-size: 13px; overflow-wrap: anywhere; }
+.nt-regions summary::after { content: ''; width: 6px; height: 6px; flex: none; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin: 0 4px 3px 2px; }
+.nt-regions[open] summary::after { transform: rotate(225deg); margin-bottom: -3px; }
+.nt-picked { color: var(--accent-text); }
+.nt-region-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(50px, 1fr)); gap: 5px; margin-top: 10px; }
+.nt-region-grid button { min-height: 30px; padding: 3px; border-radius: 7px; border: 1px solid var(--line); background: var(--field); color: var(--text); font-size: 13px; }
+.nt-region-grid button:hover { border-color: var(--accent); }
+.nt-region-grid button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); font-weight: 650; }
 .nt-count { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px; }
 .nt-stepper { display: inline-flex; align-items: center; border: 1px solid var(--line-2); border-radius: 10px; background: var(--field); }
 .nt-stepper button { width: 32px; height: 34px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: 16px; }

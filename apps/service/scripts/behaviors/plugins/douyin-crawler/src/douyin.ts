@@ -88,6 +88,8 @@ export function parseDouyinComments(body: unknown, item: string): Candidate[] {
               ? id(c.reply_to_reply_id, c.root_comment_id)
               : null,
           published: published(c.create_time),
+          // Only the public label on this comment, never the author's country or the work's location.
+          commentRegion: str(c.ip_label).trim(),
         },
       ];
     }),

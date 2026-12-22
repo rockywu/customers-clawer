@@ -62,6 +62,8 @@ pub(super) struct Form {
     search_terms: Vec<String>,
     #[serde(default, rename = "commentDays", skip_serializing_if = "Option::is_none")]
     comment_days: Option<u8>,
+    #[serde(default, rename = "commentRegions", skip_serializing_if = "Vec::is_empty")]
+    comment_regions: Vec<String>,
     words: String,
     #[serde(default)]
     ai: Option<super::ai::Settings>,
@@ -92,6 +94,7 @@ impl Form {
             source: self.source.clone(),
             search_terms: self.search_terms.clone(),
             comment_days: self.comment_days,
+            comment_regions: self.comment_regions.clone(),
             keywords: self
                 .words
                 .split([',', '，', '\n'])
@@ -151,6 +154,8 @@ struct ScheduleForm {
     search_terms: Vec<String>,
     #[serde(default, rename = "commentDays", skip_serializing_if = "Option::is_none")]
     comment_days: Option<u8>,
+    #[serde(default, rename = "commentRegions", skip_serializing_if = "Vec::is_empty")]
+    comment_regions: Vec<String>,
     words: String,
     #[serde(default)]
     ai: Option<super::ai::Settings>,
@@ -166,6 +171,7 @@ impl Schedule {
             source: f.source.clone(),
             search_terms: f.search_terms.clone(),
             comment_days: f.comment_days,
+            comment_regions: f.comment_regions.clone(),
             words: f.words.clone(),
             ai: f.ai.clone(),
             target: f.target,
@@ -772,7 +778,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
     let mut stmt=db.prepare("SELECT id,account_id,config,state,stage,reads,created,script_version,schedule_id,acquisition_id,
         deleted_at IS NOT NULL,delete_retry IS NOT NULL,workflow_revision,worker_exited,workflow_node,json_extract(diagnostic,'$.code'),
         CASE WHEN state='running' AND worker_exited=0 AND json_extract(ai_wait,'$.decision') IS NULL THEN ai_wait END,skipped,skip_reason,
-        requested_target,auto_search,json_extract(diagnostic,'$.aiSkipped'),json_extract(diagnostic,'$.aiSplits'),json_array_length(video_ids),json_extract(diagnostic,'$.commentStats'),comment_days
+        requested_target,auto_search,json_extract(diagnostic,'$.aiSkipped'),json_extract(diagnostic,'$.aiSplits'),json_array_length(video_ids),json_extract(diagnostic,'$.commentStats'),comment_days,comment_regions
         FROM jobs WHERE account_id IS NOT NULL ORDER BY id DESC").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     while let Some(r) = rows.next().map_err(|_| STORE)? {
@@ -823,6 +829,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
             } else {
                 let index = tasks.len();
                 tasks.push(json!({"id":id,"account":account,"mode":draft.mode,"source":draft.source,"searchTerms":draft.search_terms,"commentDays":r.get::<_,Option<u8>>(25).map_err(|_|STORE)?,
+                    "commentRegions":jobs::read_regions(r.get(26).map_err(|_|STORE)?)?,
                     "config":{"ai":draft.ai,"keywords":draft.keywords,"channel":draft.channel,"perVideo":draft.per_video,
                         "requestedTarget":r.get::<_,Option<u16>>(19).map_err(|_|STORE)?,
                         "autoSearch":r.get::<_,Option<bool>>(20).map_err(|_|STORE)?},
@@ -961,7 +968,7 @@ mod tests {
     fn profile_roundtrips_through_form_schedule_and_task() {
         let profile = json!({"industry":"装修","version":1,"description":"设计需求","minimum":70,"clarity":40});
         let raw = json!({"platform":"douyin","mode":"keyword","source":"装修","searchTerms":["装修","宁波装修"],"words":"",
-            "target":3,"commentDays":3,"accounts":["a"],"ai":{"target":"装修意向","profile":profile}});
+            "target":3,"commentDays":3,"commentRegions":["上海","浙江"],"accounts":["a"],"ai":{"target":"装修意向","profile":profile}});
         let form: Form = serde_json::from_value(raw.clone()).unwrap();
         let schedule: ScheduleForm = serde_json::from_value(raw).unwrap();
         for value in [
@@ -971,6 +978,7 @@ mod tests {
         ] {
             assert_eq!(value["searchTerms"], json!(["装修", "宁波装修"]));
             assert_eq!(value["commentDays"], 3);
+            assert_eq!(value["commentRegions"], json!(["上海", "浙江"]));
             assert_eq!(value["ai"]["profile"], profile);
             assert_eq!(value["ai"]["send"], false);
         }
@@ -992,6 +1000,15 @@ mod tests {
             assert_eq!(form.draft().is_ok(), matches!(days, 1 | 3 | 7));
         }
         form.comment_days = Some(7);
+        form.comment_regions = vec!["上海".into()];
+        assert!(form.draft().is_err()); // Kuaishou
+        form.platform = Platform::Douyin;
+        assert!(form.draft().is_ok());
+        form.comment_regions.push("上海".into());
+        assert!(form.draft().is_err());
+        form.comment_regions = vec!["浦东".into()];
+        assert!(form.draft().is_err());
+        form.comment_regions.clear();
         for terms in [
             vec!["宁波装修"],
             vec!["杭州装修", ""],

@@ -86,7 +86,7 @@ function sourceText(item: Schedule) {
 					<p class="muted small ellipsis" :title="sourceText(item)">
 						{{ ruleText(item.rule, clock)
 						}}{{ item.jitter ? ` · 随机延后 0–${item.jitter} 分钟` : '' }} · {{ sourceText(item) }} · 目标
-						{{ item.target }} 人<template v-if="item.mode !== 'live'"> · {{ item.commentDays ? '近 ' + item.commentDays + ' 天评论' : '旧评论时间规则' }}</template>
+						{{ item.target }} 人<template v-if="item.commentRegions?.length"> · 属地 {{ item.commentRegions.join('、') }}</template><template v-if="item.mode !== 'live'"> · {{ item.commentDays ? '近 ' + item.commentDays + ' 天评论' : '旧评论时间规则' }}</template>
 					</p>
 				</div>
 				<div class="schedule-avatars" role="group" aria-label="绑定账号">

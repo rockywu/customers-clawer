@@ -1,7 +1,8 @@
 import { crawlers } from './platforms.mjs';
 import { observeLiveOwner } from './kuaishou-live-owner.js';
 export { verificationWait } from './verification-wait.js';
-import { collectChain, type ChainDefinition } from 'playwright-tools/runtime';
+import type { Page, Response } from 'playwright';
+import { collectChain, object, readRecoveryBody, type ChainDefinition } from 'playwright-tools/runtime';
 import { authorizationUrls } from './identity.js';
 import { account } from './account.js';
 import { searchTerm } from './search-term.js';
@@ -12,6 +13,47 @@ import { deliveryQueue, deliver } from './delivery.js';
 import { deliverDouyin } from './douyin-delivery.js';
 import { checkReply } from './reply-check.js';
 import { verificationWait, type VerificationHost } from './verification-wait.js';
+
+// Signed v5 parsers discard ip_label. Observe the same response without
+// issuing a second request or changing the signed program. Only its own
+// verified candidates can reach the host's eligibility check.
+export function observeLegacyRegions(page: Page, mode: 'keyword'|'peer') {
+  const chain = crawlers.douyin.chain(mode);
+  const labels = new Map<string,string|null>();
+  const key = (c: Row['candidate']) => JSON.stringify([c.item,c.id,c.subject]);
+  const pending = new Set<Promise<void>>();
+  let failure: unknown;
+  async function capture(res: Response, item: string) {
+    const decoded = await readRecoveryBody(res,2_000_000,5000);
+    if (decoded.result !== 'json') return;
+    const body = object(decoded.value);
+    if (body.status_code !== 0 || body.success === false) return;
+    for (const c of chain.parse(body,item)) {
+      if (!c.commentRegion) continue;
+      const id = key(c);
+      const old = labels.get(id);
+      labels.set(id,old === undefined || old === c.commentRegion ? c.commentRegion : null);
+    }
+  }
+  function observe(res: Response) {
+    const url = new URL(res.url());
+    if (url.origin !== 'https://www.douyin.com' || !chain.comments.includes(url.pathname) ||
+        res.status() !== 200 || res.fromServiceWorker()) return;
+    const request = res.request();
+    if (request.redirectedFrom() || request.serviceWorker() || request.frame() !== page.mainFrame() ||
+        !['fetch','xhr'].includes(request.resourceType())) return;
+    const item = url.searchParams.get('aweme_id');
+    if (!item || !/^\d+$/.test(item)) return;
+    const work = capture(res,item).catch(error => { failure = error; }).finally(() => pending.delete(work));
+    pending.add(work);
+  }
+  page.on('response',observe);
+  return {
+    label: (c: Row['candidate']) => labels.get(key(c)),
+    async ready() { await Promise.all(pending); if (failure) throw failure; },
+    dispose() { page.off('response',observe); labels.clear(); },
+  };
+}
 
 type WorkflowHost = VerificationHost & {
   skippedWork(reason:string):void;

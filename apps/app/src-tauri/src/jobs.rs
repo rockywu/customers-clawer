@@ -231,6 +231,7 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
         ),
         ("ai_wait", "ALTER TABLE jobs ADD COLUMN ai_wait TEXT"),
         ("comment_days", "ALTER TABLE jobs ADD COLUMN comment_days INTEGER"),
+        ("comment_regions", "ALTER TABLE jobs ADD COLUMN comment_regions TEXT"),
         ("video_ids", "ALTER TABLE jobs ADD COLUMN video_ids TEXT"),
         (
             "requested_target",
@@ -529,6 +530,13 @@ pub fn runner(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     }
     Ok(dir)
 }
+pub(super) fn read_regions(data: Option<String>) -> Result<Vec<String>, String> {
+    match data {
+        Some(raw) => serde_json::from_str(&raw).map_err(|_| STORAGE.into()),
+        None => Ok(Vec::new()),
+    }
+}
+
 fn config(platform: Platform, draft: Option<Draft>) -> Result<Option<String>, String> {
     let Some(mut draft) = draft else {
         return Ok(None);
@@ -542,6 +550,7 @@ fn config(platform: Platform, draft: Option<Draft>) -> Result<Option<String>, St
     }
     // Older desktops strictly decode config. Store the range in its own job column.
     draft.comment_days = None;
+    draft.comment_regions.clear();
     Ok(Some(
         serde_json::to_string(&draft).map_err(|_| "任务参数无效")?,
     ))
@@ -628,7 +637,7 @@ pub(super) fn restart(
     confirmed: Option<&str>,
 ) -> Result<Value, String> {
     let db = open(&current.store)?;
-    let (account, config, acquisition, attempt, previous, root, comment_days): (
+    let (account, config, acquisition, attempt, previous, root, comment_days, comment_regions): (
         String,
         String,
         String,
@@ -636,9 +645,10 @@ pub(super) fn restart(
         String,
         i64,
         Option<u8>,
+        Option<String>,
     ) = db
         .query_row(
-            "SELECT account_id,config,acquisition_id,attempt_id,workflow_sha,coalesce(root_job,id),comment_days
+            "SELECT account_id,config,acquisition_id,attempt_id,workflow_sha,coalesce(root_job,id),comment_days,comment_regions
              FROM jobs WHERE id=? AND deleted_at IS NULL AND state IN ('failed','stopped')
              AND worker_exited=1 AND workflow_sha IS NOT NULL AND schedule_id IS NULL
              AND workflow_revision NOT LIKE 'local:%'",
@@ -652,6 +662,7 @@ pub(super) fn restart(
                     r.get(4)?,
                     r.get(5)?,
                     r.get(6)?,
+                    r.get(7)?,
                 ))
             },
         )
@@ -660,6 +671,7 @@ pub(super) fn restart(
         .ok_or("该任务还不能继续，请先核对停止状态。")?;
     let mut draft: Draft = serde_json::from_str(&config).map_err(|_| STORAGE)?;
     draft.comment_days = comment_days;
+    draft.comment_regions = read_regions(comment_regions)?;
     draft.normalize()?;
     if draft
         .ai
@@ -828,6 +840,9 @@ fn launch(
     #[cfg(not(debug_assertions))]
     let online_workflow = true;
     let comment_days = draft.as_ref().and_then(|d| d.comment_days);
+    let comment_regions = draft.as_ref().filter(|d| !d.comment_regions.is_empty())
+        .map(|d| serde_json::to_string(&d.comment_regions))
+        .transpose().map_err(|_| STORAGE)?;
     let config = config(platform, draft)?;
     if config.is_some() && owner.is_none() {
         return Err("请先核验平台账号。".into());
@@ -859,10 +874,10 @@ fn launch(
         resume.id
     } else {
         db.execute(
-            "INSERT INTO jobs(platform,config,owner,account_id,schedule_id,root_job,claim_request,claim_nonce,requested_target,auto_search,video_ids,comment_days)
-             VALUES(?,?,?,?,?,?,?,?,?,?,'[]',?)",
+            "INSERT INTO jobs(platform,config,owner,account_id,schedule_id,root_job,claim_request,claim_nonce,requested_target,auto_search,video_ids,comment_days,comment_regions)
+             VALUES(?,?,?,?,?,?,?,?,?,?,'[]',?,?)",
             params![platform.key(),config,owner,account_id,schedule_id,restart.as_ref().map(|r|r.root),
-                uuid::Uuid::new_v4().simple().to_string(),nonce,requested_target,auto_search,comment_days],
+                uuid::Uuid::new_v4().simple().to_string(),nonce,requested_target,auto_search,comment_days,comment_regions],
         ).map_err(|_| STORAGE)?;
         db.last_insert_rowid()
     };
@@ -1142,6 +1157,7 @@ mod tests {
             source: " 小户型装修 ".into(),
             search_terms: vec![],
             comment_days: None,
+            comment_regions: vec![],
             keywords: vec![],
             target: 3,
             channel,
