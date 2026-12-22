@@ -131,6 +131,9 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 			<section class="card hud">
 				<div class="hud-label">已读{{ task.mode === 'live' ? '弹幕' : '评论' }}</div>
 				<strong class="hud-value">{{ task.reads }}</strong>
+				<div v-if="task.commentDays" class="small muted">
+					近 {{ task.commentDays }} 天<template v-if="task.commentStats"> · 本轮超期 {{ task.commentStats.expired }} · 时间不明 {{ task.commentStats.unknown }} · AI 分析 {{ task.commentStats.analyzed }}</template>
+				</div>
 				<div v-if="task.mode !== 'live'" class="small muted">
 					<template v-if="task.videos != null">
 						<template v-if="task.workflowVersion">已采集 {{ task.videos }} 个视频页</template>

@@ -16,6 +16,11 @@ import { verificationWait, type VerificationHost } from './verification-wait.js'
 type WorkflowHost = VerificationHost & {
   skippedWork(reason:string):void;
   collectedVideo(id:string):void;
+  commentBatch?: {
+    size:number;
+    allow:(candidate:Row['candidate'])=>boolean;
+    waiting:(count:number,size:number,reads:number)=>void;
+  };
   blockDraft(candidate:Row['candidate']):Promise<void>;
   savedCount(): number;
   termLimit(): number;
@@ -64,6 +69,7 @@ function stream(host: WorkflowHost, chain: ChainDefinition, term: string, waits?
     {
       skippedWork:host.skippedWork,
       collectedVideo:host.collectedVideo,
+      commentBatch:host.commentBatch,
       commentKeywords: [],
       untilTarget:true, actions:0, scans:0, target:host.task!.target,
       selectBatch: async (rows) => {

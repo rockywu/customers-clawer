@@ -100,6 +100,11 @@ async function collectChainAttempt(
     selectBatch?: (rows: {candidate:Candidate;source:SourcePath}[])=>Promise<{candidate:Candidate;source:SourcePath}[]>;
     skippedWork?: (reason: string) => void;
     collectedVideo?: (id: string) => void;
+    commentBatch?: {
+      size: number;
+      allow: (candidate: Candidate) => boolean;
+      waiting: (count: number, size: number, reads: number) => void;
+    };
     observeCandidate?: (key: string, matched: boolean) => boolean;
     videoCommenting?: VideoCommenting;
     contentTimePolicy?: unknown;
@@ -287,6 +292,9 @@ async function collectChainAttempt(
     return progress;
   };
   const queue: { candidate: Candidate; source: SourcePath }[] = [];
+  const batch = limits.commentBatch;
+  if (batch && (chain.mode === 'live' || !limits.selectBatch || !Number.isInteger(batch.size) ||
+      batch.size < 1 || batch.size > 20)) throw Error('SCRIPT_INVALID');
   const read = recovery.reads;
   const keywords = (limits.videoCommenting?.leadGoal ? [] : (limits.commentKeywords ?? []))
     .map((word) => word.trim().toLowerCase())
@@ -353,10 +361,13 @@ async function collectChainAttempt(
     content: { item: string; source: string; title: string },
   ) => {
     const key = `${content.item}:${candidate.id}`;
-    if (!candidate.id || !candidate.subject || candidate.item !== content.item || seen.has(key))
+    if (!candidate.id || !candidate.subject || candidate.item !== content.item)
       return;
     if (!permittedPlatformUrl(chain.platform, candidate.profile)) return;
-    if (chain.mode !== 'live' && !recentPublication(candidate.published)) return;
+    // Resolve timestamps before deduplication. A later response may supply
+    // the original time for an initially undated comment.
+    const allowed = !batch || (!!candidate.text.trim() && batch.allow(candidate));
+    if (seen.has(key) || (chain.mode !== 'live' && !recentPublication(candidate.published))) return;
     if (!read.has(key)) {
       read.add(key);
       if (limits.observeCandidate && read.size > 2048) read.delete(read.values().next().value!);
@@ -368,6 +379,7 @@ async function collectChainAttempt(
         if (matches) progress.matchedCount = (progress.matchedCount ?? 0) + 1;
       }
     }
+    if (!allowed) return;
     if (keywords.length && !keywords.some((word) => candidate.text.toLowerCase().includes(word)))
       return;
     if (progress.confirmed >= limits.target) return;
@@ -607,7 +619,7 @@ async function collectChainAttempt(
     });
   };
   const accepted:typeof queue=[];
-  const drain = async () => {
+  const drain = async (flush = true) => {
     while (
       (queue.length || accepted.length) &&
       (continuous || progress.scanned < limits.scans) &&
@@ -619,8 +631,18 @@ async function collectChainAttempt(
       if (limits.selectBatch && !accepted.length) {
         // Keep each inference scoped to the exact same work/room.
         const first=queue[0].source.content.id;
-        let size=1;
-        while(size<20 && size<queue.length && queue[size].source.content.id===first)size++;
+        const limit = batch?.size ?? 20;
+        let size=0;
+        while (size<limit && size<queue.length && queue[size].source.content.id===first) {
+          // Recheck after pagination and after saving earlier matches.
+          if (batch && !batch.allow(queue[size].candidate)) queue.splice(size,1);
+          else size++;
+        }
+        if (!size) continue;
+        if (batch && !flush && size<limit && size===queue.length) {
+          batch.waiting(size,limit,progress.readCount ?? 0);
+          return;
+        }
         accepted.push(...await limits.selectBatch(queue.splice(0,size)));
         await check();
         if(!accepted.length)continue;
@@ -1212,8 +1234,9 @@ async function collectChainAttempt(
           response_observed: observedCommentItems.has(item),
           ...(emptyPanel ? { empty_panel_confirmed: true } : {}),
         });
-      await drain();
-      if (!emptyPanel && ((chain.commentPagination && current.pagination) || hosted)) {
+      const paginating = !emptyPanel && !!((chain.commentPagination && current.pagination) || hosted);
+      await drain(!paginating);
+      if (paginating) {
         const pagination = hosted?.pages ?? current.pagination!;
         let stalled = 0;
         let scrolls = 0;
@@ -1247,7 +1270,7 @@ async function collectChainAttempt(
           await pauseCollection('commentsOpened');
           await Promise.all(work);
           if (failure) throw failure;
-          await drain();
+          await drain(false);
           stalled = pagination.pages > before ? 0 : stalled + 1;
           if (!scrolled && stalled >= 3) break;
         }
@@ -1265,6 +1288,12 @@ async function collectChainAttempt(
             target_reached: progress.confirmed >= limits.target,
           }),
         );
+        // Flush only within this verified work. Never carry a partial batch
+        // to the next video, including when the pagination limit is reached.
+        if (batch && (pagination.complete || pagination.limitReached || stalled >= 3 || scrolls >= 80) &&
+            observedCommentItems.has(item) && runtime.remaining() > 6500) {
+          await drain();
+        }
         if (!hosted && progress.confirmed >= limits.target) return finish('TARGET_REACHED', false);
         if (!continuous && (progress.scanned >= limits.scans || progress.events.length >= 100))
           return finish('SCAN_LIMIT');

@@ -23,6 +23,7 @@ export class JobTrace {
   private code?: string;
   private line?: number;
   // Local-only counters. The upload path whitelists diagnostic fields separately.
+  commentStats?: {expired:number; unknown:number; analyzed:number};
   constructor(public aiSkipped=0, public aiSplits=0) {}
 
   stage(label: string) {
@@ -57,6 +58,6 @@ export class JobTrace {
   }
 
   encode() {
-    return JSON.stringify({steps:this.steps, aiSkipped:this.aiSkipped || undefined, aiSplits:this.aiSplits || undefined, ...this.evidence, code:this.code, line:this.line});
+    return JSON.stringify({steps:this.steps, commentStats:this.commentStats, aiSkipped:this.aiSkipped || undefined, aiSplits:this.aiSplits || undefined, ...this.evidence, code:this.code, line:this.line});
   }
 }

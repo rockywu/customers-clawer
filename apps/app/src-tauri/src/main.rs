@@ -43,6 +43,8 @@ struct Draft {
     source: String,
     #[serde(default, rename = "searchTerms", skip_serializing_if = "Vec::is_empty")]
     search_terms: Vec<String>,
+    #[serde(default, rename = "commentDays", skip_serializing_if = "Option::is_none")]
+    comment_days: Option<u8>,
     keywords: Vec<String>,
     target: u16,
     channel: Channel,
@@ -101,6 +103,9 @@ impl Draft {
     }
 
     fn normalize(&mut self) -> Result<(), String> {
+        if self.comment_days.is_some_and(|days| self.mode == Mode::Live || !matches!(days, 1 | 3 | 7)) {
+            return Err("评论时间应选一天内、三天内或一周内，直播间无需设置。".into());
+        }
         self.source = self.source.trim().to_owned();
         if !self.search_terms.is_empty() {
             let mut seen = std::collections::HashSet::new();
@@ -294,6 +299,7 @@ mod tests {
             mode: Mode::Keyword,
             source: source.into(),
             search_terms: vec![],
+            comment_days: None,
             keywords: vec![" 报价 ".into(), "报价".into(), "联系".into()],
             target: 20,
             channel: Channel::Manual,

@@ -25,6 +25,8 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; start: [Draft]; draft: [Draft]; schedule: [Draft]; saveSchedule: [TaskFields]; entry: [[Platform, Mode]] }>();
 const baseEntry = { platform: props.initial.platform, mode: props.initial.mode };
 const form = ref<Draft>(props.initial);
+const commentDays = ref(props.initial.commentDays ?? 7);
+const ranges = [{days: 1, label: '一天内'}, {days: 3, label: '三天内'}, {days: 7, label: '一周内'}];
 const ai = computed(() => form.value.ai);
 const chooseEntry = ref(false);
 const entryButton = ref<HTMLButtonElement>();
@@ -63,7 +65,7 @@ function updateTerm(index: number, text: string) {
 	changeTerms(next);
 }
 function searchFields() {
-	return { source: source.value, searchTerms: link.value ? [] : cleaned.value.slice() };
+	return { commentDays: form.value.mode === 'live' ? undefined : commentDays.value, source: source.value, searchTerms: link.value ? [] : cleaned.value.slice() };
 }
 const entryIcons = { keyword: 'search', peer: 'users', live: 'live' } as const;
 const entryDescription = { keyword: '搜索作品读评论', peer: '读同行主页作品下的评论', live: '进入直播间读弹幕' };
@@ -438,6 +440,16 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 					<span>{{ selected.length > 1 ? `${selected.length} 个账号，各找 ${form.target} 人，分别执行` : selected.length ? `1 个账号，找 ${form.target} 人` : '请选择已核验的执行账号。' }}</span>
 				</p>
 			</section>
+			<section v-if="form.mode !== 'live'" class="nt-section" aria-labelledby="nt-range">
+				<div class="nt-field-head">
+					<strong id="nt-range">评论时间</strong>
+					<span class="muted small">最近 {{ commentDays * 24 }} 小时</span>
+				</div>
+				<div class="seg nt-range" role="group" aria-labelledby="nt-range">
+					<button v-for="{ days, label } in ranges" :key="days" type="button" :aria-pressed="commentDays === days"
+						@click="commentDays = days">{{ label }}</button>
+				</div>
+			</section>
 			<section v-if="!link" class="nt-section nt-search" aria-label="搜索词">
 				<div class="nt-field-head">
 					<strong class="icon-label"><Icon name="search" :size="15" />搜索词</strong>
@@ -558,6 +570,8 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 .nt-account-info small { color: var(--muted); font-size: 11.5px; }
 .nt-account-check { display: grid; place-items: center; width: 18px; height: 18px; flex: none; border: 1px solid var(--line-2); border-radius: 6px; color: var(--on-accent); }
 .nt-account-card[aria-checked='true'] .nt-account-check { background: var(--accent); border-color: var(--accent); }
+.nt-range { display: flex; }
+.nt-range button { flex: 1; }
 .nt-count { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px; }
 .nt-stepper { display: inline-flex; align-items: center; border: 1px solid var(--line-2); border-radius: 10px; background: var(--field); }
 .nt-stepper button { width: 32px; height: 34px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: 16px; }

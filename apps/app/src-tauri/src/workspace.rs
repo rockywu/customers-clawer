@@ -60,6 +60,8 @@ pub(super) struct Form {
     source: String,
     #[serde(default, rename = "searchTerms", skip_serializing_if = "Vec::is_empty")]
     search_terms: Vec<String>,
+    #[serde(default, rename = "commentDays", skip_serializing_if = "Option::is_none")]
+    comment_days: Option<u8>,
     words: String,
     #[serde(default)]
     ai: Option<super::ai::Settings>,
@@ -77,12 +79,19 @@ fn manual() -> Channel {
     Channel::Manual
 }
 impl Form {
+    fn require_comment_range(&self) -> Result<(), String> {
+        if self.mode != Mode::Live && self.comment_days.is_none() {
+            return Err("请选择评论时间范围。".into());
+        }
+        Ok(())
+    }
     fn draft(&self) -> Result<Draft, String> {
         let mut draft = Draft {
             platform: self.platform,
             mode: self.mode,
             source: self.source.clone(),
             search_terms: self.search_terms.clone(),
+            comment_days: self.comment_days,
             keywords: self
                 .words
                 .split([',', '，', '\n'])
@@ -140,6 +149,8 @@ struct ScheduleForm {
     source: String,
     #[serde(default, rename = "searchTerms", skip_serializing_if = "Vec::is_empty")]
     search_terms: Vec<String>,
+    #[serde(default, rename = "commentDays", skip_serializing_if = "Option::is_none")]
+    comment_days: Option<u8>,
     words: String,
     #[serde(default)]
     ai: Option<super::ai::Settings>,
@@ -154,6 +165,7 @@ impl Schedule {
             mode: f.mode,
             source: f.source.clone(),
             search_terms: f.search_terms.clone(),
+            comment_days: f.comment_days,
             words: f.words.clone(),
             ai: f.ai.clone(),
             target: f.target,
@@ -404,6 +416,7 @@ fn perform(
             tx.commit().map_err(|_| STORE)?;
         }
         Action::Start { form } => {
+            form.require_comment_range()?;
             form.validate_accounts(&db)?;
             return start_tasks(app, current, workers, &db, &form, None);
         }
@@ -418,6 +431,7 @@ fn perform(
             return Ok(json!({"pending":pending}));
         }
         Action::Draft { mut form } => {
+            form.require_comment_range()?;
             if let Some(ai) = &mut form.ai {
                 ai.send = false;
             }
@@ -437,6 +451,7 @@ fn perform(
             store_meta(&db, "settings", &saved)?;
         }
         Action::Schedule { mut schedule } => {
+            schedule.form().require_comment_range()?;
             schedule.form().draft()?;
             schedule.form().validate_accounts(&db)?;
             schedule.name = schedule.name.trim().to_owned();
@@ -757,7 +772,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
     let mut stmt=db.prepare("SELECT id,account_id,config,state,stage,reads,created,script_version,schedule_id,acquisition_id,
         deleted_at IS NOT NULL,delete_retry IS NOT NULL,workflow_revision,worker_exited,workflow_node,json_extract(diagnostic,'$.code'),
         CASE WHEN state='running' AND worker_exited=0 AND json_extract(ai_wait,'$.decision') IS NULL THEN ai_wait END,skipped,skip_reason,
-        requested_target,auto_search,json_extract(diagnostic,'$.aiSkipped'),json_extract(diagnostic,'$.aiSplits'),json_array_length(video_ids)
+        requested_target,auto_search,json_extract(diagnostic,'$.aiSkipped'),json_extract(diagnostic,'$.aiSplits'),json_array_length(video_ids),json_extract(diagnostic,'$.commentStats'),comment_days
         FROM jobs WHERE account_id IS NOT NULL ORDER BY id DESC").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     while let Some(r) = rows.next().map_err(|_| STORE)? {
@@ -807,13 +822,15 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                 None
             } else {
                 let index = tasks.len();
-                tasks.push(json!({"id":id,"account":account,"mode":draft.mode,"source":draft.source,"searchTerms":draft.search_terms,
+                tasks.push(json!({"id":id,"account":account,"mode":draft.mode,"source":draft.source,"searchTerms":draft.search_terms,"commentDays":r.get::<_,Option<u8>>(25).map_err(|_|STORE)?,
                     "config":{"ai":draft.ai,"keywords":draft.keywords,"channel":draft.channel,"perVideo":draft.per_video,
                         "requestedTarget":r.get::<_,Option<u16>>(19).map_err(|_|STORE)?,
                         "autoSearch":r.get::<_,Option<bool>>(20).map_err(|_|STORE)?},
                     "target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
                     "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition,
                     "aiSkipped":r.get::<_,Option<i64>>(21).map_err(|_|STORE)?.unwrap_or_default(),
+                    "commentStats":r.get::<_,Option<String>>(24).map_err(|_|STORE)?
+                        .map(|s|serde_json::from_str::<Value>(&s)).transpose().map_err(|_|STORE)?,
                     "videos":r.get::<_,Option<i64>>(23).map_err(|_|STORE)?,
                     "aiSplits":r.get::<_,Option<i64>>(22).map_err(|_|STORE)?.unwrap_or_default(),
                     "skipped":r.get::<_,i64>(17).map_err(|_|STORE)?,"skipReason":r.get::<_,Option<String>>(18).map_err(|_|STORE)?,"aiWait":wait,"workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.as_deref().is_some_and(|v| !v.starts_with("local:")) && draft.ai.as_ref().is_some_and(|ai|!ai.send) && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
@@ -944,7 +961,7 @@ mod tests {
     fn profile_roundtrips_through_form_schedule_and_task() {
         let profile = json!({"industry":"装修","version":1,"description":"设计需求","minimum":70,"clarity":40});
         let raw = json!({"platform":"douyin","mode":"keyword","source":"装修","searchTerms":["装修","宁波装修"],"words":"",
-            "target":3,"accounts":["a"],"ai":{"target":"装修意向","profile":profile}});
+            "target":3,"commentDays":3,"accounts":["a"],"ai":{"target":"装修意向","profile":profile}});
         let form: Form = serde_json::from_value(raw.clone()).unwrap();
         let schedule: ScheduleForm = serde_json::from_value(raw).unwrap();
         for value in [
@@ -953,6 +970,7 @@ mod tests {
             serde_json::to_value(form.draft().unwrap()).unwrap(),
         ] {
             assert_eq!(value["searchTerms"], json!(["装修", "宁波装修"]));
+            assert_eq!(value["commentDays"], 3);
             assert_eq!(value["ai"]["profile"], profile);
             assert_eq!(value["ai"]["send"], false);
         }
@@ -968,6 +986,12 @@ mod tests {
         assert!(form.draft().is_err());
         form.source = "杭州装修".into();
         assert!(form.draft().is_ok()); // stored single-term rule
+        assert!(form.require_comment_range().is_err());
+        for days in 0..=8 {
+            form.comment_days = Some(days);
+            assert_eq!(form.draft().is_ok(), matches!(days, 1 | 3 | 7));
+        }
+        form.comment_days = Some(7);
         for terms in [
             vec!["宁波装修"],
             vec!["杭州装修", ""],

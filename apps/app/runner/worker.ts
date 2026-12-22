@@ -2,6 +2,7 @@ import { searchRounds, drainedSource } from './search-rounds.js';
 import { taskPreview } from './preview.js';
 import { deliveryLedger } from './delivery-ledger.js';
 import type { AISettings, Selection } from './semantic.js';
+import { CommentWindow } from './comment-window.js';
 import { JobTrace } from './diagnostics.js';
 import { loadWorkflow, type WorkflowPackage } from './workflow-package.js';
 import { executeWorkflow } from './workflow.mjs';
@@ -34,7 +35,7 @@ const [directory, job] = process.argv.slice(2);
 const db = new DatabaseSync(join(directory, 'collection.sqlite'));
 db.exec('PRAGMA busy_timeout = 3000');
 const row = db
-  .prepare("SELECT platform, config, owner, account_id, schedule_id, workflow_sha, workflow_revision, root_job, attempt_id, video_ids, json_extract(diagnostic,'$.aiSkipped') AS ai_skipped, json_extract(diagnostic,'$.aiSplits') AS ai_splits FROM jobs WHERE id=? AND state='running'")
+  .prepare("SELECT platform, config, owner, account_id, schedule_id, workflow_sha, workflow_revision, root_job, attempt_id, comment_days, video_ids, json_extract(diagnostic,'$.aiSkipped') AS ai_skipped, json_extract(diagnostic,'$.aiSplits') AS ai_splits FROM jobs WHERE id=? AND state='running'")
   .get(job);
 if (!row || !(row.platform === 'douyin' || row.platform === 'kuaishou')) throw Error('INVALID_JOB');
 const platform: AcquisitionPlatform = row.platform;
@@ -43,6 +44,7 @@ const manualStart = row.schedule_id === null;
 const workflowSHA = typeof row.workflow_sha === 'string' ? row.workflow_sha : undefined;
 const localWorkflow = String(row.workflow_revision).startsWith('local:');
 const lineageRoot = row.root_job;
+const commentDays = row.comment_days;
 const videos = row.video_ids === null ? null : new Set<string>(JSON.parse(String(row.video_ids)));
 const workerAttempt = typeof row.attempt_id === 'string' ? row.attempt_id : null;
 const account = String(row.account_id);
@@ -178,6 +180,9 @@ async function run() {
         (task.mode === 'live' || !['comment_reply', 'private_message'].includes(task.channel))))
   )
     throw Error('INVALID_JOB');
+  if (commentDays!==null && (typeof commentDays!=='number' || !task || task.mode==='live')) throw Error('INVALID_JOB');
+  const commentWindow = commentDays===null ? undefined : new CommentWindow(commentDays);
+  trace.commentStats=commentWindow?.stats;
   if (task) round = searchRounds(task);
   const frame = await releaseReady;
   if (task && (frame.scriptVersion < 4 || (task.ai.send && (!manualStart || task.channel === 'manual'))))
@@ -363,7 +368,7 @@ async function run() {
       .run(id,job).changes) throw Error('STOP');
     videos.add(id);
   }
-  function eligible(c: Candidate) {
+  function candidateAllowed(c: Candidate, analyzing=false) {
     // Signed v5 scripts expose candidates but no empty-page callback.
     if (!plan) collectedVideo(c.item);
     return (
@@ -374,8 +379,11 @@ async function run() {
       c.subject !== verified.identity.web_id &&
       (!verified.webUserId || c.uid !== verified.webUserId) &&
       !lineage.has(c.subject) &&
-      (!known.get(job, c.subject) || !!savedDecision(c))
+      (known.get(job,c.subject) ? !!savedDecision(c) : !commentWindow || commentWindow.accept(c,Date.now(),analyzing))
     );
+  }
+  function eligible(c: Candidate) {
+    return candidateAllowed(c,true);
   }
   async function recheck(beforeGuard = false) {
     if (beforeGuard) authorized();
@@ -463,6 +471,7 @@ async function run() {
     )
       return { event: randomUUID(), added: false };
     if (pending) return {event:randomUUID(),added:true};
+    if (commentWindow && !commentWindow.accept(candidate)) return {event:randomUUID(),added:false};
     db.exec('BEGIN IMMEDIATE');
     try {
       report('正在保存线索');
@@ -522,6 +531,11 @@ async function run() {
       savedDecision,
       recheckOwner: () => recheck(true),
       collectedVideo,
+      commentBatch: commentWindow && plan ? {
+        size: plan.doc.nodes.find((node:{type:string})=>node.type==='comments.read')?.config.batchSize,
+        allow: (candidate:Candidate) => candidateAllowed(candidate),
+        waiting: (count:number, size:number, reads:number) => report('已收集 '+count+' / '+size+' 条符合条件的评论',reads),
+      } : undefined,
       skippedWork(reason:string) {
         authorized();
         if (!db.prepare("UPDATE jobs SET skipped=skipped+1,skip_reason=? WHERE id=? AND state='running'").run(reason,job).changes)
