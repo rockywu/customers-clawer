@@ -22,6 +22,8 @@ export class JobTrace {
   private evidence?: {source?: string; rule?: string; inspection?: string};
   private code?: string;
   private line?: number;
+  // Local-only counters. The upload path whitelists diagnostic fields separately.
+  constructor(public aiSkipped=0, public aiSplits=0) {}
 
   stage(label: string) {
     const stage = Object.hasOwn(phases, label) ? phases[label] : 'other';
@@ -55,6 +57,6 @@ export class JobTrace {
   }
 
   encode() {
-    return JSON.stringify({steps:this.steps, ...this.evidence, code:this.code, line:this.line});
+    return JSON.stringify({steps:this.steps, aiSkipped:this.aiSkipped || undefined, aiSplits:this.aiSplits || undefined, ...this.evidence, code:this.code, line:this.line});
   }
 }

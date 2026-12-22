@@ -170,6 +170,29 @@ pub async fn preview_window(
             close(app);
             Ok(())
         }
+        "detail" if mini => {
+            let id = id.ok_or(UNAVAILABLE)?;
+            let workers = app.state::<Workers>();
+            account.access(&session_id, |_| {
+                let runs = workers.0.lock().map_err(|_| LOCK)?;
+                if !runs
+                    .get(&id)
+                    .is_some_and(|r| !r.stopping && r.preview.is_some())
+                {
+                    return Err(UNAVAILABLE.into());
+                }
+                Ok(())
+            })?;
+            let main = app.get_webview_window("main").ok_or(UNAVAILABLE)?;
+            main.show()
+                .and_then(|_| main.unminimize())
+                .and_then(|_| main.set_focus())
+                .and_then(|_| {
+                    main.eval(format!(
+                        "window.dispatchEvent(new CustomEvent('preview-task', {{detail:{id}}}))"
+                    ))
+                })
+        }
         "drag" if mini => window.start_dragging(),
         "fold" | "single" | "grid" | "tabs" if mini => layout(&window, &window, &action),
         "focus" if mini || window.label() == "main" => {
@@ -211,7 +234,7 @@ pub async fn preview_read(
             ).map_err(|_| STORAGE)?;
             let mut read = db.prepare(
                 "SELECT nickname,stage,reads,json_extract(config,'$.mode'),
-                 json_extract(config,'$.target'),ai_wait IS NOT NULL AND json_extract(ai_wait,'$.decision') IS NULL,
+                 json_extract(config,'$.target'),CASE WHEN state='running' AND json_extract(ai_wait,'$.decision') IS NULL THEN ai_wait END,
                  verified FROM jobs WHERE id=? AND state IN ('running','stopping') AND deleted_at IS NULL"
             ).map_err(|_| STORAGE)?;
             let mut total = db.prepare("SELECT count(*) FROM leads WHERE job=?").map_err(|_| STORAGE)?;
@@ -221,6 +244,8 @@ pub async fn preview_read(
                 let Some(row) = rows.next().map_err(|_| STORAGE)? else { continue };
                 let saved: i64 = total.query_row([id], |r| r.get(0)).map_err(|_| STORAGE)?;
                 let verified: bool = row.get(6).map_err(|_| STORAGE)?;
+                let wait = row.get::<_,Option<String>>(5).map_err(|_| STORAGE)?
+                    .map(|text| serde_json::from_str::<Value>(&text)).transpose().map_err(|_| STORAGE)?;
                 let mut frame = slot.lock().map_err(|_| LOCK)?;
                 let failed = std::mem::take(&mut frame.focus_failed);
                 let streaming = verified && !run.stopping;
@@ -231,7 +256,7 @@ pub async fn preview_read(
                     "reads":row.get::<_,i64>(2).map_err(|_| STORAGE)?,
                     "mode":row.get::<_,String>(3).map_err(|_| STORAGE)?,
                     "target":row.get::<_,i64>(4).map_err(|_| STORAGE)?,
-                    "aiWait":row.get::<_,bool>(5).map_err(|_| STORAGE)?,
+                    "aiWait":wait.map(|v| json!({"code":v["code"],"expiresAt":v["expiresAt"]})),
                     "streaming":streaming
                 }));
             }

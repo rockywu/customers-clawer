@@ -731,6 +731,7 @@ fn decide_ai(db: &Connection, id: i64, event: &str, retry: bool) -> Result<(), S
             "UPDATE jobs SET ai_wait=json_set(ai_wait,'$.decision',?1)
         WHERE id=?2 AND state='running' AND verified=1 AND worker_exited=0 AND deleted_at IS NULL
         AND json_extract(ai_wait,'$.event')=?3 AND json_extract(ai_wait,'$.decision') IS NULL
+        AND (json_extract(ai_wait,'$.expiresAt') IS NULL OR json_extract(ai_wait,'$.expiresAt')>unixepoch('subsec')*1000)
         AND (?1='check' OR json_extract(ai_wait,'$.allowNew')=1)",
             params![if retry { "new" } else { "check" }, id, event],
         )
@@ -756,7 +757,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
     let mut stmt=db.prepare("SELECT id,account_id,config,state,stage,reads,created,script_version,schedule_id,acquisition_id,
         deleted_at IS NOT NULL,delete_retry IS NOT NULL,workflow_revision,worker_exited,workflow_node,json_extract(diagnostic,'$.code'),
         CASE WHEN state='running' AND worker_exited=0 AND json_extract(ai_wait,'$.decision') IS NULL THEN ai_wait END,skipped,skip_reason,
-        requested_target,auto_search
+        requested_target,auto_search,json_extract(diagnostic,'$.aiSkipped'),json_extract(diagnostic,'$.aiSplits'),json_array_length(video_ids)
         FROM jobs WHERE account_id IS NOT NULL ORDER BY id DESC").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     while let Some(r) = rows.next().map_err(|_| STORE)? {
@@ -812,6 +813,9 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                         "autoSearch":r.get::<_,Option<bool>>(20).map_err(|_|STORE)?},
                     "target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
                     "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition,
+                    "aiSkipped":r.get::<_,Option<i64>>(21).map_err(|_|STORE)?.unwrap_or_default(),
+                    "videos":r.get::<_,Option<i64>>(23).map_err(|_|STORE)?,
+                    "aiSplits":r.get::<_,Option<i64>>(22).map_err(|_|STORE)?.unwrap_or_default(),
                     "skipped":r.get::<_,i64>(17).map_err(|_|STORE)?,"skipReason":r.get::<_,Option<String>>(18).map_err(|_|STORE)?,"aiWait":wait,"workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.as_deref().is_some_and(|v| !v.starts_with("local:")) && draft.ai.as_ref().is_some_and(|ai|!ai.send) && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
                 Some(index)
             };
@@ -985,6 +989,14 @@ mod tests {
         db.execute(
             "INSERT INTO jobs(id,platform,verified,ai_wait) VALUES(1,'douyin',1,?)",
             [json!({"event":"one","allowNew":false}).to_string()],
+        )
+        .unwrap();
+        db.execute("UPDATE jobs SET ai_wait=json_set(ai_wait,'$.expiresAt',1)", [])
+            .unwrap();
+        assert!(decide_ai(&db, 1, "one", false).is_err());
+        db.execute(
+            "UPDATE jobs SET ai_wait=json_set(ai_wait,'$.expiresAt',unixepoch()*1000+60000)",
+            [],
         )
         .unwrap();
         assert!(decide_ai(&db, 2, "one", false).is_err());

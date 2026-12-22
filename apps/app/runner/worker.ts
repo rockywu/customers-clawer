@@ -34,7 +34,7 @@ const [directory, job] = process.argv.slice(2);
 const db = new DatabaseSync(join(directory, 'collection.sqlite'));
 db.exec('PRAGMA busy_timeout = 3000');
 const row = db
-  .prepare("SELECT platform, config, owner, account_id, schedule_id, workflow_sha, workflow_revision, root_job, attempt_id FROM jobs WHERE id=? AND state='running'")
+  .prepare("SELECT platform, config, owner, account_id, schedule_id, workflow_sha, workflow_revision, root_job, attempt_id, video_ids, json_extract(diagnostic,'$.aiSkipped') AS ai_skipped, json_extract(diagnostic,'$.aiSplits') AS ai_splits FROM jobs WHERE id=? AND state='running'")
   .get(job);
 if (!row || !(row.platform === 'douyin' || row.platform === 'kuaishou')) throw Error('INVALID_JOB');
 const platform: AcquisitionPlatform = row.platform;
@@ -43,6 +43,7 @@ const manualStart = row.schedule_id === null;
 const workflowSHA = typeof row.workflow_sha === 'string' ? row.workflow_sha : undefined;
 const localWorkflow = String(row.workflow_revision).startsWith('local:');
 const lineageRoot = row.root_job;
+const videos = row.video_ids === null ? null : new Set<string>(JSON.parse(String(row.video_ids)));
 const workerAttempt = typeof row.attempt_id === 'string' ? row.attempt_id : null;
 const account = String(row.account_id);
 const legacy = account === 'legacy-' + platform;
@@ -137,7 +138,14 @@ messages.on('close', () => {
   if (!finishing) abort(Error('STOP'));
 });
 process.on('SIGTERM', () => abort(Error('STOP')));
-const trace = new JobTrace();
+const trace = new JobTrace(Number(row.ai_skipped ?? 0),Number(row.ai_splits ?? 0));
+const recovery = {
+  consecutiveSkips:0,
+  record(action:'split'|'skip') {
+    if (action==='split') trace.aiSplits++;
+    else trace.aiSkipped++;
+  },
+};
 trace.stage('领取脚本');
 const onEvidence = (source: string, rule: string, inspection?: string) =>
   trace.detection(source, rule, inspection);
@@ -345,7 +353,19 @@ async function run() {
     if (detail.contentId !== candidate.item) return;
     return {match:'yes',fit:detail.fit,reason:detail.reason,demand:detail.demand,score:detail.score,scenario:Number(item.workflow_scenario)};
   }
+  // A video can return many pages or reappear after a search change.
+  // NULL denotes older tasks for which the complete set was never recorded.
+  function collectedVideo(id:string) {
+    if (!task || task.mode==='live' || !videos || videos.has(id)) return;
+    authorized();
+    if (!verified || typeof id!=='string' || !id.trim() || id.length>256) throw Error('PLATFORM_SOURCE_INVALID');
+    if (!db.prepare("UPDATE jobs SET video_ids=json_insert(video_ids,'$[#]',?) WHERE id=? AND state='running' AND verified=1")
+      .run(id,job).changes) throw Error('STOP');
+    videos.add(id);
+  }
   function eligible(c: Candidate) {
+    // Signed v5 scripts expose candidates but no empty-page callback.
+    if (!plan) collectedVideo(c.item);
     return (
       !!verified &&
       !!task &&
@@ -396,7 +416,7 @@ async function run() {
     const source = new URL(page.url());
     const verifyAI = async () => {
       await recheck(beforeGuard);
-      if (plan && op !== 'search') {
+      if (op !== 'search' && (plan || op==='analyze')) {
         const current = new URL(page.url());
         if (current.origin !== source.origin || current.pathname !== source.pathname || current.searchParams.getAll('modal_id').join() !== source.searchParams.getAll('modal_id').join())
           throw Error('PLATFORM_SOURCE_MISMATCH');
@@ -404,7 +424,7 @@ async function run() {
     };
     const payload = op === 'analyze' ? analysisInput(input,task.ai.profile) : input;
     const result = await runAI(db,job,op,payload,{
-      signal,report,timeout:aiTimeout,check:verifyAI,
+      signal,report,timeout:aiTimeout,check:verifyAI,recovery,
     });
     await verifyAI();
     return result;
@@ -501,6 +521,7 @@ async function run() {
       blockDraft,
       savedDecision,
       recheckOwner: () => recheck(true),
+      collectedVideo,
       skippedWork(reason:string) {
         authorized();
         if (!db.prepare("UPDATE jobs SET skipped=skipped+1,skip_reason=? WHERE id=? AND state='running'").run(reason,job).changes)
@@ -564,7 +585,9 @@ async function run() {
       if (result !== 'completed') throw Error('INSUFFICIENT');
       if (host.pendingDrafts()) throw Error('WORKFLOW_REVIEW_REQUIRED');
     } catch (error) {
-      if (error instanceof Error) abort(error);
+      // A settled AI wait has no in-flight browser operation. Let the
+      // adapter release its stream and guard before closing Chrome.
+      if (error instanceof Error && !('code' in error && error.code==='AI_WAIT_TIMEOUT')) abort(error);
       throw error;
     } finally {
       await adapter.close();

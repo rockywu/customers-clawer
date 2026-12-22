@@ -99,6 +99,7 @@ async function collectChainAttempt(
     commentKeywords?: string[];
     selectBatch?: (rows: {candidate:Candidate;source:SourcePath}[])=>Promise<{candidate:Candidate;source:SourcePath}[]>;
     skippedWork?: (reason: string) => void;
+    collectedVideo?: (id: string) => void;
     observeCandidate?: (key: string, matched: boolean) => boolean;
     videoCommenting?: VideoCommenting;
     contentTimePolicy?: unknown;
@@ -564,6 +565,7 @@ async function collectChainAttempt(
             envelope.cursor ?? data.cursor,
             envelope.has_more ?? data.has_more,
           );
+          if (!observedCommentItems.has(item)) limits.collectedVideo?.(item);
           observedCommentItems.add(item);
         } else if (selected) {
           const candidates = chain.parseLive(body, selected.item);
@@ -1197,7 +1199,10 @@ async function collectChainAttempt(
       // Close this visit to response handlers before committing a zero-page
       // observation. A response or request during the probe invalidates it.
       emptyPanel = emptyPanel && canConfirmEmpty();
-      if (emptyPanel) selected = null;
+      if (emptyPanel) {
+        limits.collectedVideo?.(item);
+        selected = null;
+      }
       await Promise.all(work);
       if (failure) throw failure;
       if (chain.observeCommentWait)

@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import Icon from './Icon.vue';
+import { aiTimeLeft, aiWaitMessage } from './workspaceError';
 import { MODES, PLATFORMS, type Mode, type Platform } from './model';
 
 interface Run {
@@ -13,7 +14,7 @@ interface Run {
 	reads: number;
 	saved: number;
 	target: number;
-	aiWait: boolean;
+	aiWait: {code: string; expiresAt: number} | null;
 	focusFailed: boolean;
 	streaming: boolean;
 }
@@ -38,7 +39,7 @@ function label(t: Run) {
 	return '#' + t.id + ' · ' + PLATFORMS[t.platform] + MODES[t.mode].replace('找客', '') + (t.name ? ' · ' + t.name : '');
 }
 function attention(t: Run) {
-	return t.aiWait ? '等待 AI 服务' : /手动完成.*验证|请.*验证|等待人工验证|扫码登录|确认设备/.test(t.stage) ? '待验证' : '';
+	return t.aiWait ? 'AI 需要处理' : /手动完成.*验证|请.*验证|等待人工验证|扫码登录|确认设备/.test(t.stage) ? '待验证' : '';
 }
 function select(id: number) {
 	selected.value = id;
@@ -63,7 +64,7 @@ async function control(action: string, id?: number) {
 }
 function open(t: Run) {
 	if (grid.value) return select(t.id);
-	void control('focus', t.id);
+	void control(t.aiWait ? 'detail' : 'focus', t.id);
 }
 watch(mode, next => {
 	if (next === 'fold') frames.value = {};
@@ -166,15 +167,16 @@ onUnmounted(() => {
 			<span v-if="!loading">任务开始后，这里会显示浏览器画面和获客进度</span>
 		</div>
 		<section v-else-if="!folded" class="views">
-			<button v-for="t in shown" :key="t.id" class="view" :title="grid ? '放大任务 #' + t.id : '打开任务浏览器'"
-				:aria-label="(grid ? '放大任务 ' : '打开任务浏览器 ') + label(t)"
+			<button v-for="t in shown" :key="t.id" class="view" :title="grid ? '放大任务 #' + t.id : t.aiWait ? '打开任务详情' : '打开任务浏览器'"
+				:aria-label="(grid ? '放大任务 ' : t.aiWait ? '打开任务详情 ' : '打开任务浏览器 ') + label(t)"
 				:aria-description="[attention(t), t.stage, '已读 ' + t.reads + ' 条，已保存 ' + t.saved + '/' + t.target + ' 人'].filter(Boolean).join('，')" @click="open(t)">
 				<img v-if="frames[t.id]" :src="frames[t.id]" alt="" draggable="false" />
 				<span v-else class="standby"><Icon name="screen" :size="26" />{{ t.streaming ? '正在同步画面…' : '等待任务浏览器' }}</span>
 				<span v-if="attention(t)" class="attention">
 					<Icon :name="t.aiWait ? 'spark' : 'shield'" :size="grid ? 22 : 34" />
-					<strong>{{ t.aiWait ? '等待 AI 服务' : '遇到平台安全验证' }}</strong>
-					<span>{{ grid ? '点击放大查看' : t.aiWait ? '请在任务详情中处理' : '点击画面，在任务浏览器里完成验证' }}</span>
+					<strong>{{ t.aiWait ? (grid ? 'AI 需要处理' : aiWaitMessage(t.aiWait.code)) : '遇到平台安全验证' }}</strong>
+					<span v-if="!grid && t.aiWait?.expiresAt">{{ aiTimeLeft(t.aiWait.expiresAt, Date.now()) }}</span>
+					<span>{{ grid ? '点击放大查看' : t.aiWait ? '点击打开任务详情处理' : '点击画面，在任务浏览器里完成验证' }}</span>
 				</span>
 				<span class="status">
 					<span class="stage">{{ grid ? label(t) : t.stage || '正在运行' }}</span>

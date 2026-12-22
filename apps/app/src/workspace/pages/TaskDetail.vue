@@ -10,7 +10,7 @@ import TaskState from '../TaskState.vue';
 import { DELIVERY, INTENT, progress, workspaceHref } from '../model';
 import { deliveryLimitCheck, taskAfter, taskScreening, taskStage, taskTitle, taskWhen } from '../taskDisplay';
 import { useWorkspace } from '../useWorkspace';
-import { aiWaitMessage } from '../workspaceError';
+import { aiTimeLeft, aiWaitMessage } from '../workspaceError';
 
 const props = defineProps<{ id: string }>();
 const { accounts, busy, clock, continueAi, data, deleteTask, focusTask, live, patch, query, ready,
@@ -19,6 +19,7 @@ const task = computed(() => data.tasks.find(item => String(item.id) === props.id
 const account = computed(() => task.value ? accounts.value[task.value.account] : undefined);
 const schedule = computed(() => task.value?.schedule ? schedules.value[task.value.schedule] : undefined);
 const leads = computed(() => data.leads.filter(item => String(item.task) === props.id).sort((first, second) => second.at - first.at));
+const sourceVideos = computed(() => new Set(leads.value.map(lead => lead.detail?.contentId).filter(Boolean)).size);
 const atDeliveryLimit = computed(() => deliveryLimitCheck(task.value, leads.value));
 const listHref = computed(() => {
 	const { state, account, entry } = query.value;
@@ -78,12 +79,13 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 			<section v-if="task.aiWait" class="task-banner" role="alert">
 				<Icon name="alert" :size="18" />
 				<div>
-					<strong>等待 AI 服务 · {{ task.aiWait.op }}</strong>
-					<p>{{ aiWaitMessage(task.aiWait.code) }}已自动等待 {{ task.aiWait.waits }} 次。</p>
-					<p>{{ task.aiWait.allowNew ? '确认继续只核对原请求。重新调用可能重复计费，请先核对用量。' : '确认继续只核对原请求。' }}</p>
+					<strong>需要处理 AI 异常 · {{ task.aiWait.op }}</strong>
+					<p>{{ aiWaitMessage(task.aiWait.code) }}<template v-if="task.aiWait.waits">已自动处理 {{ task.aiWait.waits }} 次。</template></p>
+					<p>{{ task.aiWait.receiptOnly ? '先查询原请求结果，避免重复计费。' : '重试会重新调用 AI，可能产生费用。' }}</p>
+					<p v-if="task.aiWait.expiresAt">{{ aiTimeLeft(task.aiWait.expiresAt, +clock) }}，已保存的客户会保留。</p>
 				</div>
 				<div class="task-actions">
-					<button class="btn sm primary" :disabled="!live || busy" @click="continueAi(task.id, task.aiWait.event, false)">确认继续</button>
+					<button class="btn sm primary" :disabled="!live || busy" @click="continueAi(task.id, task.aiWait.event, false)">{{ task.aiWait.receiptOnly ? '核对原请求' : '重试 AI' }}</button>
 					<template v-if="task.aiWait.allowNew">
 						<button v-if="confirmAi === task.aiWait.event" class="btn sm danger" :disabled="!live || busy"
 							@click="continueAi(task.id, task.aiWait.event, true)">确认承担可能的重复费用并重新调用</button>
@@ -129,6 +131,14 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 			<section class="card hud">
 				<div class="hud-label">已读{{ task.mode === 'live' ? '弹幕' : '评论' }}</div>
 				<strong class="hud-value">{{ task.reads }}</strong>
+				<div v-if="task.mode !== 'live'" class="small muted">
+					<template v-if="task.videos != null">
+						<template v-if="task.workflowVersion">已采集 {{ task.videos }} 个视频页</template>
+						<template v-else>从 {{ task.videos }} 个视频页读到评论</template>
+					</template>
+					<template v-else>旧任务未记录视频页总数</template>
+					<template v-if="sourceVideos"> · 线索来自 {{ sourceVideos }} 个视频</template>
+				</div>
 			</section>
 			<section v-if="elapsed" class="card hud">
 				<div class="hud-label">已运行时长</div><strong class="hud-value">{{ elapsed }}</strong>
@@ -150,6 +160,7 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 					<div v-if="task.stage || task.workflowNode" class="task-record">
 						<div class="record-title"><span class="muted small">最近状态</span><TaskState :task="task" /></div>
 						<p v-if="task.stage">{{ taskStage(task) }}</p>
+						<p v-if="task.aiSplits || task.aiSkipped" class="muted small">AI 自动拆批 {{ task.aiSplits || 0 }} 次，跳过 {{ task.aiSkipped || 0 }} 条无法识别的评论，未计入获客人数。</p>
 						<details v-if="task.diagnosticCode || task.skipReason || task.workflowNode || task.aiWait" class="muted small">
 							<summary>诊断详情</summary>
 							<p v-if="task.diagnosticCode">任务：{{ task.diagnosticCode }}</p>

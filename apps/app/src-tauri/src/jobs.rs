@@ -230,6 +230,7 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
             "ALTER TABLE jobs ADD COLUMN skip_reason TEXT",
         ),
         ("ai_wait", "ALTER TABLE jobs ADD COLUMN ai_wait TEXT"),
+        ("video_ids", "ALTER TABLE jobs ADD COLUMN video_ids TEXT"),
         (
             "requested_target",
             "ALTER TABLE jobs ADD COLUMN requested_target INTEGER",
@@ -850,8 +851,8 @@ fn launch(
         resume.id
     } else {
         db.execute(
-            "INSERT INTO jobs(platform,config,owner,account_id,schedule_id,root_job,claim_request,claim_nonce,requested_target,auto_search)
-             VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO jobs(platform,config,owner,account_id,schedule_id,root_job,claim_request,claim_nonce,requested_target,auto_search,video_ids)
+             VALUES(?,?,?,?,?,?,?,?,?,?,'[]')",
             params![platform.key(),config,owner,account_id,schedule_id,restart.as_ref().map(|r|r.root),
                 uuid::Uuid::new_v4().simple().to_string(),nonce,requested_target,auto_search],
         ).map_err(|_| STORAGE)?;

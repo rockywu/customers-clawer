@@ -20,7 +20,7 @@ test('waiting opens the task, checks without paying, and requires a separate bil
       const account={id:'a',name:'测试',platform:'douyin',state:'running',handle:'test',remark:'',color:0,today:0,cap:5,verified:Date.now()};
       const task={id:11,account:'a',mode:'keyword',source:'课程',state:'running',stage:'等待 AI 服务',
         saved:0,reads:10,target:1,created:Date.now(),workflowNode:'identify'};
-      const wait={op:'识别客户',waits:2,code:'AI_MISSING',reason:'未找到原请求回执',allowNew:true};
+      const wait={op:'识别客户',waits:2,code:'AI_MISSING',reason:'未找到原请求回执',allowNew:true,receiptOnly:true};
       window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{
         if(cmd==='software_session')return {username:'test',sessionId:'local'};
         if(cmd==='snapshot')return {accounts:[account],tasks:[{...task,aiWait:{...wait,event:'event-'+window.actions.length}}],
@@ -31,11 +31,11 @@ test('waiting opens the task, checks without paying, and requires a separate bil
       }};
     });
     await page.goto(server.resolvedUrls.local[0]);
-    const dialog=page.getByRole('dialog');
+    const dialog=page.getByRole('article',{name:'任务详情'});
     await dialog.getByRole('alert').waitFor();
-    assert.match(await dialog.innerText(),/等待 AI 服务 · 识别客户/);
+    assert.match(await dialog.innerText(),/需要处理 AI 异常 · 识别客户/);
     const click=name=>dialog.getByRole('button',{name,exact:true}).click();
-    await click('确认继续');
+    await click('核对原请求');
     await click('重新调用 AI');
     assert.equal(await page.evaluate(()=>window.actions.length),1);
     await click('确认承担可能的重复费用并重新调用');

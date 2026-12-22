@@ -73,9 +73,12 @@ export interface Task {
 		requestedTarget: number | null;
 		autoSearch: boolean | null;
 	};
+	videos?: number | null;
+	aiSkipped?: number;
+	aiSplits?: number;
 	skipped?: number;
 	skipReason?: string | null;
-	aiWait?: { event: string; op: string; code: string; reason: string; waits: number; allowNew: boolean } | null;
+	aiWait?: { event: string; op: string; code: string; reason: string; waits: number; allowNew: boolean; receiptOnly: boolean; expiresAt: number } | null;
 	workflowVersion?: string;
 	workflowNode?: string | null;
 	diagnosticCode?: string | null;

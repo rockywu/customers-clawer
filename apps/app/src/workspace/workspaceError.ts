@@ -22,6 +22,11 @@ const profileMessages = new Map([
 	['请检查原始意向描述。', '请检查客户描述是否完整，修改后再试。'],
 ]);
 
+export function aiTimeLeft(expiresAt: number, now: number) {
+	const seconds = Math.max(0, Math.ceil((expiresAt - now) / 1000));
+	return seconds ? Math.floor(seconds / 60) + ' 分 ' + String(seconds % 60).padStart(2, '0') + ' 秒后结束本轮任务' : '本轮等待已结束';
+}
+
 export function aiWaitMessage(code: string) {
 	switch (code) {
 		case 'AI_OFFLINE': return '暂时连不上 AI 服务，请检查网络。';
@@ -29,8 +34,10 @@ export function aiWaitMessage(code: string) {
 		case 'AI_AUTH':
 		case 'AI_PROVIDER': return 'AI 服务未能处理请求，请联系管理员检查配置。';
 		case 'AI_QUOTA': return 'AI 额度不足，请先核对用量和余额。';
-		case 'AI_OUTPUT': return 'AI 返回的结果不完整。';
-		case 'AI_PENDING': return 'AI 还在处理原请求。';
+		case 'AI_OUTPUT': return 'AI 多次返回不完整的结果。';
+		case 'AI_PENDING': return '原请求仍在处理。';
+		case 'AI_TRANSPORT': return '连接中断，尚未确认请求结果。';
+		case 'AI_MISSING': return '未查到原请求的回执。';
 		default: return '还没确认 AI 请求的结果。';
 	}
 }

@@ -11,6 +11,7 @@ export function taskTitle(task: Task) {
 }
 
 export function taskStage(task: Task) {
+	if (task.diagnosticCode === 'AI_WAIT_TIMEOUT') return '等待处理 AI 异常超过 5 分钟，本轮任务已结束，已保存的客户仍可查看。';
 	if (task.diagnosticCode === 'PLATFORM_SEND_RESULT_UNKNOWN' || task.stage.startsWith('发送结果未确认')) return '还不能确认消息是否发送。请先核对平台记录，不要重复发送。';
 	if (task.diagnosticCode === 'DELIVERY_DUPLICATE') return '这位客户已有发送记录，或上次结果未确认。请先核对平台记录。';
 	if (!task.diagnosticCode && task.state !== 'failed') return task.stage;

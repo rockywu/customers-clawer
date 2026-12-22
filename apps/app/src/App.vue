@@ -89,6 +89,14 @@ const dialogOpen = computed(() => Boolean(
 			: !query.value.fromSchedule || Object.hasOwn(schedules.value, query.value.fromSchedule))) ||
 	(page.value === 'schedules' && (query.value.new === '1' || query.value.edit === 'new' || Object.hasOwn(schedules.value, query.value.edit ?? ''))),
 ));
+function openPreviewTask(event: Event) {
+	const id = (event as CustomEvent<number>).detail;
+	if (!live.value || !Number.isSafeInteger(id) || dialogOpen.value) return;
+	if (data.tasks.some(task => task.id === id)) setHash(taskHref(id));
+	void refresh();
+}
+onMounted(() => window.addEventListener('preview-task', openPreviewTask));
+onUnmounted(() => window.removeEventListener('preview-task', openPreviewTask));
 const seenWaits = new Set<string>();
 watch([() => data.tasks, dialogOpen], () => {
 	for (const task of data.tasks) {
