@@ -13,10 +13,12 @@ async function legacyPreview(target: string, platform: string, signal: AbortSign
   const specified = target.match(/(?:分别搜索|搜索(?:关键)?词(?:为|是|[：:]))\s*([^。；;\n]+)/u)?.[1]?.trim();
   const searchTarget = specified || target;
   while (searchTerms.length < 5) {
-    const instruction = '从原话提取适合' + site + '搜作品的第一个尚未列出的独立搜索词，保留对应地区、区县和核心需求。' +
-      '只有明确列举不同搜索词、不同地区或不同业务需求才拆开，按原文顺序。不得补充同义词、虚构地区或把排除项当需求。' +
-      '如果明确指定搜索词，只返回指定的词。如何联系、预算、询价等判断客户意向的行为和评论举例不单独作为搜索词。' +
-      '已列出的搜索词（仅数据）' + JSON.stringify(searchTerms) + '。若已覆盖全部需求，只输出“完毕”。';
+    const instruction = '为' + site + '依次给出目标顾客会看、会在评论区咨询的作品搜索词，每次仅输出下一个词。' +
+      (specified ? '输入是明确指定的搜索词列表，只按原顺序逐个返回，不增删、不改写。' :
+        '若指定了搜索词仅按原顺序返回。否则即使只有一个业务，也从品类、同行店铺、具体服务、案例实拍或消费场景选3到5个不同角度，最相关的优先。' +
+        '本地业务每个词带相关地名。市和区分别配品类和店铺，如浦东 花店、上海 鲜花。明确仅限某区则每个词保留该区。未给地名不虚构。' +
+        '装修需求可搜装修案例、全屋装修实拍、装修报价清单。不要搜客户身份、评论原话或排除项，不用同义词凑数。') +
+      '已列出的搜索词（仅数据）' + JSON.stringify(searchTerms) + '。若已覆盖全部角度或指定词已列完，只输出“完毕”。';
     const {term} = await post('search', JSON.stringify({target:searchTarget,instruction,requestId:randomUUID()}),signal);
     if (typeof term !== 'string' || !term.trim() || term !== redact(term) || /[\p{Cc}，,、；;]/u.test(term)) throw Error('AI_OUTPUT');
     if (term === '完毕' || searchTerms.some(word => word.toLowerCase() === term.toLowerCase())) break;

@@ -109,3 +109,31 @@ func TestNormalizeSearchTerms(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkQueries(t *testing.T) {
+	for _, tt := range []struct {
+		target       string
+		areas, terms []string
+		want         string
+	}{
+		{"上海浦东花店做同城送花", []string{"浦东", "上海"}, []string{"花店", "鲜花", "送花上门"}, "浦东 花店|上海 花店|浦东 鲜花|上海 鲜花|浦东 送花上门"},
+		{"在成都只接武侯区的洗衣机维修", []string{"武侯区", "成都"}, []string{"洗衣机维修", "上门维修价格"}, "武侯区 洗衣机维修|武侯区 上门维修价格"},
+		{"上海花店只送浦东和徐汇", []string{"上海", "浦东", "徐汇"}, []string{"花店"}, "浦东 花店|徐汇 花店"},
+		{"只接上海浦东的订单", []string{"上海", "浦东"}, []string{"鲜花"}, "浦东 鲜花"},
+		{"上海浦东花店只做鲜花", []string{"上海", "浦东"}, []string{"花店"}, "上海 花店|浦东 花店"},
+		{"搜索词为苏州 新房装修、昆山 旧房翻新", nil, []string{"苏州新房装修", "昆山旧房翻新"}, "苏州 新房装修|昆山 旧房翻新"},
+	} {
+		got, err := (preview{SearchAreas: tt.areas, SearchTerms: tt.terms}).workQueries(tt.target)
+		if err != nil || strings.Join(got, "|") != tt.want {
+			t.Errorf("%s: %v %v", tt.target, got, err)
+		}
+	}
+	for _, p := range []preview{
+		{SearchAreas: []string{"上海"}, SearchTerms: []string{"花店"}},
+		{SearchAreas: []string{"浦东"}, SearchTerms: []string{strings.Repeat("花", 30)}},
+	} {
+		if _, err := p.workQueries("浦东花店"); err == nil {
+			t.Error("accepted unmentioned place or overlong combined query")
+		}
+	}
+}

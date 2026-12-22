@@ -234,7 +234,7 @@ clawer_post reply '{
 
 ## 接口约定
 
-- `POST /api/profile` 接收 `requestId` 与 1～1000 字的 `target`，调用一次 MiniMax Flash。返回 `profile`、缺失项 `missing` 和建议 `advice`。关键词获客可传入 `searchPlatform`（`douyin` 或 `kuaishou`），同一次请求额外返回 1～5 个有序去重的 `searchTerms`。原描述清晰度按行业、需求、范围、有效行动和排除项每项 20 分计算。只预览不会改变任务。
+- `POST /api/profile` 接收 `requestId` 与 1～1000 字的 `target`，调用一次 MiniMax Flash。返回 `profile`、缺失项 `missing` 和建议 `advice`。关键词获客可传入 `searchPlatform`（`douyin` 或 `kuaishou`），同一次请求额外返回 1～5 个有序去重的 `searchTerms`。自动建议通常覆盖 3～5 种作品搜索角度，商家指定的词优先。单一业务的地区与业务词在服务端组合，详细规则和公开资料见[如何选择作品搜索词](../../docs/workflow/customer-profile.md#如何选择作品搜索词)。原描述清晰度按行业、需求、范围、有效行动和排除项每项 20 分计算。只预览不会改变任务。
 - 用户确认后，在 v4 分析请求附加 `profile`，包含 `version: 1`、行业 `industry`、可编辑描述 `description`、门槛 `minimum`（1～100 整数）和原描述清晰度 `clarity`。服务端使用画像专用分类提示，原脚本的 instruction 仍按 v4 校验，避免旧评分格式干扰新输出。只有达标的 yes 返回 `fit`，含版本、门槛、业务对象 object、本人项目 project、行动 action、总分 total 和评论原文片段 evidence。分值由服务端计算，控制服务归档时再次检查。未应用不传 profile，响应无 fit。详见[画像 v1 方案与示例](../../docs/workflow/customer-profile.md)。
 - `POST /api/search` 使用 MiniMax-M3.1-Flash。传入 `requestId, target, instruction`，返回 `term`。旧版模型服务明确拒绝画像请求中的平台字段时，桌面端在任务创建前通过此接口逐词获取建议，最多 5 次。超时或结果不明确时不会自动重发。
 - `POST /api/analyze` 传 `version: 4` 启用逐条判断。传入 `requestId, persona.target, instruction, comments`，可附上 `video.title, keywords, scenarios`。每次同一作品 1～20 条，场景按顺序最多 10 个。返回按输入顺序排列的 `decisions`，每条含从 1 开始的 `index`、`match`（yes、no、unsure）、`score`、`scenario`、`demand` 和 `reason`。yes 得 1～3 分，场景号从 1 开始，0 表示未命中。其余判断的分数和场景号均为 0。遗漏、重复、越界会拒绝整批结果。
