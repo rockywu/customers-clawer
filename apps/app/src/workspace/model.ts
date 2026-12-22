@@ -106,7 +106,7 @@ export interface AISettings {
 	rules: { condition: string; goal: string; fixed: boolean; examples: string }[];
 }
 export interface TaskFields {
-	ai?: AISettings | null;
+	ai: AISettings;
 	platform: Platform;
 	mode: Mode;
 	accounts: string[];
@@ -124,8 +124,8 @@ export function taskSourcePlaceholder(platform: Platform, mode: Mode) {
 	return mode === 'peer' ? 'https://www.kuaishou.com/profile/…' : 'https://live.kuaishou.com/u/…';
 }
 
-export function taskSourceError(platform: Platform, mode: Mode, source: string, usingAI: boolean) {
-	if (!source) return mode !== 'keyword' || !usingAI ? `请填写${SOURCE_LABELS[mode]}。` : '';
+export function taskSourceError(platform: Platform, mode: Mode, source: string) {
+	if (!source) return mode !== 'keyword' ? `请填写${SOURCE_LABELS[mode]}。` : '';
 	if (mode === 'keyword') return [...source].length <= 2048 ? '' : '找客关键词最多 2048 字。';
 	const invalid = `请填写有效的${PLATFORMS[platform]}${SOURCE_LABELS[mode]}。`;
 	if ([...source].length > 2048 || /[\p{White_Space}#\\]/u.test(source)) return invalid;
@@ -156,7 +156,10 @@ export interface ScheduleRule {
 	from: string;
 	to: string;
 }
-export interface Schedule extends TaskFields {
+// Older local records may not have screening settings.
+export type SavedDraft = Omit<Draft, 'ai'> & { ai?: AISettings | null };
+export interface Schedule extends Omit<TaskFields, 'ai'> {
+	ai?: AISettings | null;
 	id: string;
 	name: string;
 	enabled: boolean;
@@ -224,7 +227,7 @@ export interface WorkspaceData {
 	runs: ScheduleRun[];
 	leads: Lead[];
 	settings: Settings;
-	draft?: Draft | null;
+	draft?: SavedDraft | null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

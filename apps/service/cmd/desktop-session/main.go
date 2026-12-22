@@ -292,8 +292,28 @@ func (c *client) platformLogin(in command, reply fields) error {
 	return nil
 }
 
+func (c *client) workflowFor(in command) (control.WorkflowInfo, error) {
+	var release struct {
+		WorkflowEngine int
+		WorkflowActive string
+		Workflows      map[string]control.WorkflowInfo
+	}
+	if err := c.request("/acquisitions/release", nil, &release); err != nil {
+		return control.WorkflowInfo{}, err
+	}
+	entry := in.Platform + "." + in.Mode
+	if release.Workflows == nil && entry == "douyin.keyword" {
+		return control.WorkflowInfo{Entry: entry, Engine: release.WorkflowEngine, SHA256: release.WorkflowActive}, nil
+	}
+	route, ok := release.Workflows[entry]
+	if ok && (route.Entry != entry || len(route.SHA256) != 64 || (route.Engine != control.KeywordWorkflowEngine && !(entry == "douyin.keyword" && route.Engine == control.WorkflowEngine))) {
+		return route, unavailable
+	}
+	return route, nil
+}
+
 func (c *client) claim(in command, reply fields) error {
-	if c.runs[in.runKey()] != nil {
+	if in.Filter != "semantic" || c.runs[in.runKey()] != nil {
 		return invalid
 	}
 	input := control.Input{Schema: 3, RequestID: in.RequestID, Platform: in.Platform, Mode: in.Mode, Target: in.Target, Filter: in.Filter}
@@ -302,23 +322,19 @@ func (c *client) claim(in command, reply fields) error {
 	}
 	var created control.Status
 	resuming := in.AcquisitionID != ""
-	eligible := in.Platform == "douyin" && in.Mode == "keyword" && (in.AllowKeywordWorkflow || (in.Filter == "semantic" && in.AllowWorkflow))
-	if eligible || resuming {
-		var release struct {
-			WorkflowEngine int
-			WorkflowActive string
-		}
-		if err := c.request("/acquisitions/release", nil, &release); err != nil {
+	if in.AllowKeywordWorkflow || in.AllowWorkflow || resuming {
+		route, err := c.workflowFor(in)
+		if err != nil {
 			return err
 		}
-		input.KeywordWorkflow = in.AllowKeywordWorkflow && release.WorkflowEngine == control.KeywordWorkflowEngine && release.WorkflowActive != ""
-		input.Workflow = input.KeywordWorkflow || (release.WorkflowEngine == control.WorkflowEngine && in.AllowWorkflow && in.Filter == "semantic")
-		reply["currentWorkflow"] = release.WorkflowActive
-		if resuming && (!input.Workflow || release.WorkflowActive != in.WorkflowSHA) {
+		input.KeywordWorkflow = in.AllowKeywordWorkflow && route.Engine == control.KeywordWorkflowEngine && route.SHA256 != ""
+		input.Workflow = input.KeywordWorkflow || (route.Engine == control.WorkflowEngine && in.AllowWorkflow)
+		reply["currentWorkflow"] = route.SHA256
+		if resuming && (!input.Workflow || route.SHA256 != in.WorkflowSHA) {
 			return workflowChanged
 		}
 		if in.Replaces != "" {
-			if !input.Workflow || release.WorkflowActive != in.WorkflowSHA {
+			if !input.Workflow || route.SHA256 != in.WorkflowSHA {
 				return workflowChanged
 			}
 			input.Replaces, input.ExpectedWorkflow = in.Replaces, in.WorkflowSHA
@@ -597,11 +613,11 @@ func (c *client) handle(in command, reply fields) error {
 	case "platform_login":
 		return c.platformLogin(in, reply)
 	case "workflow_version":
-		var release struct{ WorkflowActive string }
-		if err := c.request("/acquisitions/release", nil, &release); err != nil {
+		route, err := c.workflowFor(in)
+		if err != nil {
 			return err
 		}
-		reply["workflowSha"] = release.WorkflowActive
+		reply["workflowSha"] = route.SHA256
 		return nil
 	case "claim":
 		return c.claim(in, reply)

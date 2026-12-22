@@ -70,6 +70,7 @@ const state: Omit<WorkspaceData, 'leads'> = {
 		{
 			id: 's1',
 			name: '早间关键词找客',
+			ai: { target: '小户型装修业主', goal: '', keywords: '', forbidden: '', strict: false, send: false, rules: [] },
 			enabled: true,
 			platform: 'douyin',
 			mode: 'keyword',
@@ -94,6 +95,7 @@ const state: Omit<WorkspaceData, 'leads'> = {
 		{
 			id: 's2',
 			name: '同行主页巡检',
+			ai: { target: '咨询家装报价的业主', goal: '', keywords: '', forbidden: '', strict: false, send: false, rules: [] },
 			enabled: true,
 			platform: 'douyin',
 			mode: 'peer',
@@ -122,6 +124,7 @@ const state: Omit<WorkspaceData, 'leads'> = {
 		{
 			id: 's3',
 			name: '快手直播间蹲守',
+			ai: { target: '有家装需求的观众', goal: '', keywords: '', forbidden: '', strict: false, send: false, rules: [] },
 			enabled: true,
 			platform: 'kuaishou',
 			mode: 'live',
@@ -138,6 +141,7 @@ const state: Omit<WorkspaceData, 'leads'> = {
 		{
 			id: 's4',
 			name: '周末促销活动',
+			ai: { target: '咨询全屋定制的业主', goal: '', keywords: '', forbidden: '', strict: false, send: false, rules: [] },
 			enabled: false,
 			platform: 'kuaishou',
 			mode: 'keyword',

@@ -18,14 +18,14 @@ const trackingId = computed(() => adding.value ? query.value.login : props.accou
 const tracked = computed(() => visibleAccounts.value.find(account => account.id === trackingId.value && account.platform === platform.value));
 const active = computed(() => tracked.value?.state === 'running' && !!tracked.value.loginStage);
 const started = computed(() => adding.value ? !!query.value.login : !!query.value.login || active.value);
-const title = computed(() => adding.value ? '添加平台账号' : mode.value === 'captcha' ? '完成平台验证' : mode.value === 'relogin' ? '重新登录' : '核验账号');
+const title = computed(() => adding.value ? '添加平台账号' : mode.value === 'captcha' ? '核验登录状态' : mode.value === 'relogin' ? '重新登录' : '核验账号');
 const browserAction = computed(() => mode.value === 'captcha' && !adding.value ? '打开账号专用浏览器'
 	: mode.value === 'check' && !adding.value ? '打开浏览器并核验' : `打开${PLATFORMS[platform.value]}登录页`);
 const stage = computed(() => tracked.value?.loginStage);
 const verifiedBefore = computed(() => Number(query.value.verifiedBefore ?? 0));
 const complete = computed(() => tracked.value?.state === 'ok' && tracked.value.verified > verifiedBefore.value && stage.value === '授权成功');
 const steps = ['打开登录页', '扫码登录', '读取账号资料', '核验账号'];
-const loginStages = ['请在 Chrome 官方页面登录并确认设备', '请在 Chrome 官方页面确认设备', '请在 Chrome 的抖音页面扫码登录', '请返回官方登录页'];
+const loginStages = ['请在 Chrome 官方页面登录并确认设备', '请在 Chrome 官方页面确认设备', '请在 Chrome 的抖音页面扫码登录', '请在 Chrome 的快手页面扫码登录', '请返回官方登录页'];
 const currentStep = computed(() => {
 	if (complete.value) return steps.length;
 	if (active.value && stage.value === '已核验账号') return 3;
@@ -38,7 +38,7 @@ const showSteps = computed(() => adding.value || mode.value === 'relogin');
 const waiting = computed(() => !complete.value && (!stage.value || active.value || stage.value === '授权成功'));
 const instruction = computed(() => complete.value ? '账号已核验'
 	: !waiting.value ? '本次操作未完成'
-	: !showSteps.value && mode.value === 'captcha' ? '请在账号专用浏览器窗口完成平台验证'
+	: !showSteps.value && mode.value === 'captcha' ? '请在账号专用浏览器确认登录状态'
 	: currentStep.value === 0 || currentStep.value > 1 ? steps[currentStep.value] : '请在打开的浏览器窗口里登录');
 const heading = ref<HTMLElement>();
 watch(started, () => {
@@ -75,7 +75,7 @@ function openDetails() {
 		</template>
 		<div v-else class="banner account-banner" :class="mode === 'captcha' ? 'warn' : 'accent'">
 			<Icon name="shield" :size="18" />
-			<p v-if="mode === 'captcha'">请在该账号专用的浏览器窗口完成平台验证。验证方式以平台网页为准。</p>
+			<p v-if="mode === 'captcha'">此处只核验账号登录状态。采集时出现的验证需要在任务原窗口完成。</p>
 			<p v-else-if="mode === 'relogin'">登录已失效。请在该账号专用的浏览器窗口重新登录原账号。</p>
 			<p v-else>软件会打开该账号专用的浏览器窗口，核验登录状态和账号资料。</p>
 		</div>

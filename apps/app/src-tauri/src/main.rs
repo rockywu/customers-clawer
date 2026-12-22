@@ -52,7 +52,7 @@ struct Draft {
 impl Draft {
     fn valid_source(&self) -> bool {
         if self.source.is_empty() {
-            return self.ai.is_some() && matches!(self.mode, Mode::Keyword);
+            return matches!(self.mode, Mode::Keyword);
         }
         if self.source.chars().count() > 2048 {
             return false;
@@ -109,11 +109,13 @@ impl Draft {
         if matches!(self.mode, Mode::Live) && !matches!(self.channel, Channel::Manual) {
             return Err("直播找客仅支持手动触达。".into());
         }
-        if let Some(ai) = &self.ai {
-            ai.validate()?;
-            if ai.send && matches!(self.channel, Channel::Manual) {
-                return Err("仅采集不能启用发送。".into());
-            }
+        let ai = self
+            .ai
+            .as_ref()
+            .ok_or("请填写目标客户描述后再使用 AI 筛选。")?;
+        ai.validate()?;
+        if ai.send && matches!(self.channel, Channel::Manual) {
+            return Err("仅采集不能启用发送。".into());
         }
         if matches!(self.channel, Channel::Manual) {
             self.per_video = 1;
@@ -166,7 +168,10 @@ impl DraftStore {
             let content = row.map_err(|_| "无法读取草稿。")?;
             let mut draft: Draft =
                 serde_json::from_str(&content).map_err(|_| "草稿格式无法识别。")?;
-            draft.normalize()?;
+            // Legacy drafts remain readable. Saving or launching requires a description.
+            if draft.ai.is_some() {
+                draft.normalize()?;
+            }
             drafts.push(draft);
         }
         Ok(drafts)
@@ -246,6 +251,7 @@ mod tests {
     #[test]
     fn semantic_task_requires_a_description_and_blocks_live_sending() {
         let mut draft = keyword(Platform::Douyin, "");
+        draft.ai = None;
         assert!(draft.normalize().is_err());
         draft.ai = Some(ai::Settings::default());
         assert!(draft.normalize().is_err());
@@ -268,7 +274,10 @@ mod tests {
             target: 20,
             channel: Channel::Manual,
             per_video: 1,
-            ai: None,
+            ai: Some(ai::Settings {
+                target: "装修业主".into(),
+                ..Default::default()
+            }),
         }
     }
 

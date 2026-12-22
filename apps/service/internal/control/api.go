@@ -251,15 +251,27 @@ func (d device) schema() int {
 func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 	s.run(w, r, nil, func(b *bolt.Bucket, d device, now int64) (any, error) {
 		v, err := s.current(b)
-		active, engine := activeWorkflow(b), WorkflowEngine
-		if active != "" {
-			item, fetchErr := fetchWorkflow(b, active)
-			if fetchErr != nil {
-				return nil, fetchErr
+		routes := make(map[string]WorkflowInfo)
+		for _, entry := range workflowEntries {
+			sha := activeWorkflow(b, entry)
+			if sha == "" {
+				if b.Get([]byte("workflow-enabled/"+entry)) != nil {
+					// A revoked route is unavailable, not a request to fall back to JS.
+					routes[entry] = WorkflowInfo{Entry: entry}
+				}
+				continue
 			}
-			engine = item.Engine
+			item, fetchErr := fetchWorkflow(b, sha)
+			if fetchErr != nil || item.Entry != entry {
+				return nil, unavailable
+			}
+			routes[entry] = item.WorkflowInfo
 		}
-		return map[string]any{"version": v, "schema": d.schema(), "workflowEngine": engine, "workflowActive": active}, err
+		legacy := routes[workflowEntry]
+		if legacy.Engine == 0 {
+			legacy.Engine = WorkflowEngine
+		}
+		return map[string]any{"version": v, "schema": d.schema(), "workflowEngine": legacy.Engine, "workflowActive": legacy.SHA256, "workflows": routes}, err
 	})
 }
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
@@ -444,20 +456,21 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 			}
 			rec.Saved = *req.Saved
 		}
+		entry := rec.Input.Platform + "." + rec.Input.Mode
 		key := []byte("nonce/" + rec.ID + "/" + req.Nonce)
 		switch rec.State {
 		case "ready", "interrupted", "expired":
 			if rec.State == "ready" && rec.Input.Workflow {
-				if active := activeWorkflow(b); active != "" {
+				if active := activeWorkflow(b, entry); active != "" {
 					item, err := fetchWorkflow(b, active)
 					if err != nil {
 						return nil, err
 					}
-					if rec.Input.KeywordWorkflow != (item.Engine == KeywordWorkflowEngine) {
+					if item.Entry != entry || rec.Input.KeywordWorkflow != (item.Engine == KeywordWorkflowEngine) {
 						return nil, problem{409, "workflow_changed"}
 					}
 					rec.WorkflowSHA, rec.WorkflowRevision = item.SHA256, item.Revision
-				} else if rec.Input.KeywordWorkflow || b.Get([]byte("workflow-enabled/"+workflowEntry)) != nil {
+				} else if rec.Input.KeywordWorkflow || b.Get([]byte("workflow-enabled/"+entry)) != nil {
 					return nil, unavailable
 				}
 			}
@@ -483,7 +496,7 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 				if req.PreviousAttempt != rec.Attempt || req.ExpectedWorkflow != rec.WorkflowSHA {
 					return nil, conflict
 				}
-				if activeWorkflow(b) != rec.WorkflowSHA {
+				if activeWorkflow(b, entry) != rec.WorkflowSHA {
 					return nil, problem{409, "workflow_changed"}
 				}
 			}
@@ -526,6 +539,9 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 			item, err := fetchWorkflow(b, rec.WorkflowSHA)
 			if err != nil {
 				return nil, err
+			}
+			if item.Entry != entry {
+				return nil, unavailable
 			}
 			m.Workflow = &item.Workflow
 			m.Scripts = Scripts{}

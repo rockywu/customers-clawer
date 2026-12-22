@@ -8,7 +8,7 @@ await build({
   outfile: process.argv[2],
   bundle: true, platform: 'node', target: 'node22', format: 'esm',
   alias: {
-    'douyin-crawler/definition': './plugins/douyin-crawler/src/douyin.ts',
+    'kuaishou-crawler': './plugins/kuaishou-crawler/src/index.ts',
     'douyin-crawler': './plugins/douyin-crawler/src/index.ts',
     'playwright-tools/runtime': './plugins/playwright-tools/src/runtime.ts',
   },

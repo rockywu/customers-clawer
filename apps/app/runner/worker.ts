@@ -50,7 +50,7 @@ type Config = {
   platform: AcquisitionPlatform;
   mode: AcquisitionMode;
   channel: string;
-  ai?: AISettings;
+  ai: AISettings;
   source: string;
   target: number;
   keywords: string[];
@@ -152,24 +152,24 @@ function report(stage: string, count = 0) {
 async function run() {
   if (
     task &&
-    (task.platform !== platform ||
+    (task.platform !== platform || !task.ai?.target?.trim() ||
       (task.channel !== 'manual' &&
-        (!task.ai || task.mode === 'live' || !['comment_reply', 'private_message'].includes(task.channel))))
+        (task.mode === 'live' || !['comment_reply', 'private_message'].includes(task.channel))))
   )
     throw Error('INVALID_JOB');
   const frame = await releaseReady;
-  if (task?.ai && (frame.scriptVersion < 4 || !task.ai.target.trim() || (task.ai.send && !manualStart)))
+  if (task && (frame.scriptVersion < 4 || (task.ai.send && (!manualStart || task.channel === 'manual'))))
     throw Error('INVALID_JOB');
   if (frame.adding && (task || expectedOwner)) throw Error('INVALID_JOB');
   const entry = platform + '.' + (task?.mode ?? (frame.adding ? 'add' : 'verify'));
   const plan = workflowSHA ? loadWorkflow(frame.scripts as WorkflowPackage, entry, workflowSHA) : undefined;
-  if (localWorkflow && (!plan || plan.engine !== 2 || task?.ai?.send))
+  if (localWorkflow && (!plan || plan.engine !== 2 || task?.ai.send))
     throw Error('INVALID_JOB');
-  if (plan && (!manualStart || !task || (plan.engine === 1 && (!task.ai || task.ai.send))))
+  if (plan && (!task || (!manualStart && task.channel !== 'manual') || (plan.engine === 1 && (!manualStart || task.ai.send))))
     throw Error('INVALID_JOB');
   // A delivery run can have effects even if the last receipt was lost. Never rebuild
   // its in-memory queue from stale drafts or carry a sending grant across attempts.
-  if (plan && task?.ai?.send && (lineageRoot || db.prepare('SELECT 1 FROM leads WHERE job=? LIMIT 1').get(job)))
+  if (plan && task?.ai.send && (lineageRoot || db.prepare('SELECT 1 FROM leads WHERE job=? LIMIT 1').get(job)))
     throw Error('WORKFLOW_REVIEW_REQUIRED');
   const execute = plan ? undefined : await loadProgram(frame.scripts as Program, frame.scriptVersion, entry);
   signal.throwIfAborted();
@@ -205,6 +205,15 @@ async function run() {
     if (Date.now() >= deadline) throw Error('TIMEOUT');
   }
   let verified: { identity: Identity; webUserId?: string; initial: string } | undefined;
+  if (task) {
+    const control = taskPreview(page, platform, () =>
+      !finishing && !signal.aborted && Date.now() < leaseWall && performance.now() < leaseMono && Date.now() < deadline,
+    );
+    // Allow focusing the original login window without mirroring its QR code.
+    preview = operation => {
+      if (verified || operation !== 'preview') control(operation);
+    };
+  }
   const session = async () => {
     const cookies = await page.context().cookies('https://www.' + platform + '.com/');
     if (platform === 'kuaishou') return cookies.find((c) => c.name === 'userId')?.value;
@@ -260,9 +269,6 @@ async function run() {
       throw error;
     }
     verified = { identity, webUserId, initial };
-    if (task) preview ??= taskPreview(page, platform, () =>
-      !finishing && !signal.aborted && Date.now() < leaseWall && performance.now() < leaseMono && Date.now() < deadline,
-    );
   }
   function previousVerification() {
     if (!verified) throw Error('CHANGED');
@@ -280,7 +286,7 @@ async function run() {
     if (!task || !verified || guard) throw Error('INVALID_JOB');
     guard = new PlatformRiskGuard(page.context(), async (reason) => abort(reason), {
       onEvidence,
-      stopOnKuaishouLogin: platform === 'kuaishou',
+      loginPlatform: platform,
     });
   }
   async function check() {
@@ -326,7 +332,9 @@ async function run() {
   async function recheck(beforeGuard = false) {
     if (beforeGuard) authorized();
     else await check();
-    if (!verified || (plan && new URL(page.url()).origin !== 'https://www.'+platform+'.com') ||
+    const origin = new URL(page.url()).origin;
+    const liveOrigin = task?.mode === 'live' && origin === 'https://live.'+platform+'.com';
+    if (!verified || (plan && origin !== 'https://www.'+platform+'.com' && !liveOrigin) ||
         (await session()) !== verified.initial) throw Error('CHANGED');
     authorized();
     if (
@@ -339,7 +347,7 @@ async function run() {
   function recordTerm(term: string) {
     authorized();
     if (
-      !task?.ai ||
+      !task ||
       task.mode !== 'keyword' ||
       task.source ||
       !term.trim() ||
@@ -355,14 +363,14 @@ async function run() {
   }
   let aiTimeout = 98000;
   async function ai(op: 'search' | 'analyze' | 'reply', input: object) {
-    if (!task?.ai || (op === 'reply' && task.channel === 'manual')) throw Error('INVALID_JOB');
+    if (!task || (op === 'reply' && task.channel === 'manual')) throw Error('INVALID_JOB');
     const beforeGuard = op === 'search' && !guard && task.mode === 'keyword' && !task.source;
     const source = new URL(page.url());
     const verifyAI = async () => {
       await recheck(beforeGuard);
       if (plan && op !== 'search') {
         const current = new URL(page.url());
-        if (current.pathname !== source.pathname || current.searchParams.getAll('modal_id').join() !== source.searchParams.getAll('modal_id').join())
+        if (current.origin !== source.origin || current.pathname !== source.pathname || current.searchParams.getAll('modal_id').join() !== source.searchParams.getAll('modal_id').join())
           throw Error('PLATFORM_SOURCE_MISMATCH');
       }
     };
@@ -378,28 +386,28 @@ async function run() {
     if (!verified) throw Error('CHANGED');
     return verified.identity.web_id;
   });
-  async function submit(candidate: Candidate, source: Source, decision?: Selection) {
+  async function submit(candidate: Candidate, source: Source, decision?: Selection, confirmSource?: () => void) {
     if (
-      task?.ai &&
-      (!decision ||
-        decision.match !== 'yes' ||
-        ![1, 2, 3].includes(decision.score) ||
-        !decision.reason ||
-        !decision.demand ||
-        !Number.isInteger(decision.scenario) ||
-        decision.scenario < 0 ||
-        decision.scenario > task.ai.rules.length)
+      !task || !decision ||
+      decision.match !== 'yes' ||
+      ![1, 2, 3].includes(decision.score) ||
+      !decision.reason ||
+      !decision.demand ||
+      !Number.isInteger(decision.scenario) ||
+      decision.scenario < 0 ||
+      decision.scenario > task.ai.rules.length
     )
       throw Error('AI_INVALID');
-    checkFit(task?.ai?.profile,decision?.fit,candidate.text);
+    checkFit(task.ai.profile,decision.fit,candidate.text);
     if (source.content.id !== candidate.item || !candidate.id || !candidate.subject)
       throw Error('INVALID_JOB');
     const pending = savedDecision(candidate);
-    if (!task || !verified || (!pending && saved >= task.target)) throw Error('INVALID_JOB');
+    if (!verified || (!pending && saved >= task.target)) throw Error('INVALID_JOB');
     const { identity, webUserId, initial } = verified;
     await check();
     if ((await session()) !== initial) throw Error('CHANGED');
     authorized();
+    confirmSource?.();
     if (
       candidate.uid === identity.web_id ||
       candidate.subject === identity.web_id ||
@@ -424,19 +432,15 @@ async function run() {
             title: source.content.title,
             contentId: source.content.id,
             observed: Date.now(),
-            ...(decision
-              ? {
-                  score: decision.score,
-                  fit: decision.fit,
-                  reason: decision.reason,
-                  demand: decision.demand,
-                  scenario: task?.ai?.rules[decision.scenario - 1]?.condition ?? '',
-                }
-              : {}),
+            score: decision.score,
+            fit: decision.fit,
+            reason: decision.reason,
+            demand: decision.demand,
+            scenario: task.ai.rules[decision.scenario - 1]?.condition ?? '',
           }),
           // Pending rows are held back from archiving only for resumable drafts.
-          plan && !task.ai?.send && task.channel !== 'manual' && decision && (!task.ai?.strict || decision.scenario > 0) ? 1 : 0,
-          plan ? (decision?.scenario ?? 0) : 0,
+          plan && !task.ai.send && task.channel !== 'manual' && (!task.ai.strict || decision.scenario > 0) ? 1 : 0,
+          plan ? decision.scenario : 0,
           plan ? workerAttempt : null,
         ).changes > 0;
       db.exec('COMMIT');
@@ -484,7 +488,7 @@ async function run() {
           async (reason) => {
             throw reason;
           },
-          { onEvidence, mode: 'manual-recheck' },
+          { onEvidence, mode: 'manual-recheck', loginPlatform: platform },
         ),
       remaining: () =>
         Math.max(
@@ -492,13 +496,15 @@ async function run() {
           Math.min(30_000, deadline - Date.now(), leaseWall - Date.now(), leaseMono - performance.now()),
         ),
   });
+  const verificationHost = {
+    ...host,
+    startVerificationGuard() { startGuard(); return guard!; },
+    abortVerification: () => abort(Error('RECHECK_VERIFICATION_PENDING')),
+  };
+  const runtime = new URL('./workflow-platform.mjs',import.meta.url).href;
   if (plan) {
-    const { browserWorkflow } = await import(new URL('./workflow-platform.mjs',import.meta.url).href);
-    const adapter = browserWorkflow({
-      ...host,
-      startVerificationGuard() { startGuard(); return guard!; },
-      abortVerification: () => abort(Error('RECHECK_VERIFICATION_PENDING')),
-    });
+    const { browserWorkflow } = await import(runtime);
+    const adapter = browserWorkflow(verificationHost);
     try {
       const budget = db.prepare('SELECT workflow_steps,workflow_ms FROM jobs WHERE id=?').get(job)!;
       const usedMs = Number(budget.workflow_ms);
@@ -526,6 +532,34 @@ async function run() {
       throw error;
     } finally {
       await adapter.close();
+    }
+  } else if (task) {
+    // Signed legacy programs start collection after identity and search preflight.
+    // Keep their bytes intact. Once delivery begins, never resume or replay a send.
+    const { verificationWait } = await import(runtime);
+    let pause: {dispose(): void} | undefined;
+    function finishCollection() {
+      pause?.dispose();
+      pause = undefined;
+    }
+    try {
+      await execute!(Object.freeze({
+        ...host,
+        startGuard() {
+          if (!verified) throw Error('INVALID_JOB');
+          pause = verificationWait(verificationHost,verified.identity.web_id,300000);
+        },
+        report(stage: string, count?: number) {
+          if (stage === '正在回复评论' || stage === '正在发送私信') finishCollection();
+          report(stage,count);
+        },
+        reserve(...args: Parameters<typeof reserve>) {
+          finishCollection();
+          return reserve(...args);
+        },
+      }));
+    } finally {
+      finishCollection();
     }
   } else {
     await execute!(host);
@@ -621,7 +655,7 @@ try {
   db.exec('BEGIN IMMEDIATE');
   try {
     const stored = db.prepare("UPDATE jobs SET state=?, stage=? WHERE id=? AND state='running'").run(state, message, job);
-    if (stored.changes && state === 'done' && (task?.ai || workflowSHA)) {
+    if (stored.changes && state === 'done' && task) {
       db.prepare('DELETE FROM workflow_ai WHERE job=?').run(job);
       db.prepare('UPDATE jobs SET workflow_steps=0,workflow_ms=0,workflow_node=NULL WHERE id=?').run(job);
     }

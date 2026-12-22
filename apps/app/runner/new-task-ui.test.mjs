@@ -102,6 +102,8 @@ test('新建任务：六个入口共用筛选流程', { timeout: 40000 }, async 
         await enter(platform, mode);
         await target.waitFor();
         assert.equal(await target.count(), 1);
+        assert.equal(await target.getAttribute('required'), '');
+        assert.equal(await dialog.getByRole('button', {name: /不用 AI|改用 AI/}).count(), 0);
         await dialog.locator('header').getByText(`${platform} · ${mode}`, { exact: true }).waitFor();
       }
       await page.waitForURL('**/#/tasks?new=1&pf=kuaishou&way=live');
@@ -182,9 +184,8 @@ test('新建任务：六个入口共用筛选流程', { timeout: 40000 }, async 
       assert.equal(await button('自动发送').count(), 0);
       await enter('抖音', '关键词找客');
       await dialog.getByText('只保存客户，不发送消息', { exact: true }).waitFor();
-      await button('不用 AI，保存全部').click();
+      await button('指定').click();
       await dialog.getByRole('textbox', { name: '找客关键词' }).fill('装修');
-      await button('改用 AI 筛选').click();
       assert.equal(await target.inputValue(), '找正在问施工报价的业主');
       assert.equal(await dialog.getByRole('textbox', { name: '找客关键词' }).inputValue(), '装修');
       await button('确认筛选标准并开始获客').click();
@@ -192,6 +193,7 @@ test('新建任务：六个入口共用筛选流程', { timeout: 40000 }, async 
       const [{ op, form }] = await page.evaluate(() => window.actions);
       assert.equal(op, 'start');
       assert.equal(form.words, '');
+      assert.equal(form.source, '装修');
       assert.equal(form.ai.profile.minimum, 60);
       assert.equal(form.ai.send, false);
       assert.equal(form.channel, 'manual');

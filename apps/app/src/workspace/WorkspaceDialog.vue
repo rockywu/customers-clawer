@@ -18,6 +18,7 @@ import {
 	when,
 	type Account,
 	type Draft,
+	type SavedDraft,
 	type Navigate,
 	type Page,
 	type Query,
@@ -35,7 +36,7 @@ const props = defineProps<{
 	now: Date;
 	accounts: Record<string, Account>;
 	schedules: Record<string, Schedule>;
-	draft?: Draft;
+	draft?: SavedDraft;
 	prefill?: Draft;
 	live: boolean;
 	sessionId?: string;
@@ -68,6 +69,7 @@ const taskAccount = computed(() => (task.value ? props.accounts[task.value.accou
 const preselected = props.accounts[props.query.acc ?? ''];
 const availableAccounts = computed(() => props.data.accounts.filter((item) => !item.removed));
 const defaultFields: TaskFields = {
+	ai: { target: '', goal: '', keywords: '', forbidden: '', strict: false, send: false, rules: [] },
 	platform: 'douyin',
 	mode: 'keyword',
 	source: '',
@@ -88,24 +90,24 @@ function initialDraft(): Draft {
 			accounts: pickableAccount(account) ? [account.id] : [],
 			channel,
 			perVideo,
-			ai: structuredClone(toRaw(ai)),
+			ai: structuredClone(toRaw(ai ?? defaultFields.ai)),
 		};
 	} else if (props.query.fromSchedule && props.schedules[props.query.fromSchedule]) {
 		const { platform, mode, source, target, accounts, ai } = props.schedules[props.query.fromSchedule];
-		draft = structuredClone({ platform, mode, source, target, accounts: toRaw(accounts), channel: 'manual', perVideo: 1, ai: toRaw(ai) });
+		draft = structuredClone({ platform, mode, source, target, accounts: toRaw(accounts), channel: 'manual', perVideo: 1, ai: toRaw(ai ?? defaultFields.ai) });
 	} else if (props.draft && !props.query.acc) {
 		const { platform, mode, source, target, accounts, channel, perVideo, ai } = props.draft;
-		draft = structuredClone({ platform, mode, source, target, accounts: toRaw(accounts), channel, perVideo, ai: toRaw(ai) });
+		draft = structuredClone({ platform, mode, source, target, accounts: toRaw(accounts), channel, perVideo, ai: toRaw(ai ?? defaultFields.ai) });
 	} else {
 		const selectedPlatform = preselected?.platform ?? 'douyin';
 		const first = props.query.acc ? preselected : availableAccounts.value.find(account => account.platform === selectedPlatform && account.state === 'ok');
 		draft = {
 			...defaultFields, platform: selectedPlatform, accounts: pickableAccount(first) ? [first.id] : [],
-			channel: 'manual', perVideo: 1, ai: { target: '', goal: '', keywords: '', forbidden: '', strict: false, send: false, rules: [] },
+			channel: 'manual', perVideo: 1, ai: structuredClone(defaultFields.ai),
 		};
 	}
-	if (draft.ai) draft.ai.send = false;
-	if (!draft.ai || draft.mode === 'live') draft.channel = 'manual';
+	draft.ai.send = false;
+	if (draft.mode === 'live') draft.channel = 'manual';
 	return draft;
 }
 const isNewTask = props.page === 'tasks' && !!props.query.new;
@@ -115,11 +117,11 @@ const entryMode = computed(() => Object.keys(MODES).find(key => key === props.qu
 const isNewSchedule = props.page === 'schedules' && (props.query.new === '1' || props.query.edit === 'new');
 const editId = props.query.edit ?? '';
 const existing = !isNewSchedule && Object.hasOwn(props.schedules, editId) ? props.schedules[editId] : undefined;
-const baseFields: TaskFields = { ...defaultFields, ai: { target: '', goal: '', keywords: '', forbidden: '', strict: false, send: false, rules: [] } };
+const baseFields = structuredClone(defaultFields);
 if (props.prefill && isNewSchedule) {
 	const { platform, mode, source, target, accounts } = props.prefill;
 	Object.assign(baseFields, {
-		ai: props.prefill.ai ? { ...structuredClone(toRaw(props.prefill.ai)), send: false } : null,
+		ai: { ...structuredClone(toRaw(props.prefill.ai)), send: false },
 		platform,
 		mode,
 		source,
@@ -156,7 +158,7 @@ const schedule = ref<Schedule>(
 			},
 );
 if (isNewSchedule && props.prefill) emit('consumePrefill');
-const scheduleFields: Draft = { ...structuredClone(toRaw(schedule.value)), channel: 'manual', perVideo: 1 };
+const scheduleFields: Draft = { ...structuredClone(toRaw(schedule.value)), ai: structuredClone(toRaw(schedule.value.ai ?? defaultFields.ai)), channel: 'manual', perVideo: 1 };
 const ruleTypes: [ScheduleRule['type'], string][] = [
 	['once', '仅一次'],
 	['daily', '每天'],
@@ -437,7 +439,7 @@ function keyboard(event: KeyboardEvent) {
 					<Popconfirm label="删除" :question="`确定删除定时任务「${existing?.name}」吗？`"
 						confirm-label="确认删除" placement="top-start" :disabled="busy || !existing"
 						@confirm="$emit('removeSchedule', schedule.id)">删除后将不再按此规则自动运行。</Popconfirm>
-					<button class="btn sm schedule-run" :disabled="!live || busy" @click="$emit('runSchedule', schedule.id)">
+					<button v-if="existing?.ai" class="btn sm schedule-run" :disabled="!live || busy" @click="$emit('runSchedule', schedule.id)">
 						<Icon name="play" :size="14" /> 立即运行一次
 					</button>
 					<button class="btn sm" @click="$emit('navigate', 'tasks', { new: '1', fromSchedule: schedule.id })">按此规则新建获客任务</button>

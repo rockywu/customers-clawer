@@ -2,7 +2,7 @@ import { computed, inject, onMounted, onUnmounted, provide, reactive, ref, watch
 import { invoke } from '@tauri-apps/api/core';
 import { PREVIEW_DATE, previewData } from './fixtures';
 import {
-	accountIssue, occurrences, type Account, type Draft, type Navigate, type Page,
+	accountIssue, occurrences, type Account, type Draft, type SavedDraft, type Navigate, type Page,
 	type Platform, type Query, type Replacement, type Schedule, type Settings, type WorkspaceData,
 } from './model';
 import { workspaceError } from './workspaceError';
@@ -223,6 +223,14 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 			notice.value = '未能保存在本机，本次登录期间仍然有效。';
 		}
 	}
+	async function focusTask(id: number) {
+		if (!live.value || !alive) return;
+		try {
+			await invoke('preview_window', { sessionId: props.sessionId, action: 'focus', id });
+		} catch {
+			actionError.value = '无法切换到原窗口，请检查任务是否仍在运行。';
+		}
+	}
 	let changingPreview = false;
 	async function showPreview(id?: number, close = false) {
 		if (!live.value || !alive || changingPreview) return;
@@ -273,7 +281,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 		data.accounts = ordered;
 	}
 
-	const savedDraft = ref<Draft>();
+	const savedDraft = ref<SavedDraft>();
 	const schedulePrefill = ref<Draft>();
 	function openSchedule(draft: Draft) {
 		schedulePrefill.value = draft;
@@ -318,7 +326,7 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 		window.removeEventListener('keydown', refreshShortcut);
 	});
 	const workspace = {
-		autoPreview, toggleAutoPreview, showPreview, togglePreview,
+		autoPreview, toggleAutoPreview, showPreview, togglePreview, focusTask,
 		identity: props, accounts, actionError, addAccount, busy, changeSettings, clock, continueAi, data, deleteTask,
 		issues, live, moveAccount, navigate, openAccountFix, openSchedule, patch, query, ready, removeAccount, removeSchedule,
 		notice, refresh, refreshing, refreshError, refreshStalled, replacement, restartTask, running, runSchedule, savedDraft, saveDraft,

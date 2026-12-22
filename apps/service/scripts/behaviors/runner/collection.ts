@@ -12,7 +12,7 @@ import { deliveryQueue, type deliver } from './delivery.js';
 export async function collect(host: Host, chain: ChainDefinition, frame: ReleaseFrame, send?: typeof deliver) {
   const { platform, task, page, signal, report, check } = host;
   if (!task || task.mode !== chain.mode || platform !== chain.platform) throw Error('INVALID_JOB');
-  if (task.ai?.send && !send) throw Error('INVALID_JOB');
+  if (!task.ai?.target.trim() || (task.ai.send && !send)) throw Error('INVALID_JOB');
   const release = applyRelease(chain, frame);
   const read = () => account(host, release.timeout('account.verify'), 30_000);
   const { identity, webUserId } = await read();
@@ -40,7 +40,7 @@ export async function collect(host: Host, chain: ChainDefinition, frame: Release
   };
   report(task.mode === 'keyword' ? stages.search : '正在打开来源');
   const matches = new WeakMap<Row['candidate'], Decision>();
-  const queue = task.ai?.send ? deliveryQueue(task.perVideo) : null;
+  const queue = task.ai.send ? deliveryQueue(task.perVideo) : null;
   const result = await collectChain(
     release.chain,
     {
@@ -56,23 +56,21 @@ export async function collect(host: Host, chain: ChainDefinition, frame: Release
       actions: 0,
       scans: 0,
       target: task.target,
-      commentKeywords: task.ai ? [] : task.keywords,
-      selectBatch: task.ai
-        ? async (rows) => {
-            const selected = await identify(host, rows);
-            return selected.map(({ row, decision }) => {
-              matches.set(row.candidate, decision);
-              return row;
-            });
-          }
-        : undefined,
+      commentKeywords: [],
+      selectBatch: async (rows) => {
+        const selected = await identify(host, rows);
+        return selected.map(({ row, decision }) => {
+          matches.set(row.candidate, decision);
+          return row;
+        });
+      },
     },
     { items: [], scanned: 0, confirmed: 0, events: [] },
     async (candidate, source) => {
       const d = matches.get(candidate);
-      if (task.ai && !d) throw Error('AI_INVALID');
+      if (!d) throw Error('AI_INVALID');
       const receipt = await host.submit(candidate, source, d);
-      if (receipt.added && d) {
+      if (receipt.added) {
         const row = { candidate, source };
         const text = await answer(host, row, d);
         if (text) {

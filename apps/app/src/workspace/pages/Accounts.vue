@@ -141,7 +141,7 @@ function clearDrag() {
 				</div>
 				<div class="acc-foot">
 					<span v-if="a.state === 'relogin'" class="bad-text">登录已失效，请重新登录</span>
-					<span v-else-if="a.state === 'captcha'" class="acc-warning">需在浏览器里完成平台验证</span>
+					<span v-else-if="a.state === 'captcha'" class="acc-warning">上次任务遇到验证</span>
 					<span v-else-if="a.state === 'unverified'">{{ a.loginStage ? '上次核验未完成，请重试。' : '尚未核验' }}</span>
 					<span v-else-if="a.verified">最近核验 {{ localDateTime(a.verified) }}</span>
 					<span class="acc-actions">
@@ -152,7 +152,7 @@ function clearDrag() {
 							@click.stop="openAccountFix(a)"
 						>
 							{{
-								a.state === 'relogin' ? '重新登录' : a.state === 'unverified' ? '核验' : '去验证'
+								a.state === 'relogin' ? '重新登录' : a.state === 'unverified' ? '核验' : '核验登录'
 							}}
 						</button>
 						<button

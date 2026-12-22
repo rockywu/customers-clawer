@@ -44,7 +44,7 @@ type RiskEvidence = {
 
 type RiskOptions = {
   mode?: 'manual-recheck' | 'task-pause';
-  stopOnKuaishouLogin?: boolean;
+  loginPlatform?: 'douyin' | 'kuaishou';
   onEvidence?: (source: string, rule: string, inspection?: string) => void;
   onChange?: (value: {
     present: boolean;
@@ -145,17 +145,17 @@ export class PlatformRiskGuard {
     void this.closing.catch(() => {});
   }
 
-  private async inspectKuaishouLogin(frame: Frame): Promise<'document' | 'overlay' | null> {
+  private async inspectLogin(frame: Frame, platform: 'douyin' | 'kuaishou'): Promise<'document' | 'overlay' | null> {
     const url = URL.canParse(frame.url()) ? new URL(frame.url()) : null;
     if (
       url?.protocol !== 'https:' ||
-      !['www.kuaishou.com', 'live.kuaishou.com', 'passport.kuaishou.com'].includes(url.hostname)
+      !['www', 'live', 'passport'].some(prefix => url.host === prefix + '.' + platform + '.com')
     )
       return null;
     if (/^\/(?:passport\/)?login\/?$/.test(url.pathname)) return 'document';
     const overlay = await frame
       .getByText(
-        /^\s*(?:登录(?:快手)?|快手登录|扫码登录|手机(?:号)?登录|验证码登录|使用快手\s*(?:APP|App|客户端)\s*扫码登录)\s*$/,
+        /^\s*(?:登录(?:快手|抖音)?|(?:快手|抖音)登录|(?:二维码|扫码)登录|手机(?:号)?登录|验证码登录|使用(?:快手|抖音)\s*(?:APP|App|客户端)\s*扫码登录)\s*$/,
       )
       .filter({ visible: true })
       .evaluateAll((nodes) => {
@@ -197,7 +197,7 @@ export class PlatformRiskGuard {
     for (const wake of this.riskWaiters) wake();
     console.warn(
       'PLATFORM_TASK_LOGIN_REQUIRED',
-      JSON.stringify({ at: new Date().toISOString(), platform: 'kuaishou', source }),
+      JSON.stringify({ at: new Date().toISOString(), platform: this.options.loginPlatform, source }),
     );
     this.requestClose(reason);
   }
@@ -643,7 +643,7 @@ export class PlatformRiskGuard {
         if (this.riskPages.has(page)) complete = false;
         continue;
       }
-      if (this.options.mode === 'task-pause' || this.options.stopOnKuaishouLogin) {
+      if (this.options.mode === 'task-pause' || this.options.loginPlatform) {
         const evidence = await this.inspectSnapshotText(page);
         if (evidence) {
           detect('visible-verification-text', evidence, false, page);
@@ -654,10 +654,14 @@ export class PlatformRiskGuard {
       for (const frame of documents) {
         try {
           if (!(await this.frameDisplayed(frame))) continue;
-          if (this.options.stopOnKuaishouLogin) {
-            const login = await this.inspectKuaishouLogin(frame);
+          if (this.options.loginPlatform) {
+            const login = await this.inspectLogin(frame, this.options.loginPlatform);
             if (login && generation === this.scanGeneration) {
-              this.detectLogin(login);
+              if (this.options.mode === 'task-pause' || this.options.mode === 'manual-recheck') {
+                detect('platform-login', {rule:'platform-login', element:login, visibility:'playwright-visible'}, false, page);
+              } else {
+                this.detectLogin(login);
+              }
               return;
             }
           }
@@ -1111,7 +1115,7 @@ export class PlatformRiskGuard {
   /** Restore ordinary fail-closed execution before a different delivery path. */
   disableTaskPause(): void {
     if (this.options.mode !== 'task-pause') return;
-    this.options = {onEvidence: this.options.onEvidence};
+    this.options = {onEvidence: this.options.onEvidence, loginPlatform: this.options.loginPlatform};
     this.checkpoint = undefined;
     if (this.risk && !this.closing) {
       this.requestClose(this.risk);

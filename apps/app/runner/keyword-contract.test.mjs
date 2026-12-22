@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {parseWorkflow} from './workflow.mjs';
+import {executeWorkflow, parseWorkflow} from './workflow.mjs';
 
 const read = name => readFileSync(new URL('../../../docs/workflow/examples/'+name, import.meta.url), 'utf8');
 const source = read('抖音关键词获客V2.json');
@@ -47,5 +47,14 @@ test('线索数达标后只允许按已确认的渠道执行，旧引擎和错�
     const doc=JSON.parse(source);
     change(doc);
     assert.throws(()=>parseWorkflow(JSON.stringify(doc)), /SCRIPT_INVALID/);
+  }
+});
+
+test('指定搜索词也必须提供 AI 筛选条件，旧版和新版均在执行前拒绝空描述', async () => {
+  for (const plan of [parseWorkflow(read('douyin.keyword.json')), parseWorkflow(source)]) {
+    for (const ai of [null, undefined, {target: '  ', send: false}]) {
+      await assert.rejects(executeWorkflow(plan, {keyword:'装修', targetCount:1, channel:'manual', ai},
+        {}, {signal:AbortSignal.timeout(1000)}), /SCRIPT_INVALID.*inputs/);
+    }
   }
 });

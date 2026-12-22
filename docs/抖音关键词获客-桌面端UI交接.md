@@ -61,7 +61,7 @@
 | 账号、人数 | 首屏可见 | 只允许选择符合现有核验条件的账号，沿用已有预选。新建默认每账号 30 人，可改 1～10000。多选时明确显示「2 个账号，各找 30 人，分别执行」，不承诺跨任务去重后共 60 人。 |
 | 找客关键词 | 一行摘要，允许手动指定 | `source` 留空时在任务运行阶段根据原描述生成。画像预览不返回搜索词。已指定则可见、可改，不自动覆盖。 |
 | 评论关键词 | 更多筛选设置 | `words` 最多 10 个，每个最多 100 字。AI 模式仅辅助语义判断。与视频搜索词、回复中希望传达的词分开。 |
-| 不使用 AI | 保留可见的模式切换 | 关键词筛选时找客关键词必填，评论关键词选填，填了则命中任一即可。停止画像预览，提交时不带 AI 和发送配置。旧的非 AI 草稿、克隆任务保持原模式。 |
+| 客户筛选 | 始终显示客户描述 | 所有获客入口都使用 AI 筛选。旧草稿和克隆任务缺少描述时需补填。未设置 AI 的旧定时规则暂停，编辑保存后才能启用。 |
 | 找到客户后 | 一行显示实际选择，默认只保存 | 只有用户主动更改才展开回复相关字段。收起时仍能看出是否会发消息、走哪个渠道。 |
 | 批量条数、并行、超时、重试、脚本版本 | 无需用户选择 | 执行层负责。任务详情保留实际版本和诊断信息。 |
 
@@ -105,8 +105,8 @@
 
 | 位置 | 需要核对的内容 |
 | --- | --- |
-| [WorkspaceDialog.vue](../apps/app/src/workspace/WorkspaceDialog.vue) · [TaskFields.vue](../apps/app/src/workspace/TaskFields.vue) | 新建、克隆、草稿初值和提交按钮。定时也使用同一组件，必须区分入口。 |
-| [ProfileEditor.vue](../apps/app/src/workspace/ProfileEditor.vue) · [ai.rs](../apps/app/src-tauri/src/ai.rs) · [profile.go](../apps/service/profile.go) | 复用现有预览、版本校验、单请求限制和评分。父弹窗现在读不到子组件的预览状态，需协调提交与确认。 |
+| [WorkspaceDialog.vue](../apps/app/src/workspace/WorkspaceDialog.vue) · [NewTaskForm.vue](../apps/app/src/workspace/NewTaskForm.vue) | 新建、克隆、草稿初值和提交按钮。定时也使用同一组件，必须区分入口。 |
+| [taskProfile.ts](../apps/app/src/workspace/taskProfile.ts) · [ai.rs](../apps/app/src-tauri/src/ai.rs) · [profile.go](../apps/service/profile.go) | 复用现有预览、版本校验、单请求限制和评分。 |
 | [ReplyRules.vue](../apps/app/src/workspace/ReplyRules.vue) · [model.ts](../apps/app/src/workspace/model.ts) · [workspace.rs](../apps/app/src-tauri/src/workspace.rs) | 保留原字段和发送校验。特别核对切换选项、折叠后隐藏字段、表单拷贝及保存时的实际值。 |
 | [TaskConfiguration.vue](../apps/app/src/workspace/TaskConfiguration.vue) · [LeadSource.vue](../apps/app/src/workspace/LeadSource.vue) · [App.vue](../apps/app/src/App.vue) | 核对实际生效的筛选标准、证据、结果筛选、导出和回复状态。 |
 | [画像 v1](workflow/customer-profile.md) · [关键词 V2](workflow/keyword-v2.md) | 旧版手动优化的交互依据和真实运行边界。新方案改变预览触发和确认方式，沿用原有评分与执行协议。 |

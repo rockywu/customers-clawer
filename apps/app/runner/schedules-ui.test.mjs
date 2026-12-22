@@ -77,16 +77,14 @@ test('定时任务列表与编辑', { timeout: 40000 }, async suite => {
       await dialog.getByLabel('添加运行时间').fill('14:30');
       await button('添加时间').click();
       await button('删除 14:30').waitFor();
-      await button('不用 AI，保存全部').click();
-      await button('保存定时任务').waitFor();
-      assert.doesNotMatch(await dialog.innerText(), /评论关键词|任务画面|演示/);
+      assert.equal(await dialog.getByRole('button', {name: /不用 AI|改用 AI/}).count(), 0);
       await dialog.getByLabel('名称', { exact: true }).fill('周末找客');
-      await dialog.getByLabel(/找客关键词/).fill('小户型装修');
+      await dialog.getByLabel(/^搜索词/).fill('小户型装修');
       await dialog.getByRole('checkbox', { name: /装修小王/ }).click();
       await dialog.getByText('接下来 5 次运行', { exact: true }).waitFor();
-      await button('保存定时任务').click();
-      await page.waitForURL('**/#/schedules');
-      await page.getByRole('article', { name: '周末找客' }).getByText(/周六.*09:00、14:30/).waitFor();
+      await button('确认筛选标准').click();
+      await dialog.getByText('请填写你想找的客户。', {exact:true}).waitFor();
+      assert.equal(await button('保存定时任务').count(), 0);
     });
 
     await suite.test('删除需要二次确认，可取消', async () => {

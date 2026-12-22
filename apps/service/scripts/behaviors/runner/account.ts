@@ -17,7 +17,7 @@ export type Host = {
     keywords: string[];
     target: number;
     perVideo: number;
-    ai?: Settings;
+    ai: Settings;
     channel: 'manual' | 'comment_reply' | 'private_message';
   } | null;
   manualStart?: boolean;
@@ -39,7 +39,8 @@ export type Host = {
   submit(
     candidate: Candidate,
     source: SourcePath,
-    decision?: Decision,
+    decision: Decision,
+    confirmSource?: () => void,
   ): Promise<{ event: string; added: boolean }>;
 };
 
@@ -50,10 +51,11 @@ export async function account(host: Host, timeoutMs: number, openTimeout: number
 }
 
 export async function login(
-  { page, platform, signal, report }: Host,
+  host: Host,
   timeoutMs = 300_000,
   openTimeout = 30_000,
 ) {
+  const { page, platform, signal, report } = host;
   const probe = new LocalPlatformLoginProbe(platform, page, () => signal.throwIfAborted());
   const deadline = Date.now() + timeoutMs;
   const navigate = () =>
@@ -61,6 +63,10 @@ export async function login(
       waitUntil: 'domcontentloaded',
       timeout: Math.max(1, Math.min(openTimeout, deadline - Date.now())),
     });
+  // The self endpoint may need a retry, but a navigation would destroy an
+  // outstanding QR or device challenge. Keep this observer separate from
+  // collection, which requires a committed identity before it can resume.
+  const observer = host.task ? host.observer() : undefined;
   try {
     report('正在打开官方页面');
     await navigate();
@@ -75,12 +81,20 @@ export async function login(
         if (error instanceof Error && error.message.includes('Execution context was destroyed')) return null;
         throw error;
       });
+      if (observer && (account || missing >= 9 || observer.state().present)) {
+        if ((await observer.observe()).present) {
+          if (lastReason !== 'challenge') report('请在 Chrome 官方页面确认设备');
+          lastReason = 'challenge';
+          await delay(700, undefined, { signal });
+          continue;
+        }
+      }
       if (account) return account;
       const result = probe.diagnostics().result;
       if (result !== lastReason) {
         lastReason = result;
         if (result === 'reading') report('请在 Chrome 官方页面确认设备');
-        if (result === 'no-session') report('请在 Chrome 的抖音页面扫码登录');
+        if (result === 'no-session') report(platform === 'kuaishou' ? '请在 Chrome 的快手页面扫码登录' : '请在 Chrome 的抖音页面扫码登录');
         if (result === 'outside-platform') report('请返回官方登录页');
         if (platform === 'douyin' && ['no-identity', 'observation-invalidated'].includes(result))
           report('正在核对抖音本人资料');
@@ -103,5 +117,6 @@ export async function login(
     throw Error('LOGIN_TIMEOUT');
   } finally {
     probe.dispose();
+    await observer?.dispose();
   }
 }

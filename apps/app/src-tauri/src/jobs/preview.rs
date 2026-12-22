@@ -172,7 +172,7 @@ pub async fn preview_window(
         }
         "drag" if mini => window.start_dragging(),
         "fold" | "single" | "grid" | "tabs" if mini => layout(&window, &window, &action),
-        "focus" if mini => {
+        "focus" if mini || window.label() == "main" => {
             return account.access(&session_id, |_| {
                 let workers = app.state::<Workers>();
                 let mut runs = workers.0.lock().map_err(|_| LOCK)?;

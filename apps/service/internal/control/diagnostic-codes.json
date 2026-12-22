@@ -160,6 +160,7 @@
     "unavailable"
   ],
   "rule": [
+    "platform-login",
     "verification-dialog-message",
     "document-sms-verification-overlay",
     "document-device-verification-title",

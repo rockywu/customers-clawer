@@ -6,7 +6,7 @@ import { checkReply } from './reply-check.js';
 const instruction = `依照 persona.goal 和当前场景 instruction 表达回复意图，优先回应原评论具体问题。keywords 表达希望带入的含义，examples 是可改写的参考短语，禁止使用 forbidden 中的词。公开评论使用独立第三方视角，不假装作者、顾客或店家。私信礼貌说明所问需求。不提供未给出的业务事实。只输出一条可用的单行纯文本，100 字内，不带前缀、引号和解释。`;
 export async function answer(host: Host, row: Row, d: Decision) {
   const { channel, ai } = host.task!;
-  if (channel === 'manual' || !ai) return '';
+  if (channel === 'manual') return '';
   const policy = strategy(ai, d);
   if (!policy) return '';
   host.report('正在生成回复');

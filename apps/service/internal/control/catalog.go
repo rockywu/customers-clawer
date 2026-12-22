@@ -32,7 +32,20 @@ func (in Input) valid() bool {
 	if in.KeywordWorkflow && !in.Workflow {
 		return false
 	}
-	return ((in.Replaces == "" && in.ExpectedWorkflow == "" && in.PreviousAttempt == "" && in.PreviousSaved == 0) || (in.Workflow && validID(in.Replaces) && len(in.ExpectedWorkflow) == 64 && validID(in.PreviousAttempt) && in.PreviousSaved >= 0 && in.PreviousSaved < 10000)) && (!in.Workflow || (in.Schema == 3 && in.Platform == "douyin" && in.Mode == "keyword" && (in.Filter == "semantic" || in.KeywordWorkflow))) && (in.Schema == 0 || in.Schema == 3) && validID(in.RequestID) && (in.Platform == "douyin" || in.Platform == "kuaishou") &&
+	if in.Workflow {
+		entry := in.Platform + "." + in.Mode
+		if in.Schema != 3 || !validWorkflowEntry(entry) || (!in.KeywordWorkflow && entry != workflowEntry) {
+			return false
+		}
+		// Pre-routing clients can still resume their signed Douyin V2 requests.
+		if in.Filter != "semantic" && !(in.KeywordWorkflow && entry == workflowEntry) {
+			return false
+		}
+	}
+	fresh := in.Replaces == "" && in.ExpectedWorkflow == "" && in.PreviousAttempt == "" && in.PreviousSaved == 0
+	replacement := in.Workflow && validID(in.Replaces) && len(in.ExpectedWorkflow) == 64 &&
+		validID(in.PreviousAttempt) && in.PreviousSaved >= 0 && in.PreviousSaved < 10000
+	return (fresh || replacement) && (in.Schema == 0 || in.Schema == 3) && validID(in.RequestID) && (in.Platform == "douyin" || in.Platform == "kuaishou") &&
 		operations[in.Mode] != nil && in.Target >= 1 && in.Target <= 10000 && (in.Filter == "none" || in.Filter == "local_any" || (in.Schema == 3 && in.Filter == "semantic"))
 }
 

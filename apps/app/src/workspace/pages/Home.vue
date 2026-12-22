@@ -57,7 +57,7 @@ function progress(task: Task) {
 	return task.target > 0 ? Math.min(100, Math.round(task.saved / task.target * 100)) : 0;
 }
 function issueText(account: Account) {
-	if (account.state === 'captcha') return '平台要求完成验证，请在该账号的浏览器窗口中处理。';
+	if (account.state === 'captcha') return '上次任务遇到验证，重新执行时请留意任务窗口。';
 	if (account.state === 'relogin') return '平台登录已失效，绑定的定时任务可能被跳过。';
 	return account.loginStage ? '上次核验未完成，请重试。' : '请核验平台登录状态。';
 }
@@ -138,7 +138,7 @@ function issueText(account: Account) {
 								<p class="small muted">{{ issueText(account) }}</p>
 							</div>
 						</a>
-						<button class="btn sm" type="button" @click="openAccountFix(account)">{{ account.state === 'captcha' ? '去验证' : account.state === 'relogin' ? '重新登录' : '核验账号' }}</button>
+						<button class="btn sm" type="button" @click="openAccountFix(account)">{{ account.state === 'captcha' ? '核验登录' : account.state === 'relogin' ? '重新登录' : '核验账号' }}</button>
 					</div>
 					<a v-for="task in interrupted.slice(0, 5)" :key="task.id" :href="taskHref(task.id)" class="home-row row-link">
 						<span class="issue-icon"><Icon name="alert" :size="18" /></span>

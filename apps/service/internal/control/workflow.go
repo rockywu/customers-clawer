@@ -19,7 +19,18 @@ import (
 
 const WorkflowEngine = 1
 const KeywordWorkflowEngine = 2
-const workflowEntry = "douyin.keyword"
+const workflowEntry = "douyin.keyword" // default for pre-routing desktops
+var workflowEntries = [...]string{"douyin.keyword", "douyin.peer", "douyin.live", "kuaishou.keyword", "kuaishou.peer", "kuaishou.live"}
+
+func validWorkflowEntry(entry string) bool {
+	for _, key := range workflowEntries {
+		if key == entry {
+			return true
+		}
+	}
+	return false
+}
+
 const maxWorkflowBytes = 512 * 1024
 
 type WorkflowInfo struct {
@@ -46,7 +57,7 @@ func (w Workflow) message() string {
 }
 
 func (w *Workflow) Valid(entry string) bool {
-	if w == nil || entry != workflowEntry || w.Entry != entry || (w.Engine != WorkflowEngine && w.Engine != KeywordWorkflowEngine) ||
+	if w == nil || !validWorkflowEntry(entry) || w.Entry != entry || (w.Engine != KeywordWorkflowEngine && (entry != workflowEntry || w.Engine != WorkflowEngine)) ||
 		!workflowRevision.MatchString(w.Revision) || w.Bytes < 1 || w.Bytes > maxWorkflowBytes ||
 		len(w.Source) != w.Bytes || !utf8.ValidString(w.Source) || digest([]byte(w.Source)) != w.SHA256 {
 		return false
@@ -120,8 +131,8 @@ func oneWorkflowJSON(source string) bool {
 	return err == io.EOF
 }
 
-func activeWorkflow(b *bolt.Bucket) string {
-	return string(b.Get([]byte("workflow-active/" + workflowEntry)))
+func activeWorkflow(b *bolt.Bucket, entry string) string {
+	return string(b.Get([]byte("workflow-active/" + entry)))
 }
 
 func fetchWorkflow(b *bolt.Bucket, sha string) (*workflowRelease, error) {
@@ -129,7 +140,7 @@ func fetchWorkflow(b *bolt.Bucket, sha string) (*workflowRelease, error) {
 	if err := load(b, "workflow/"+sha, &item); err != nil {
 		return nil, err
 	}
-	if item.SHA256 != sha || item.Revoked || !item.Valid(workflowEntry) {
+	if item.SHA256 != sha || item.Revoked || !item.Valid(item.Entry) {
 		return nil, unavailable
 	}
 	return &item, nil
@@ -150,7 +161,7 @@ func (s *Server) adminWorkflow(w http.ResponseWriter, r *http.Request) {
 		if !readLimited(w, r, &upload, 2*maxWorkflowBytes) {
 			return
 		}
-		if !upload.Valid(workflowEntry) {
+		if !upload.Valid(upload.Entry) {
 			respond(w, nil, bad)
 			return
 		}
@@ -164,7 +175,21 @@ func (s *Server) adminWorkflow(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	value, err := s.update(func(b *bolt.Bucket, now int64) (any, error) {
-		previous := activeWorkflow(b)
+		entry := workflowEntry
+		var item *workflowRelease
+		if r.Pattern == "POST "+v2+"/admin/workflows/activate" || r.Pattern == "POST "+v2+"/admin/workflows/revoke" {
+			if len(request.SHA256) != 64 {
+				return nil, conflict
+			}
+			var err error
+			item, err = fetchWorkflow(b, request.SHA256)
+			if err != nil {
+				return nil, err
+			}
+			entry = item.Entry
+		}
+		previous := activeWorkflow(b, entry)
+		var err error
 		switch r.Pattern {
 		case "POST " + v2 + "/admin/workflows":
 			key := []byte("workflow-version/" + upload.Entry + "/" + upload.Revision)
@@ -182,34 +207,26 @@ func (s *Server) adminWorkflow(w http.ResponseWriter, r *http.Request) {
 			}
 			return upload.WorkflowInfo, writeAudit(b, audit{Time: now, Actor: actor, Action: "workflow_upload", Reason: upload.SHA256})
 		case "POST " + v2 + "/admin/workflows/activate":
-			if previous != request.Previous || previous == request.SHA256 || len(request.SHA256) != 64 {
+			if previous != request.Previous || previous == request.SHA256 {
 				return nil, conflict
 			}
-			item, err := fetchWorkflow(b, request.SHA256)
-			if err != nil {
+			if err = b.Put([]byte("workflow-active/"+entry), []byte(item.SHA256)); err != nil {
 				return nil, err
 			}
-			if err = b.Put([]byte("workflow-active/"+workflowEntry), []byte(item.SHA256)); err != nil {
-				return nil, err
-			}
-			if err = b.Put([]byte("workflow-enabled/"+workflowEntry), []byte{1}); err != nil {
+			if err = b.Put([]byte("workflow-enabled/"+entry), []byte{1}); err != nil {
 				return nil, err
 			}
 			return item.WorkflowInfo, writeAudit(b, audit{Time: now, Actor: actor, Action: "workflow_activate", Reason: previous + " -> " + item.SHA256})
 		case "POST " + v2 + "/admin/workflows/revoke":
-			if previous != request.Previous || len(request.SHA256) != 64 {
+			if previous != request.Previous {
 				return nil, conflict
-			}
-			item, err := fetchWorkflow(b, request.SHA256)
-			if err != nil {
-				return nil, err
 			}
 			item.Revoked = true
 			if err = save(b, "workflow/"+item.SHA256, item); err != nil {
 				return nil, err
 			}
 			if previous == item.SHA256 {
-				if err = b.Delete([]byte("workflow-active/" + workflowEntry)); err != nil {
+				if err = b.Delete([]byte("workflow-active/" + entry)); err != nil {
 					return nil, err
 				}
 			}
@@ -223,7 +240,11 @@ func (s *Server) adminWorkflow(w http.ResponseWriter, r *http.Request) {
 			for _, item := range items {
 				versions = append(versions, map[string]any{"version": item.WorkflowInfo, "revoked": item.Revoked})
 			}
-			return map[string]any{"active": previous, "versions": versions}, nil
+			active := make(map[string]string)
+			for _, key := range workflowEntries {
+				active[key] = activeWorkflow(b, key)
+			}
+			return map[string]any{"active": previous, "activeByEntry": active, "versions": versions}, nil
 		}
 	})
 	respond(w, value, err)

@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -138,5 +139,58 @@ func TestWorkflowPublicationClaimResumeAndReplacement(t *testing.T) {
 		cmd.Stdin = bytes.NewReader(data)
 		cmd.Stderr = os.Stderr
 		must(t, cmd.Run())
+	}
+}
+
+// Verify the exact locally prepared packages without uploading or activating them.
+func TestPreparedScenarioPackages(t *testing.T) {
+	dir := os.Getenv("CLAWER_WORKFLOW_DIR")
+	if dir == "" {
+		t.Skip("run pnpm workflows:prepare and set CLAWER_WORKFLOW_DIR")
+	}
+	for _, entry := range workflowEntries {
+		t.Run(entry, func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join(dir, entry+".signed.json"))
+			must(t, err)
+			var item Workflow
+			must(t, json.Unmarshal(raw, &item))
+			if item.Engine != KeywordWorkflowEngine || !item.Valid(entry) {
+				t.Fatal("signed scenario does not match its route")
+			}
+			for _, other := range workflowEntries {
+				if other != entry && item.Valid(other) {
+					t.Fatal("accepted a package for a different route")
+				}
+			}
+			item.Source += " "
+			if item.Valid(entry) {
+				t.Fatal("accepted altered source")
+			}
+		})
+	}
+}
+
+func TestScenarioInputRoutes(t *testing.T) {
+	for _, entry := range workflowEntries {
+		platform, mode, _ := strings.Cut(entry, ".")
+		input := Input{Schema: 3, Platform: platform, Mode: mode, RequestID: newID(),
+			Target: 1, Filter: "semantic", Workflow: true, KeywordWorkflow: true}
+		if !input.valid() {
+			t.Errorf("rejected V2 entry %s", entry)
+		}
+		input.KeywordWorkflow = false
+		if input.valid() != (entry == workflowEntry) {
+			t.Errorf("wrong V1 availability for %s", entry)
+		}
+		input.KeywordWorkflow = true
+		input.Workflow = false
+		if input.valid() {
+			t.Errorf("V2 flag accepted without workflow for %s", entry)
+		}
+		input.Workflow = true
+		input.Mode = "verify"
+		if input.valid() {
+			t.Errorf("accepted non-collection entry for %s", entry)
+		}
 	}
 }

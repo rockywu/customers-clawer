@@ -20,7 +20,7 @@ watch(() => props.account.cap, value => { cap.value = value; });
 const dirty = computed(() => remark.value.trim() !== props.account.remark || cap.value !== props.account.cap);
 const banner = computed(() => {
 	const { state, loginStage } = props.account;
-	if (state === 'captcha') return { tone: 'warn', icon: 'shield', action: '去验证', text: '平台要求验证。请在该账号专用的浏览器窗口完成验证。' } as const;
+	if (state === 'captcha') return { tone: 'warn', icon: 'shield', action: '核验登录', text: '上次任务遇到验证。这里可检查登录状态，采集验证请在任务窗口完成。' } as const;
 	if (state === 'relogin') return { tone: 'bad', icon: 'alert', action: '重新登录', text: '平台登录已失效。重新登录前，绑定的定时任务不会使用此账号。' } as const;
 	if (state === 'unverified') return { tone: 'accent', icon: 'shield', action: '核验账号', text: loginStage ? '上次核验未完成。请重新核验，再开始获客。' : '尚未核验。请先核验账号，再开始获客。' } as const;
 });

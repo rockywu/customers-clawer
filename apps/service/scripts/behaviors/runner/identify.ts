@@ -77,7 +77,7 @@ export function select(rows: Row[], decisions: Decision[], rules: Rule[]) {
 }
 export async function identify(host: Host, rows: Row[], hint?: string) {
   const task = host.task!,
-    ai = task.ai!;
+    ai = task.ai;
   rows = rows.filter((r) => clean(r.candidate.text) && host.eligible(r.candidate));
   if (!rows.length) return [];
   host.report('正在分析客户需求');

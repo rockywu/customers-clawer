@@ -154,7 +154,7 @@ export function verificationWait(host: VerificationHost, owner: string, maxWaitM
     if (!timer && (await guard.observe()).present) requireUser();
     while (timer) {
       // Search and its timeout handler can reach the same checkpoint concurrently.
-      if (!waiting) host.report('请在 Chrome 手动完成抖音安全验证');
+      if (!waiting) host.report(host.platform === 'kuaishou' ? '请在 Chrome 手动完成快手安全验证' : '请在 Chrome 手动完成抖音安全验证');
       waiting ??= manualResume(host, guard, owner).then(() => {
         host.signal.throwIfAborted();
         if (guard.state().present) return;

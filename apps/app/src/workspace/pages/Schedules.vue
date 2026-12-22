@@ -75,7 +75,7 @@ function sourceText(item: Schedule) {
 					role="switch"
 					:aria-checked="item.enabled"
 					:aria-label="`启用「${item.name}」`"
-					:disabled="busy"
+					:disabled="busy || !item.ai"
 					@click.stop="toggleSchedule(item)"
 				></button>
 				<div class="schedule-info">
@@ -98,7 +98,8 @@ function sourceText(item: Schedule) {
 						><Avatar :name="accounts[id].name" :size="28" /></span>
 				</div>
 				<div class="schedule-next small">
-					<template v-if="data.settings.autorun && item.enabled && nextRuns[item.id]">
+					<b v-if="!item.ai" class="warn-text">请补充客户描述</b>
+					<template v-else-if="data.settings.autorun && item.enabled && nextRuns[item.id]">
 						<span class="muted">下次</span>
 						<b class="schedule-next-time">{{ when(nextRuns[item.id], clock) }}</b>
 					</template>

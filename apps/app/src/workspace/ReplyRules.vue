@@ -6,8 +6,8 @@ const form = defineModel<Draft>({ required: true });
 const expanded = ref(false);
 const choices = [['save', '只保存客户'], ['draft', '生成草稿'], ['send', '自动发送']] as const;
 const channels = [['private_message', '私信'], ['comment_reply', '回复原评论']] as const;
-const onlySave = computed(() => !form.value.ai || form.value.mode === 'live');
-const outcome = computed(() => onlySave.value || form.value.channel === 'manual' ? 'save' : form.value.ai?.send ? 'send' : 'draft');
+const onlySave = computed(() => form.value.mode === 'live');
+const outcome = computed(() => onlySave.value || form.value.channel === 'manual' ? 'save' : form.value.ai.send ? 'send' : 'draft');
 const customLimit = computed(() => form.value.platform === 'douyin' && form.value.mode === 'keyword');
 const channelName = computed(() => form.value.channel === 'private_message' ? '私信' : '评论');
 const summary = computed(() => {
@@ -17,7 +17,7 @@ const summary = computed(() => {
 });
 function choose(choice: typeof choices[number][0]) {
 	const ai = form.value.ai;
-	if (!ai || onlySave.value || (choice === 'send' && !props.canSend)) return;
+	if (onlySave.value || (choice === 'send' && !props.canSend)) return;
 	if (choice === 'save') form.value.channel = 'manual';
 	else if (form.value.channel === 'manual') form.value.channel = 'private_message';
 	ai.send = choice === 'send';
@@ -31,7 +31,7 @@ function choose(choice: typeof choices[number][0]) {
 			<button v-if="!onlySave" class="text-action" type="button" :aria-expanded="expanded" aria-controls="after-options" @click="expanded = !expanded">{{ expanded ? '收起' : '更改' }}</button>
 		</div>
 		<p v-if="form.mode === 'live'" class="small muted">直播找客只保存客户，不生成回复，也不会自动发送。</p>
-		<div v-if="form.ai && !onlySave" v-show="expanded" id="after-options" class="after-options">
+		<div v-if="!onlySave" v-show="expanded" id="after-options" class="after-options">
 			<div class="seg" role="group" aria-label="找到客户后">
 				<button v-for="[choice, label] in choices" :key="choice" type="button" :aria-pressed="outcome === choice"
 					:disabled="choice === 'send' && !canSend" @click="choose(choice)">{{ label }}</button>

@@ -485,7 +485,8 @@ async function loadWorkflows() {
 	list.replaceChildren()
 	for (const item of data.versions) {
 		const {entry,revision,bytes,sha256} = item.version
-		const active = sha256 === data.active
+		const previous = data.activeByEntry?.[entry] ?? data.active
+		const active = sha256 === previous
 		const row = node('div')
 		row.className = 'tools'
 		row.append(node('b', entry + ' · ' + revision),node('code',sha256),
@@ -498,7 +499,7 @@ async function loadWorkflows() {
 				button.onclick = () => {
 					if (!window.confirm(label+' '+entry+' '+revision+'？')) return
 					void workflowAction(async () => {
-						await api('workflows/'+action,'POST',{sha256,previous:data.active})
+						await api('workflows/'+action,'POST',{sha256,previous})
 						return label+'已确认。'
 					})
 				}

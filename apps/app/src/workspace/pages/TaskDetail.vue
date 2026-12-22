@@ -13,7 +13,7 @@ import { useWorkspace } from '../useWorkspace';
 import { aiWaitMessage } from '../workspaceError';
 
 const props = defineProps<{ id: string }>();
-const { accounts, busy, clock, continueAi, data, deleteTask, live, patch, query, ready,
+const { accounts, busy, clock, continueAi, data, deleteTask, focusTask, live, patch, query, ready,
 	replacement, restartTask, schedules, showPreview, stopTask } = useWorkspace();
 const task = computed(() => data.tasks.find(item => String(item.id) === props.id));
 const account = computed(() => task.value ? accounts.value[task.value.account] : undefined);
@@ -40,7 +40,7 @@ const deliverySummary = computed(() => {
 const confirmAi = ref('');
 const hasIssue = computed(() => !!task.value?.diagnosticCode && !(task.value.state === 'stopped' && task.value.diagnosticCode === 'STOP'));
 const terminal = computed(() => task.value?.state === 'failed' || task.value?.state === 'stopped');
-const needsVerification = computed(() => !!task.value?.stage.includes('验证') && account.value?.state === 'captcha');
+const needsVerification = computed(() => task.value?.state === 'running' && /^请在 Chrome .*(安全验证|确认设备|扫码登录)/.test(task.value.stage));
 </script>
 
 <template>
@@ -99,11 +99,11 @@ const needsVerification = computed(() => !!task.value?.stage.includes('验证') 
 					<p v-if="task.skipped || task.skipReason">
 						{{ task.skipped ? `跳过作品 ${task.skipped} 次` : '跳过作品' }}<template v-if="task.skipReason"> · 有些作品或评论未能确认。</template>
 					</p>
-					<p v-if="needsVerification">请在该账号专用的浏览器窗口完成平台验证。</p>
+					<p v-if="needsVerification">请在原窗口使用同一账号完成验证。若页面显示“重新开始任务”，请点击它继续。</p>
 					<p v-else-if="hasIssue && terminal && !task.resumable">请先检查账号和已保存的线索，再决定是否重新创建任务。</p>
 					<p v-else-if="task.skipReason && task.state === 'running'">可在运行记录中查看当前进度。</p>
 				</div>
-				<a v-if="needsVerification && account" class="btn sm" :href="workspaceHref('accounts', { fix: account.id })">去验证</a>
+				<button v-if="needsVerification" class="btn sm" type="button" :disabled="!live" @click="focusTask(task.id)">前往原窗口</button>
 			</section>
 			<section v-if="replacement && task.resumable" class="task-banner" role="alert">
 				<Icon name="alert" :size="18" />

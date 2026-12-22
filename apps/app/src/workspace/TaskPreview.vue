@@ -38,7 +38,7 @@ function label(t: Run) {
 	return '#' + t.id + ' · ' + PLATFORMS[t.platform] + MODES[t.mode].replace('找客', '') + (t.name ? ' · ' + t.name : '');
 }
 function attention(t: Run) {
-	return t.aiWait ? '等待 AI 服务' : /手动完成.*验证|请.*验证|等待人工验证/.test(t.stage) ? '待验证' : '';
+	return t.aiWait ? '等待 AI 服务' : /手动完成.*验证|请.*验证|等待人工验证|扫码登录|确认设备/.test(t.stage) ? '待验证' : '';
 }
 function select(id: number) {
 	selected.value = id;

@@ -7,7 +7,7 @@ export function taskWhen(timestamp: number, now: Date) {
 
 export function taskTitle(task: Task) {
 	return task.config?.ai?.target.trim() || (task.mode === 'keyword' && task.source ? `关键词「${task.source}」` :
-		task.config?.ai === null ? (task.mode === 'live' ? '保存全部发弹幕的观众' : '保存全部评论者') : MODES[task.mode]);
+		MODES[task.mode]);
 }
 
 export function taskStage(task: Task) {
@@ -15,7 +15,8 @@ export function taskStage(task: Task) {
 	if (task.diagnosticCode === 'DELIVERY_DUPLICATE') return '这位客户已有发送记录，或上次结果未确认。请先核对平台记录。';
 	if (!task.diagnosticCode && task.state !== 'failed') return task.stage;
 	if (task.state === 'stopped') return '任务已停止，已保存的线索仍可查看。';
-	if (task.stage.startsWith('平台要求验证') || task.diagnosticCode === 'PLATFORM_VERIFICATION_REQUIRED') return '平台要求本人验证，请先完成验证。';
+	if (task.stage.includes('等待人工验证超时')) return '等待本人验证超时，原窗口已关闭。已保存的线索仍可查看。';
+	if (task.stage.startsWith('平台要求验证') || task.diagnosticCode === 'PLATFORM_VERIFICATION_REQUIRED') return '平台要求本人验证。请检查已保存的结果，重新执行时在任务窗口完成验证。';
 	if (task.stage.startsWith('登录已失效')) return '平台登录已失效，请重新登录。';
 	if (task.stage === '上次运行中断，已保留本地结果') return '上次运行中断，已保存的线索仍可查看。';
 	if (task.diagnosticCode === 'NETWORK' || task.stage.includes('net::ERR_')) return '暂时连不上平台，请检查网络后再试。';
@@ -35,7 +36,7 @@ export function scheduleRunMessage(state: ScheduleRun['state'], reason?: string)
 
 export function taskScreening(task: Task) {
 	if (!task.config) return '筛选方式未记录';
-	if (!task.config.ai) return '不用 AI · 保存全部';
+	if (!task.config.ai) return '历史任务 · 未使用 AI 筛选';
 	const profile = task.config.ai.profile;
 	if (!profile) return '按原描述筛选';
 	const level = profileLevels.find(([minimum]) => minimum === profile.minimum)?.[1];

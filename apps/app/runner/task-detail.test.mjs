@@ -145,9 +145,10 @@ test('task details use the run configuration, clone without sending and confirm 
     assert.equal(await detailButton('继续任务').count(),0);
     await detailButton('克隆任务').click();
     await page.getByText('克隆任务 #5').waitFor();
-    assert.ok(await button('开始获客').isDisabled());
-    await button('改用 AI 筛选').waitFor();
-    assert.equal(await dialog.getByLabel('你想找什么样的客户？').count(),0);
+    assert.equal(await dialog.getByLabel('你想找什么样的客户？').inputValue(), '');
+    await button('查看筛选标准').click();
+    await dialog.getByText('请填写你想找的客户。', {exact:true}).waitFor();
+    assert.equal(await button('开始获客').count(), 0);
     assert.deepEqual(errors,[]);
   } finally {
     try { await browser?.close(); } finally { await server.close(); }

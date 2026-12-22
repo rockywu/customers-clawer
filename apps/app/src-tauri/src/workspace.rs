@@ -236,8 +236,14 @@ fn read_schedules(db: &Connection) -> Result<Vec<Schedule>, String> {
     let rows = stmt
         .query_map([], |r| r.get::<_, String>(0))
         .map_err(|_| STORE)?;
-    rows.map(|raw| serde_json::from_str(&raw.map_err(|_| STORE)?).map_err(|_| STORE.into()))
-        .collect()
+    rows.map(|raw| {
+        let mut schedule: Schedule =
+            serde_json::from_str(&raw.map_err(|_| STORE)?).map_err(|_| STORE)?;
+        // Never opt old schedules into paid AI calls. Require an explicit edit.
+        schedule.enabled &= schedule.form.ai.is_some();
+        Ok(schedule)
+    })
+    .collect()
 }
 
 #[derive(Deserialize)]
@@ -456,6 +462,9 @@ fn perform(
                 .into_iter()
                 .find(|s| s.id == id)
                 .ok_or("规则已删除。")?;
+            if enabled {
+                schedule.form().draft()?;
+            }
             schedule.enabled = enabled;
             schedule.saved_at = Local::now().timestamp();
             db.execute(
@@ -530,9 +539,6 @@ fn start_tasks(
     schedule: Option<&str>,
 ) -> Result<Value, String> {
     let draft = form.draft()?;
-    if draft.channel != Channel::Manual && draft.ai.is_none() {
-        return Err("请先设置 AI 目标客户。".into());
-    }
     let mut tasks = Vec::new();
     let mut failures = Vec::new();
     let manual_at = -Local::now().timestamp();
@@ -787,7 +793,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                         "autoSearch":r.get::<_,Option<bool>>(20).map_err(|_|STORE)?},
                     "target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
                     "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition,
-                    "skipped":r.get::<_,i64>(17).map_err(|_|STORE)?,"skipReason":r.get::<_,Option<String>>(18).map_err(|_|STORE)?,"aiWait":wait,"workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.as_deref().is_some_and(|v| !v.starts_with("local:")) && !draft.ai.as_ref().is_some_and(|ai|ai.send) && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
+                    "skipped":r.get::<_,i64>(17).map_err(|_|STORE)?,"skipReason":r.get::<_,Option<String>>(18).map_err(|_|STORE)?,"aiWait":wait,"workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.as_deref().is_some_and(|v| !v.starts_with("local:")) && draft.ai.as_ref().is_some_and(|ai|!ai.send) && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
                 Some(index)
             };
             jobs_by_id.insert(id, (account, created, index, draft.mode, draft.source));

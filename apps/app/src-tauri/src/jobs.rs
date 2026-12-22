@@ -1,7 +1,7 @@
 pub mod preview;
 use super::{
     session::{self, Account, Connected},
-    Channel, Draft, DraftStore, Platform,
+    Draft, DraftStore, Platform,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -531,8 +531,8 @@ fn config(platform: Platform, draft: Option<Draft>) -> Result<Option<String>, St
     let Some(mut draft) = draft else {
         return Ok(None);
     };
-    if draft.platform != platform || (draft.channel != Channel::Manual && draft.ai.is_none()) {
-        return Err("请检查平台，生成回复需要启用 AI 筛选。".into());
+    if draft.platform != platform {
+        return Err("请检查任务平台与账号是否一致。".into());
     }
     draft.normalize()?;
     Ok(Some(
@@ -650,10 +650,18 @@ pub(super) fn restart(
         .map_err(|_| STORAGE)?
         .ok_or("该任务还不能继续，请先核对停止状态。")?;
     let mut draft: Draft = serde_json::from_str(&config).map_err(|_| STORAGE)?;
-    if draft.ai.as_ref().is_some_and(|ai| ai.send) {
+    if draft
+        .ai
+        .as_ref()
+        .ok_or("请克隆旧任务并补充客户描述。")?
+        .send
+    {
         return Err("该任务包含自动发送，请先核对已发送记录和草稿。".into());
     }
-    let metadata = session::send(&current.pipe, json!({"op":"workflow_version"}))?;
+    let metadata = session::send(
+        &current.pipe,
+        json!({"op":"workflow_version","platform":draft.platform,"mode":draft.mode}),
+    )?;
     let sha = metadata["workflowSha"]
         .as_str()
         .filter(|sha| sha.len() == 64)
@@ -692,46 +700,64 @@ pub(super) fn restart(
 // Local preparation uses the publisher CLI. The worker still authenticates the
 // exact bytes before launching a browser. Release builds have no local loader.
 #[cfg(debug_assertions)]
-fn local_keyword(draft: Option<&Draft>) -> Result<Option<Value>, String> {
+fn local_workflow(draft: Option<&Draft>, scheduled: bool) -> Result<Option<Value>, String> {
     let Some(task) = draft else { return Ok(None) };
-    if task.platform != Platform::Douyin
-        || task.mode != super::Mode::Keyword
-        || !std::env::args_os().any(|arg| arg == "--local-keyword")
+    let all = std::env::args_os().any(|arg| arg == "--local-workflows");
+    if !all
+        && (scheduled
+            || task.platform != Platform::Douyin
+            || task.mode != super::Mode::Keyword
+            || !std::env::args_os().any(|arg| arg == "--local-keyword"))
     {
         return Ok(None);
     }
     if task.ai.as_ref().is_some_and(|ai| ai.send) {
         return Err("本地 JSON 调试只支持采集和草稿，请关闭自动发送。".into());
     }
-    const PREPARE: &str = "本地关键词脚本缺失或已修改，请在 apps/app 运行 pnpm keyword:prepare。";
+    let platform = task.platform.key();
+    let mode = match task.mode {
+        super::Mode::Keyword => "keyword",
+        super::Mode::Peer => "peer",
+        super::Mode::Live => "live",
+    };
+    let entry = format!("{platform}.{mode}");
+    let (definition, signed, prepare) = if all {
+        (
+            format!("../../../docs/workflow/entries/{platform}/{mode}.json"),
+            format!("target/debug/workflows/{entry}.signed.json"),
+            "本地场景脚本缺失或已修改，请在 apps/app 运行 pnpm workflows:prepare。",
+        )
+    } else {
+        (
+            "../../../docs/workflow/examples/抖音关键词获客V2.json".into(),
+            "target/debug/keyword.signed.json".into(),
+            "本地关键词脚本缺失或已修改，请在 apps/app 运行 pnpm keyword:prepare。",
+        )
+    };
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let read = |path: &str, limit: u64| {
         use std::io::Read;
         let mut text = String::new();
         fs::File::open(root.join(path))
-            .map_err(|_| PREPARE)?
+            .map_err(|_| prepare)?
             .take(limit + 1)
             .read_to_string(&mut text)
-            .map_err(|_| PREPARE)?;
+            .map_err(|_| prepare)?;
         if text.len() as u64 > limit {
-            return Err(PREPARE);
+            return Err(prepare);
         }
         Ok(text)
     };
-    let source = read(
-        "../../../docs/workflow/examples/抖音关键词获客V2.json",
-        512 * 1024,
-    )?;
+    let source = read(&definition, 512 * 1024)?;
     let package: Value =
-        serde_json::from_str(&read("target/debug/keyword.signed.json", 2 * 1024 * 1024)?)
-            .map_err(|_| PREPARE)?;
+        serde_json::from_str(&read(&signed, 2 * 1024 * 1024)?).map_err(|_| prepare)?;
     if package["source"] != source
-        || package["entry"] != "douyin.keyword"
+        || package["entry"] != entry
         || package["engine"] != 2
         || !package["revision"].is_string()
         || !package["sha256"].as_str().is_some_and(|s| s.len() == 64)
     {
-        return Err(PREPARE.into());
+        return Err(prepare.into());
     }
     Ok(Some(package))
 }
@@ -782,15 +808,15 @@ fn launch(
         }
     }
     #[cfg(debug_assertions)]
-    let local = if schedule_id.is_none() && restart.is_none() {
-        local_keyword(draft.as_ref())?
+    let local = if restart.is_none() {
+        local_workflow(draft.as_ref(), schedule_id.is_some())?
     } else {
         None
     };
     #[cfg(debug_assertions)]
-    let online_workflow = schedule_id.is_none() && local.is_none();
+    let online_workflow = local.is_none();
     #[cfg(not(debug_assertions))]
-    let online_workflow = schedule_id.is_none();
+    let online_workflow = true;
     let config = config(platform, draft)?;
     if config.is_some() && owner.is_none() {
         return Err("请先核验平台账号。".into());
@@ -831,10 +857,9 @@ fn launch(
     };
     let transport = current.pipe.clone();
     let collecting = config.is_some();
-    let mut semantic = false;
     let operation = if let Some(raw) = &config {
         let draft: Draft = serde_json::from_str(raw).map_err(|_| STORAGE)?;
-        semantic = draft.ai.is_some();
+        let ai = draft.ai.as_ref().ok_or(STORAGE)?;
         let wire_ids: (String, String) = db
             .query_row(
                 "SELECT claim_request,claim_nonce FROM jobs WHERE id=?",
@@ -843,9 +868,9 @@ fn launch(
             )
             .map_err(|_| STORAGE)?;
         let mut request = json!({"op":"claim","job":id.to_string(),"platform":platform,"mode":draft.mode,
-            "target":draft.target,"filter":if semantic{"semantic"}else if draft.keywords.is_empty(){"none"}else{"local_any"},
+            "target":draft.target,"filter":"semantic",
             "allowKeywordWorkflow":online_workflow,
-            "allowWorkflow":online_workflow && draft.ai.as_ref().is_some_and(|a|!a.send),
+            "allowWorkflow":online_workflow && schedule_id.is_none() && !ai.send,
             "requestId":wire_ids.0,"nonce":wire_ids.1,"saved":0});
         if let Some(run) = &restart {
             request["workflowSha"] = json!(run.sha);
@@ -870,7 +895,7 @@ fn launch(
             .as_i64()
             .filter(|v| *v > 0)
             .ok_or("脚本版本无效。")?;
-        if semantic && version < 4 {
+        if collecting && version < 4 {
             return Err("AI 筛选需要 v4 或更新的脚本。".into());
         }
         if !reply["scripts"].is_object() {
@@ -939,7 +964,11 @@ fn launch(
         .arg(&store.0)
         .arg(id.to_string())
         .stdin(Stdio::piped())
-        .stdout(if collecting { Stdio::piped() } else { Stdio::null() })
+        .stdout(if collecting {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stderr(Stdio::null())
         .spawn();
     let Ok(mut child) = child else {
@@ -1094,7 +1123,8 @@ mod tests {
     }
 
     #[test]
-    fn launch_boundary_rejects_mismatched_platform_and_sending() {
+    fn launch_boundary_requires_ai_for_every_collection_channel() {
+        use crate::Channel;
         let draft = |channel| Draft {
             platform: Platform::Douyin,
             mode: Mode::Keyword,
@@ -1108,9 +1138,15 @@ mod tests {
         assert!(config(Platform::Kuaishou, Some(draft(Channel::Manual))).is_err());
         assert!(config(Platform::Douyin, Some(draft(Channel::PrivateMessage))).is_err());
         assert!(config(Platform::Douyin, Some(draft(Channel::CommentReply))).is_err());
-        let raw = config(Platform::Douyin, Some(draft(Channel::Manual)))
-            .unwrap()
-            .unwrap();
+        assert!(config(Platform::Douyin, Some(draft(Channel::Manual))).is_err());
+        assert!(config(Platform::Douyin, None).unwrap().is_none());
+        let mut screened = draft(Channel::Manual);
+        screened.ai = Some(crate::ai::Settings {
+            target: "装修业主".into(),
+            ..Default::default()
+        });
+        assert!(config(Platform::Kuaishou, Some(screened.clone())).is_err());
+        let raw = config(Platform::Douyin, Some(screened)).unwrap().unwrap();
         let actual: Draft = serde_json::from_str(&raw).unwrap();
         assert_eq!(actual.target, 3);
         assert_eq!(actual.source, "小户型装修");
