@@ -245,6 +245,9 @@ pub fn start(app: AppHandle) {
                 } else {
                     let workers = app.state::<jobs::Workers>();
                     workers.heartbeat(current);
+                    if jobs::sync_exit(current,&workers).is_err() {
+                        eprintln!("本次停止状态未确认，稍后核对。");
+                    }
                     if super::archive::sync(current).is_err() {
                         eprintln!("线索尚未归档，稍后重试。");
                     }

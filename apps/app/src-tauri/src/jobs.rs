@@ -93,7 +93,7 @@ fn write_lease(input: &mut ChildStdin, reply: &Value, sent: Instant) -> Result<(
 }
 
 const STORAGE: &str = "无法读写本地获客记录，请检查磁盘空间和目录权限。";
-const BUSY: &str = "该平台已有任务或授权正在运行。";
+pub(super) const BUSY: &str = "该平台已有任务或授权正在运行。";
 const LOCK: &str = "执行状态异常，请重启软件。";
 
 impl Platform {
@@ -200,6 +200,10 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
             "workflow_revision",
             "ALTER TABLE jobs ADD COLUMN workflow_revision TEXT",
         ),
+        ("worker_pid","ALTER TABLE jobs ADD COLUMN worker_pid INTEGER"),
+        ("exit_clean","ALTER TABLE jobs ADD COLUMN exit_clean INTEGER"),
+        ("exit_sync","ALTER TABLE jobs ADD COLUMN exit_sync TEXT"),
+        ("exit_retry","ALTER TABLE jobs ADD COLUMN exit_retry INTEGER NOT NULL DEFAULT 0"),
         ("root_job", "ALTER TABLE jobs ADD COLUMN root_job INTEGER"),
         (
             "claim_request",
@@ -276,11 +280,16 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
     for platform in [Platform::Douyin, Platform::Kuaishou] {
         let key = platform.key();
         let legacy = format!("legacy-{key}");
-        db.execute("INSERT OR IGNORE INTO platform_accounts(id,platform,owner,nickname,verified_at)
-            SELECT ?1,platform,owner,nickname,created FROM jobs
-            WHERE platform=?2 AND account_id IS NULL AND owner IS NOT NULL AND verified=1 ORDER BY id DESC LIMIT 1",
-            params![legacy,key]).map_err(|_| STORAGE)?;
-        let exists: bool = db
+        let tx = db.unchecked_transaction().map_err(|_| STORAGE)?;
+        let original = tx.query_row("SELECT owner,nickname,created FROM jobs
+            WHERE platform=? AND account_id IS NULL AND owner IS NOT NULL AND verified=1 ORDER BY id DESC LIMIT 1",
+            [key], |r| Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?,r.get::<_,i64>(2)?)))
+            .optional().map_err(|_| STORAGE)?;
+        if let Some((owner,nickname,created)) = original {
+            tx.execute("INSERT OR IGNORE INTO platform_accounts(id,platform,owner,nickname,verified_at) VALUES(?,?,?,?,?)",
+                params![legacy,key,owner,nickname,created]).map_err(|_| STORAGE)?;
+        }
+        let exists: bool = tx
             .query_row(
                 "SELECT count(*)>0 FROM platform_accounts WHERE id=?1",
                 [&legacy],
@@ -288,12 +297,13 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
             )
             .map_err(|_| STORAGE)?;
         if exists {
-            db.execute(
+            tx.execute(
                 "UPDATE jobs SET account_id=?1 WHERE platform=?2 AND account_id IS NULL",
                 params![legacy, key],
             )
             .map_err(|_| STORAGE)?;
         }
+        tx.commit().map_err(|_| STORAGE)?;
     }
     Ok(db)
 }
@@ -308,7 +318,8 @@ fn tombstone(db: &Connection, id: i64, queue_sync: bool) -> Result<(), String> {
           config=json_object('platform',platform,'mode',json_extract(config,'$.mode'),
            'source',json_extract(config,'$.source'),'target',json_extract(config,'$.target'),
            'channel','manual','keywords',json('[]'),'perVideo',1)
-         WHERE id=?1 AND config IS NOT NULL AND state IN ('failed','stopped') AND deleted_at IS NULL",
+         WHERE id=?1 AND config IS NOT NULL AND state IN ('failed','stopped') AND deleted_at IS NULL
+         AND coalesce(exit_sync,'')!='pending'",
         params![id, queue_sync],
     ).map_err(|_| STORAGE)?;
     if changed > 0 {
@@ -476,6 +487,83 @@ fn finish_local_draft(db: &Connection, id: i64) -> Result<(), String> {
         [id],
     )
     .map_err(|_| STORAGE)?;
+    Ok(())
+}
+
+// The account file lock belongs to the desktop process. After a crash the
+// worker may outlive it. Do not release a profile while Chrome still owns it.
+fn profile_released(store: &DraftStore, platform: &str, account: &str, pid: Option<u32>) -> bool {
+    if !matches!(platform, "douyin" | "kuaishou" | "xhs") { return false; }
+    let mut path = store.0.join("profiles").join(platform);
+    if account != format!("legacy-{platform}") {
+        if account.len()!=32 || !account.bytes().all(|c| c.is_ascii_hexdigit()) { return false; }
+        path.push(account);
+    }
+    // symlink_metadata also sees Chrome's intentionally dangling lock.
+    if !matches!(fs::symlink_metadata(path.join("SingletonLock")), Err(e) if e.kind()==std::io::ErrorKind::NotFound) {
+        return false;
+    }
+    let Some(pid) = pid else { return true; };
+    #[cfg(unix)]
+    {
+        Command::new("/bin/ps").args(["-p",&pid.to_string(),"-o","pid="])
+            .output().is_ok_and(|out| out.status.code()==Some(1) &&
+                out.stdout.iter().all(u8::is_ascii_whitespace) && out.stderr.is_empty())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        // No portable proof after host loss. Never infer exit from a missing handle.
+        false
+    }
+}
+
+fn record_exit_receipt(db: &Connection, id: i64, attempt: &str, reply: &Value) -> Result<(),String> {
+    let state=reply["exitState"].as_str().ok_or(STORAGE)?;
+    if reply["attemptId"].as_str()!=Some(attempt) ||
+        !matches!(state,"interrupted"|"cancelled"|"failed"|"completed") {
+        return Err("停止回执与本次执行不符".into());
+    }
+    db.execute("UPDATE jobs SET exit_sync=?,exit_retry=0
+        WHERE id=? AND attempt_id=? AND exit_sync='pending' AND worker_exited=1
+        AND state IN ('done','failed','stopped') AND deleted_at IS NULL",
+        params![state,id,attempt]).map_err(|_|STORAGE)?;
+    Ok(())
+}
+
+// One bounded reconciliation per heartbeat. Old tasks without a recorded
+// execution boundary are never bulk-marked as exited.
+pub(super) fn sync_exit(current:&Connected, workers:&Workers) -> Result<(),String> {
+    let db=open(&current.store)?;
+    reconcile_closed(&db,&current.store,workers)?;
+    let row=db.query_row("SELECT id,account_id,platform,acquisition_id,attempt_id,worker_pid,worker_exited
+        FROM jobs WHERE exit_sync='pending' AND exit_retry<=unixepoch()
+        AND state IN ('done','failed','stopped') AND deleted_at IS NULL
+        ORDER BY exit_retry,id LIMIT 1",[],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,
+        r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,Option<u32>>(5)?,r.get::<_,bool>(6)?)))
+        .optional().map_err(|_|STORAGE)?;
+    let Some((id,account,platform,acquisition,attempt,pid,exited))=row else { return Ok(()) };
+    let active=workers.0.lock().map_err(|_|LOCK)?;
+    if active.contains_key(&id) { return Ok(()); }
+    if db.execute("UPDATE jobs SET exit_retry=unixepoch()+15
+        WHERE id=? AND attempt_id=? AND exit_sync='pending' AND exit_retry<=unixepoch()
+        AND state IN ('done','failed','stopped') AND deleted_at IS NULL",params![id,attempt])
+        .map_err(|_|STORAGE)?!=1 { return Ok(()); }
+    let profile=account.strip_prefix("legacy-").filter(|v|*v==platform).unwrap_or(&account);
+    let Ok(_guard)=exclusive(&current.store,profile) else { return Ok(()); };
+    if !profile_released(&current.store,&platform,&account,if exited {None} else {pid}) {
+        return Ok(());
+    }
+    if !exited {
+        db.execute("UPDATE jobs SET worker_exited=1,ai_wait=NULL
+          WHERE id=? AND attempt_id=? AND exit_sync='pending' AND state IN ('done','failed','stopped')",
+          params![id,attempt]).map_err(|_|STORAGE)?;
+    }
+    drop(active);
+    let reply=session::send(&current.pipe,json!({"op":"reconcile_stop","acquisitionId":acquisition,"attemptId":attempt}))?;
+    if !reply["exitState"].is_null() {
+        record_exit_receipt(&db,id,&attempt,&reply)?;
+    }
     Ok(())
 }
 
@@ -652,7 +740,7 @@ pub(super) fn restart(
         .query_row(
             "SELECT account_id,config,acquisition_id,attempt_id,workflow_sha,coalesce(root_job,id),comment_days,comment_regions
              FROM jobs WHERE id=? AND deleted_at IS NULL AND state IN ('failed','stopped')
-             AND worker_exited=1 AND workflow_sha IS NOT NULL AND schedule_id IS NULL
+             AND worker_exited=1 AND (exit_sync IS NULL OR exit_sync='interrupted') AND workflow_sha IS NOT NULL AND schedule_id IS NULL
              AND workflow_revision NOT LIKE 'local:%'",
             [id],
             |r| {
@@ -693,6 +781,11 @@ pub(super) fn restart(
         .ok_or("当前没有可领取的 JSON 脚本。")?;
     let mode = restart_mode(&previous, sha, confirmed)?;
     if mode != RestartMode::Resume {
+        let pending: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM leads WHERE job=? AND workflow_pending=1)",
+            [id],|r|r.get(0)).map_err(|_|STORAGE)?;
+        if pending {
+            return Err("有未完成的原版草稿，不能换版丢弃。请先核对原任务。".into());
+        }
         let (saved, _) = counts(&db, id)?;
         draft.target = draft.target.saturating_sub(saved as u16);
         if draft.target == 0 {
@@ -865,12 +958,17 @@ fn launch(
     };
     let guard = exclusive(store, lock_name)?;
     reconcile(&db, account_id)?;
+    let pending:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE account_id=? AND exit_sync='pending' AND deleted_at IS NULL)",
+        [account_id],|r|r.get(0)).map_err(|_|STORAGE)?;
+    if pending || !profile_released(store,platform.key(),account_id,None) {
+        return Err(BUSY.into());
+    }
     let same = restart.as_ref().filter(|attempt| !attempt.replace);
     let nonce = uuid::Uuid::new_v4().simple().to_string();
     let id = if let Some(resume) = same {
         if db.execute(
             "UPDATE jobs SET state='running',ai_wait=NULL,stage='正在重新领取脚本',claim_nonce=coalesce(claim_nonce,?)
-             WHERE id=? AND deleted_at IS NULL AND state IN ('failed','stopped') AND worker_exited=1 AND workflow_sha=? AND owner=?",
+             WHERE id=? AND deleted_at IS NULL AND state IN ('failed','stopped') AND worker_exited=1 AND (exit_sync IS NULL OR exit_sync='interrupted') AND workflow_sha=? AND owner=?",
             params![nonce,resume.id,resume.sha,owner],
         ).map_err(|_| STORAGE)? != 1 { return Err("任务状态已变化，请刷新。".into()); }
         resume.id
@@ -944,7 +1042,9 @@ fn launch(
         let tx = db.unchecked_transaction().map_err(|_| STORAGE)?;
         tx.execute(
             "UPDATE jobs SET acquisition_id=?,attempt_id=?,script_version=?,workflow_sha=?,workflow_revision=?,
-             worker_exited=0,claim_nonce=NULL,log_uploaded=0,log_retry=0 WHERE id=?",
+             worker_exited=0,worker_pid=NULL,exit_clean=NULL,exit_retry=0,
+             exit_sync=CASE WHEN config IS NOT NULL THEN 'pending' END,
+             claim_nonce=NULL,log_uploaded=0,log_retry=0 WHERE id=?",
             params![
                 reply["acquisitionId"].as_str(),
                 reply["attemptId"].as_str(),
@@ -994,6 +1094,7 @@ fn launch(
         }
     };
 
+    let attempt = grant.0["attemptId"].as_str().map(str::to_owned);
     let workflow = online_workflow && grant.0["workflowSha"].is_string();
     let local_draft = grant.0["workflowRevision"]
         .as_str()
@@ -1038,9 +1139,12 @@ fn launch(
             "scripts":scripts,"adding":adding,"leaseMs":deadline.saturating_duration_since(Instant::now()).as_millis() as u64});
         let mut payload = serde_json::to_vec(&frame).map_err(|_| LOCK)?;
         payload.push(b'\n');
-        if payload.len() > 2 * 1024 * 1024 || input.write_all(&payload).is_err() {
+        // A worker may not start its browser before its PID is durable.
+        let identified = db.execute("UPDATE jobs SET worker_pid=? WHERE id=? AND state='running' AND attempt_id IS ?",
+            params![child.id(),id,attempt]).ok()==Some(1);
+        if !identified || payload.len() > 2 * 1024 * 1024 || input.write_all(&payload).is_err() {
             drop(input);
-            let _ = child.wait();
+            let exited = child.wait().is_ok();
             if collecting {
                 let _ = session::send(
                     &transport,
@@ -1048,8 +1152,8 @@ fn launch(
                 );
             }
             db.execute(
-                "UPDATE jobs SET state='failed',stage='无法传递本次任务脚本' WHERE id=?",
-                [id],
+                "UPDATE jobs SET state='failed',stage='无法传递本次任务脚本',worker_exited=? WHERE id=?",
+                params![exited,id],
             )
             .map_err(|_| STORAGE)?;
             return Err("无法传递本次任务脚本。".into());
@@ -1068,9 +1172,14 @@ fn launch(
             workflow,
         },
     );
+    let store = DraftStore(store.0.clone());
+    let profile = account_id.to_owned();
     let pool = workers.0.clone();
     std::thread::spawn(move || {
-        let clean = child.wait().is_ok_and(|s| s.success());
+        let result = child.wait();
+        let exited = result.is_ok();
+        let clean = result.is_ok_and(|s| s.success());
+        let released = exited && profile_released(&store,platform.key(),&profile,None);
         if let Ok(mut active) = pool.lock() {
             if local_draft && finish_local_draft(&db, id).is_err() {
                 eprintln!("job {id}: could not release pending local drafts");
@@ -1078,19 +1187,26 @@ fn launch(
             let result=db.execute("UPDATE jobs SET
               stage=CASE WHEN state='stopping' AND ?1 THEN '已停止' ELSE '采集组件意外退出，请重试' END,
               state=CASE WHEN state='stopping' AND ?1 THEN 'stopped' ELSE 'failed' END
-              WHERE id=?2 AND state IN ('running','stopping')",params![clean,id]);
-            let _ = db.execute(
-                "UPDATE jobs SET ai_wait=NULL,worker_exited=? WHERE id=?",
-                params![clean, id],
+              WHERE id=?2 AND attempt_id IS ?3 AND state IN ('running','stopping')",params![clean,id,attempt]);
+            let recorded = db.execute(
+                "UPDATE jobs SET ai_wait=NULL,worker_exited=?,exit_clean=? WHERE id=? AND attempt_id IS ?",
+                params![exited, exited.then_some(clean), id, attempt],
             );
-            if result.is_err() {
+            if result.is_err() || !matches!(recorded,Ok(1)) {
                 eprintln!("job {id}: could not finalize status");
             }
             if collecting {
                 let cancelled = active.get(&id).is_some_and(|a| a.cancelled);
                 let state: Result<String, _> =
                     db.query_row("SELECT state FROM jobs WHERE id=?", [id], |r| r.get(0));
-                let sent=counts(&db,id).and_then(|(saved,verified)|session::send(&transport,json!({"op":"finish","job":id.to_string(),"platform":platform,"clean":clean,"saved":saved,"verified":verified,"state":state.unwrap_or_default(),"cancel":cancelled})).map(|_|()));
+                let sent=counts(&db,id).and_then(|(saved,verified)| {
+                    let reply=session::send(&transport,json!({"op":"finish","job":id.to_string(),"platform":platform,
+                        "clean":released && clean,"saved":saved,"verified":verified,"state":state.map_err(|_|STORAGE)?,"cancel":cancelled}))?;
+                    if !reply["exitState"].is_null() {
+                        record_exit_receipt(&db,id,attempt.as_deref().ok_or(STORAGE)?,&reply)?;
+                    }
+                    Ok(())
+                });
                 if sent.is_err() {
                     eprintln!("job {id}: remote completion not confirmed");
                 }
@@ -1137,6 +1253,20 @@ pub(super) fn is_active(workers: &Workers, account_id: &str) -> bool {
 mod tests {
     use super::*;
     use crate::Mode;
+
+    #[cfg(unix)]
+    #[test]
+    fn exit_check_requires_worker_to_have_disappeared() {
+        let store = DraftStore(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        let mut child = Command::new("/bin/sleep").arg("2").spawn().unwrap();
+        let pid = child.id();
+        let busy = !profile_released(&store, "douyin", "legacy-douyin", Some(pid));
+        let _ = child.kill();
+        child.wait().unwrap();
+        assert!(busy);
+        assert!(profile_released(&store, "douyin", "legacy-douyin", Some(pid)));
+        assert!(!profile_released(&store, "douyin", "legacy-kuaishou", None));
+    }
 
     #[test]
     fn restart_requires_confirmation_for_the_current_release_only() {

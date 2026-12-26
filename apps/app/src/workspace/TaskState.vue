@@ -9,6 +9,8 @@ function label() {
 		if (/^请在 Chrome .*(安全验证|确认设备|扫码登录)/.test(task.stage)) return '等待本人验证';
 		if (/^正在(重新领取脚本|重新核验搜索列表)/.test(task.stage)) return '恢复中';
 	}
+	if (task.exitSync === 'pending') return '停止待确认';
+	if (task.exitSync === 'cancelled') return '已取消';
 	if (task.state === 'failed' && task.resumable) return '已中断，可继续';
 	return TASK_STATES[task.state][0];
 }

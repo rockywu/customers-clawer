@@ -675,12 +675,13 @@ pub(super) fn dispatch(
                 if !pending {
                     continue;
                 }
-                if !within {
+                let waiting = schedule.conflict == "wait" && late < 900;
+                if !within && !(waiting && Some(at)==latest) {
                     db.execute("UPDATE schedule_runs SET state='missed',reason='已超过计划时间' WHERE schedule_id=? AND account_id=? AND planned_at=?",
                         params![schedule.id,id,at]).map_err(|_|STORE)?;
                     continue;
                 }
-                if jobs::is_active(workers, id) && schedule.conflict == "wait" && late < 900 {
+                if jobs::is_active(workers, id) && waiting {
                     continue;
                 }
                 let issue: Option<String> = db
@@ -701,8 +702,10 @@ pub(super) fn dispatch(
                         params![if blocked{"平台账号需要处理"}else{"账号正忙"},schedule.id,id,at]).map_err(|_|STORE)?;
                     continue;
                 }
-                db.execute("UPDATE schedule_runs SET state='started',reason='等待任务结果' WHERE schedule_id=? AND account_id=? AND planned_at=?",
-                    params![schedule.id,id,at]).map_err(|_|STORE)?;
+                if db.execute("UPDATE schedule_runs SET state='started',reason='等待任务结果' WHERE schedule_id=? AND account_id=? AND planned_at=? AND state='pending' AND job IS NULL",
+                    params![schedule.id,id,at]).map_err(|_|STORE)? != 1 {
+                    continue;
+                }
                 let result = form.draft().and_then(|task| {
                     jobs::launch_authorized(
                         app,
@@ -719,9 +722,7 @@ pub(super) fn dispatch(
                         db.execute("UPDATE schedule_runs SET job=? WHERE schedule_id=? AND account_id=? AND planned_at=?",params![job,schedule.id,id,at]).map_err(|_|STORE)?;
                     }
                     Err(error) => {
-                        let retry = error == "浏览器窗口已达到上限。"
-                            && schedule.conflict == "wait"
-                            && late < 900;
+                        let retry = (error == "浏览器窗口已达到上限。" || error == jobs::BUSY) && waiting;
                         db.execute("UPDATE schedule_runs SET state=?,reason=? WHERE schedule_id=? AND account_id=? AND planned_at=?",
                             params![if retry{"pending"}else{"skipped"},error,schedule.id,id,at]).map_err(|_|STORE)?;
                     }
@@ -786,7 +787,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
     let mut stmt=db.prepare("SELECT id,account_id,config,state,stage,reads,created,script_version,schedule_id,acquisition_id,
         deleted_at IS NOT NULL,delete_retry IS NOT NULL,workflow_revision,worker_exited,workflow_node,json_extract(diagnostic,'$.code'),
         CASE WHEN state='running' AND worker_exited=0 AND json_extract(ai_wait,'$.decision') IS NULL THEN ai_wait END,skipped,skip_reason,
-        requested_target,auto_search,json_extract(diagnostic,'$.aiSkipped'),json_extract(diagnostic,'$.aiSplits'),json_array_length(video_ids),json_extract(diagnostic,'$.commentStats'),comment_days,comment_regions,search_progress
+        requested_target,auto_search,json_extract(diagnostic,'$.aiSkipped'),json_extract(diagnostic,'$.aiSplits'),json_array_length(video_ids),json_extract(diagnostic,'$.commentStats'),comment_days,comment_regions,search_progress,exit_sync,exit_clean
         FROM jobs WHERE account_id IS NOT NULL ORDER BY id DESC").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     while let Some(r) = rows.next().map_err(|_| STORE)? {
@@ -814,6 +815,9 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
             .map(|v| serde_json::from_str(&v))
             .transpose()
             .map_err(|_| STORE)?;
+        let exit_sync:Option<String>=r.get(28).map_err(|_|STORE)?;
+        let exit_clean:Option<bool>=r.get(29).map_err(|_|STORE)?;
+        let can_resume=matches!(exit_sync.as_deref(),None|Some("interrupted"));
         let state = if raw_state == "stopping" {
             "running"
         } else {
@@ -850,7 +854,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                     "config":{"ai":draft.ai,"keywords":draft.keywords,"channel":draft.channel,"perVideo":draft.per_video,
                         "requestedTarget":r.get::<_,Option<u16>>(19).map_err(|_|STORE)?,
                         "autoSearch":r.get::<_,Option<bool>>(20).map_err(|_|STORE)?},
-                    "target":draft.target,"saved":0,"reads":reads,"state":outcome,"stage":stage,"created":created*1000,
+                    "target":draft.target,"saved":0,"reads":reads,"state":outcome,"stage":stage,"exitSync":exit_sync,"exitClean":exit_clean,"workerExited":exited,"created":created*1000,
                     "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition,
                     "aiSkipped":r.get::<_,Option<i64>>(21).map_err(|_|STORE)?.unwrap_or_default(),
                     "commentStats":stats,
@@ -858,7 +862,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                         .map(|s| serde_json::from_str::<Value>(&s)).transpose().map_err(|_|STORE)?,
                     "videos":r.get::<_,Option<i64>>(23).map_err(|_|STORE)?,
                     "aiSplits":r.get::<_,Option<i64>>(22).map_err(|_|STORE)?.unwrap_or_default(),
-                    "skipped":r.get::<_,i64>(17).map_err(|_|STORE)?,"skipReason":r.get::<_,Option<String>>(18).map_err(|_|STORE)?,"aiWait":wait,"workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.as_deref().is_some_and(|v| !v.starts_with("local:")) && draft.ai.as_ref().is_some_and(|ai|!ai.send) && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
+                    "skipped":r.get::<_,i64>(17).map_err(|_|STORE)?,"skipReason":r.get::<_,Option<String>>(18).map_err(|_|STORE)?,"aiWait":wait,"workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.as_deref().is_some_and(|v| !v.starts_with("local:")) && draft.ai.as_ref().is_some_and(|ai|!ai.send) && exited && can_resume && schedule.is_none() && matches!(state,"failed"|"stopped")}));
                 Some(index)
             };
             jobs_by_id.insert(id, (account, created, index, draft.mode, draft.source));

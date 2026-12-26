@@ -68,7 +68,7 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 				<button v-if="task.state === 'running'" class="btn sm danger" :disabled="!live || busy" @click="stopTask(task.id)">停止任务</button>
 				<button v-if="terminal && task.resumable" class="btn sm primary" :disabled="!live || busy" @click="restartTask(task.id)">继续任务</button>
 				<button v-if="task.config && (terminal || task.state === 'done')" class="btn sm" :class="{ primary: !task.resumable }" :disabled="!live || busy" @click="patch({ new: '1' })">克隆任务</button>
-				<Popconfirm v-if="terminal" label="删除任务" :question="`确定删除任务 #${task.id} 吗？`"
+				<Popconfirm v-if="terminal && task.exitSync !== 'pending'" label="删除任务" :question="`确定删除任务 #${task.id} 吗？`"
 					confirm-label="确认删除" placement="bottom-end" :disabled="!live || busy"
 					@confirm="deleteTask(task.id)">已保存的线索仍可查看。</Popconfirm>
 			</div>
@@ -201,6 +201,10 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 					<div v-if="task.stage || task.workflowNode" class="task-record">
 						<div class="record-title"><span class="muted small">最近状态</span><TaskState :task="task" /></div>
 						<p v-if="task.stage">{{ taskStage(task) }}</p>
+						<p v-if="task.exitSync && task.state !== 'running'" class="muted small">
+							{{ task.workerExited ? (task.exitClean === true ? '采集进程正常退出' : task.exitClean === false ? '采集进程异常退出' : '已核实进程退出') : '正在核对进程' }}
+							· {{ task.exitSync === 'pending' ? '等待核对浏览器和服务端状态，不会自动重跑' : task.exitSync === 'cancelled' ? '服务端已取消' : '服务端已确认结束' }}
+						</p>
 						<p v-if="task.aiSplits || task.aiSkipped" class="muted small">AI 自动拆批 {{ task.aiSplits || 0 }} 次，跳过 {{ task.aiSkipped || 0 }} 条无法识别的评论，未计入获客人数。</p>
 						<details v-if="task.diagnosticCode || task.skipReason || task.workflowNode || task.aiWait" class="muted small">
 							<summary>诊断详情</summary>

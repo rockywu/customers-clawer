@@ -91,6 +91,9 @@ export interface Task {
 	aiWait?: { event: string; op: string; code: string; reason: string; waits: number; allowNew: boolean; receiptOnly: boolean; expiresAt: number } | null;
 	workflowVersion?: string;
 	workflowNode?: string | null;
+	exitSync?: 'pending' | 'interrupted' | 'cancelled' | 'failed' | 'completed' | null;
+	workerExited?: boolean;
+	exitClean?: boolean | null;
 	diagnosticCode?: string | null;
 	resumable?: boolean;
 	id: number;

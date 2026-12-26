@@ -450,6 +450,55 @@ func (c *client) claim(in command, reply fields) error {
 	reply["attemptId"] = job.Attempt
 	return nil
 }
+
+// A lost finish response must not cause another claim or another execution.
+// Read the authenticated device's current attempt before AND after stop-ack.
+func (c *client) reconcileStop(in command, reply fields) error {
+	for _, value := range []string{in.AcquisitionID, in.AttemptID} {
+		raw, err := hex.DecodeString(value)
+		if err != nil || len(raw) != 16 {
+			return invalid
+		}
+	}
+	path := "/acquisitions/" + in.AcquisitionID
+	read := func() (control.Status, error) {
+		var s control.Status
+		if err := c.request(path, nil, &s); err != nil {
+			return s, err
+		}
+		if s.ID != in.AcquisitionID || s.Attempt != in.AttemptID || s.Deleted {
+			return s, invalid
+		}
+		return s, nil
+	}
+	s, err := read()
+	if err != nil {
+		return err
+	}
+	if s.State == "stopping" {
+		var ack struct{ Acknowledged bool }
+		if err := c.request(path+"/stop-ack", fields{"attemptId": in.AttemptID, "type": "stopped"}, &ack); err != nil {
+			return err
+		}
+		if !ack.Acknowledged {
+			return invalid
+		}
+		if s, err = read(); err != nil {
+			return err
+		}
+	}
+	switch s.State {
+	case "cancelled", "interrupted", "completed", "failed":
+		reply["attemptId"], reply["exitState"], reply["saved"] = s.Attempt, s.State, s.Saved
+		return nil
+	case "running", "stopping":
+		// An active lease is not evidence of a stopped task.
+		return nil
+	default:
+		return invalid
+	}
+}
+
 func (c *client) event(in command, reply fields) error {
 	job := c.runs[in.runKey()]
 	if job == nil {
@@ -490,8 +539,12 @@ func (c *client) event(in command, reply fields) error {
 	if err != nil {
 		return err
 	}
-	if status.Attempt != job.Attempt || status.Seq != job.Seq+1 || (kind == "progress" && status.State != "running") {
+	if status.ID != job.ID || status.Attempt != job.Attempt || status.Seq != job.Seq+1 ||
+		(kind == "progress" && status.State != "running") || (kind != "progress" && (status.State != kind || status.Saved != in.Saved)) {
 		return invalid
+	}
+	if in.Op == "finish" {
+		reply["attemptId"], reply["exitState"] = status.Attempt, status.State
 	}
 	job.Status = status
 	// The preceding online check provided an upper bound on server-side time remaining.
@@ -570,6 +623,8 @@ func (c *client) handle(in command, reply fields) error {
 		}
 		reply["archived"] = len(in.Batch.Leads)
 		return nil
+	case "reconcile_stop":
+		return c.reconcileStop(in, reply)
 	case "interruption":
 		raw, err := hex.DecodeString(in.AcquisitionID)
 		if err != nil || len(raw) != 16 || in.Diagnostic == nil {
