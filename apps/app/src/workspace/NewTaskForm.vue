@@ -493,7 +493,7 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 					请手动填写搜索词，或<button type="button" class="text-action" :disabled="!!edit" @click="analyze(true)">重新分析</button>
 				</p>
 				<p v-else-if="termCount && !manualTerms && suggestedTerms.length" class="small muted" role="status">AI 已填入，可直接修改。</p>
-				<p v-if="termCount > 1" class="small muted">按顺序搜索，每个账号共找 {{ form.target }} 人。剩余名额按词均分，跨词去重，达标即停。</p>
+				<p v-if="termCount > 1" class="small muted">按顺序轮换搜索词，每个账号共找 {{ form.target }} 人。同一任务跳过已处理的视频，跨词按客户去重，达标即停。</p>
 			</section>
 			<ReplyRules v-if="!scheduleTitle" v-model="form" :can-send="!!selected.length" />
 			<p v-if="!scheduleTitle && sendReset && form.mode !== 'live'" class="small warn-text" role="status">自动发送已取消，需要时请重新开启。</p>

@@ -22,7 +22,10 @@ export function taskStage(task: Task) {
 	if (task.stage === '上次运行中断，已保留本地结果') return '上次运行中断，已保存的线索仍可查看。';
 	if (task.diagnosticCode === 'NETWORK' || task.stage.includes('net::ERR_')) return '暂时连不上平台，请检查网络后再试。';
 	if (task.diagnosticCode === 'PAGE_TIMEOUT') return '平台页面没有及时响应，请检查页面后再试。';
-	if (task.diagnosticCode === 'INSUFFICIENT') return '符合条件的线索不足，已保存的线索仍可查看。';
+	if (task.diagnosticCode === 'INSUFFICIENT') {
+		const reason = task.searchProgress?.ended || '符合条件的线索不足';
+		return `${reason}，已保存的线索仍可查看。`;
+	}
 	return task.state === 'failed' ? '任务中断，请查看详情再决定是否继续。' : '运行遇到问题，请查看任务详情。';
 }
 

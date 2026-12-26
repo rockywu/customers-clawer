@@ -74,7 +74,11 @@ export interface Task {
 		autoSearch: boolean | null;
 	};
 	videos?: number | null;
-	commentStats?: { expired: number; unknown: number; analyzed: number; outsideRegion?: number; unknownRegion?: number } | null;
+	searchProgress?: {
+		index: number; round: number; action?: string; ended: string; events: string[];
+		terms: {term: string; turns: number; videos: number; duplicates: number; reads: number; analyzed: number; saved: number; ms: number; last: string}[];
+	} | null;
+	commentStats?: { expired: number; unknown: number; analyzed: number; outsideRegion?: number; unknownRegion?: number; priorRecipients?: number } | null;
 	aiSkipped?: number;
 	aiSplits?: number;
 	skipped?: number;

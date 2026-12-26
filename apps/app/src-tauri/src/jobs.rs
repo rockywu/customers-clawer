@@ -233,6 +233,8 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
         ("comment_days", "ALTER TABLE jobs ADD COLUMN comment_days INTEGER"),
         ("comment_regions", "ALTER TABLE jobs ADD COLUMN comment_regions TEXT"),
         ("video_ids", "ALTER TABLE jobs ADD COLUMN video_ids TEXT"),
+        ("search_progress", "ALTER TABLE jobs ADD COLUMN search_progress TEXT"),
+        ("search_cache", "ALTER TABLE jobs ADD COLUMN search_cache TEXT"),
         (
             "requested_target",
             "ALTER TABLE jobs ADD COLUMN requested_target INTEGER",
@@ -302,7 +304,7 @@ fn tombstone(db: &Connection, id: i64, queue_sync: bool) -> Result<(), String> {
         "UPDATE jobs SET deleted_at=unixepoch(),
           delete_retry=CASE WHEN ?2 AND acquisition_id IS NOT NULL AND attempt_id IS NOT NULL THEN 0 END,
           workflow_steps=0,workflow_ms=0,workflow_node=NULL,ai_wait=NULL,claim_nonce=NULL,claim_request=NULL,
-          requested_target=NULL,auto_search=NULL,
+          requested_target=NULL,auto_search=NULL,search_progress=NULL,search_cache=NULL,
           config=json_object('platform',platform,'mode',json_extract(config,'$.mode'),
            'source',json_extract(config,'$.source'),'target',json_extract(config,'$.target'),
            'channel','manual','keywords',json('[]'),'perVideo',1)
@@ -958,6 +960,17 @@ fn launch(
             // workflow's decisions as output for a different script version.
             tx.execute("UPDATE workflow_ai SET job=?,fingerprint='previous:'||request_id WHERE job=? AND result IS NULL",
                 params![id,previous.id]).map_err(|_|STORAGE)?;
+            // Only the confirmed replacement of this account's original task
+            // inherits completed video IDs. Never transfer AI output or pending work.
+            let cache: Option<String> = tx.query_row(
+                "SELECT json_extract(search_cache,'$.videos') FROM jobs
+                 WHERE id=? AND account_id=? AND owner=? AND platform=? AND deleted_at IS NULL",
+                params![previous.id,account_id,owner,platform.key()], |r|r.get(0),
+            ).map_err(|_| STORAGE)?;
+            if let Some(cache) = cache {
+                tx.execute("UPDATE jobs SET search_cache=json_object('videos',json(?),'inherited',1) WHERE id=?",
+                    params![cache,id]).map_err(|_| STORAGE)?;
+            }
             tombstone(&tx,previous.id,false)?;
         }
         tx.commit().map_err(|_| STORAGE)?;

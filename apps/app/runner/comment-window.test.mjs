@@ -28,6 +28,7 @@ test('缺失、未来和模糊时间不入选，只有同一作品的同一评�
   assert.equal(window.accept(comment,at-1),false);
   for(const time of [null,'昨天','3 天前']) assert.equal(window.accept({...comment,published:time},at),false);
   assert.equal(window.stats.unknown,1);
+  assert.equal(window.observedCount,1);
   assert.ok(window.accept(comment,at));
   assert.equal(window.stats.unknown,0);
   assert.equal(window.accept({...comment,item:'b',published:null},at),false);
@@ -36,6 +37,7 @@ test('缺失、未来和模糊时间不入选，只有同一作品的同一评�
   assert.ok(window.accept(missing,at,true));
   assert.equal(missing.published,published);
   assert.ok(window.accept(comment,at,true));
+  assert.equal(window.observedCount,3);
   assert.deepEqual(window.stats,{unknown:2,expired:0,analyzed:1,outsideRegion:0,unknownRegion:0});
 });
 

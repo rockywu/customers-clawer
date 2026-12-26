@@ -19,6 +19,7 @@ export function observeRecentDouyinResults(runtime: ChainRuntime, entry: string)
   const works = new Map<string, SearchWork | null>();
   const observed = new WeakMap<Request, number>();
   let generation = 0;
+  let confirmedEmpty = false;
   let active = true;
   const request = (value: Request) => {
     if (
@@ -61,6 +62,7 @@ export function observeRecentDouyinResults(runtime: ChainRuntime, entry: string)
       data = object(root.data);
     const rows = Array.isArray(root.data) ? root.data : (root.aweme_list ?? data.aweme_list);
     if (!Array.isArray(rows)) return;
+    confirmedEmpty = rows.length === 0 && (root.has_more ?? data.has_more) === 0;
     for (const row of rows) {
       const item = object(row),
         work = object(item.aweme_info ?? item);
@@ -99,8 +101,10 @@ export function observeRecentDouyinResults(runtime: ChainRuntime, entry: string)
   return {
     activate: () => {
       generation++;
+      confirmedEmpty = false;
       works.clear();
     },
+    empty: () => active && confirmedEmpty && !works.size,
     selected: async (item: string) => {
       const deadline = performance.now() + Math.max(0, Math.min(3000, runtime.remaining() - 1000));
       while (active && !works.has(item) && performance.now() < deadline) {

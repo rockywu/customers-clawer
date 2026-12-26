@@ -75,12 +75,31 @@ export function select(rows: Row[], decisions: Decision[], rules: Rule[]) {
   }
   return [...best.values()].sort((a, b) => rank(b.decision) - rank(a.decision));
 }
-export async function identify(host: Host, rows: Row[], hint?: string) {
+export async function identify(host: Host, rows: Row[], hint?: string, cache?: {
+  decision(c:Candidate): Decision|undefined;
+  analyzed(c:Candidate,d:Decision):void;
+  save():void;
+}) {
   const task = host.task!,
     ai = task.ai;
   rows = rows.filter((r) => clean(r.candidate.text) && host.eligible(r.candidate));
   if (!rows.length) return [];
-  host.report('正在分析客户需求');
-  const result = await host.ai('analyze', identifyRequest(ai, task.keywords, rows, hint));
-  return select(rows, result.decisions, ai.rules);
+  // A resumed page may return a different batch order. Match by original
+  // comment identity and text, not the model's batch-local index.
+  const decisions = rows.map(r => cache?.decision(r.candidate));
+  const fresh = rows.filter((_,i) => !decisions[i]);
+  if (fresh.length) {
+    host.report('正在分析客户需求');
+    const result = await host.ai('analyze', identifyRequest(ai, task.keywords, fresh, hint));
+    select(fresh,result.decisions,ai.rules);
+    let j = 0;
+    for (const [i,row] of rows.entries()) {
+      if (decisions[i]) continue;
+      const decision = result.decisions[j++];
+      decisions[i] = decision;
+      cache?.analyzed(row.candidate,decision);
+    }
+    cache?.save();
+  }
+  return select(rows, decisions.map((d,i)=>({...d!,index:i+1})), ai.rules);
 }

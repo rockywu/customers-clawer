@@ -4,7 +4,7 @@ import Avatar from '../Avatar.vue';
 import Icon from '../Icon.vue';
 import TaskEntry from '../TaskEntry.vue';
 import TaskState from '../TaskState.vue';
-import { MODES, PLATFORMS, TASK_STATES, progress, taskHref } from '../model';
+import { MODES, PLATFORMS, type Task, TASK_STATES, progress, taskHref } from '../model';
 import { taskAfter, taskScreening, taskTitle, taskWhen } from '../taskDisplay';
 import { useWorkspace } from '../useWorkspace';
 
@@ -22,6 +22,15 @@ const filteredTasks = computed(() => data.tasks.filter(task =>
 	(!filters.value.account || task.account === filters.value.account) &&
 	(!filters.value.entry || `${accounts.value[task.account]?.platform}/${task.mode}` === filters.value.entry),
 ).sort((first, second) => second.created - first.created || second.id - first.id));
+
+function sourceLabel(task: Task) {
+	const search = task.searchProgress;
+	if (search && task.state === 'running' && !search.ended) {
+		return `第 ${search.round} 轮 · ${search.index + 1}/${search.terms.length} · ${search.terms[search.index].term}`;
+	}
+	const terms = task.searchTerms;
+	return terms && terms.length > 1 ? `${terms[0]} 等 ${terms.length} 词` : task.source || '未记录来源';
+}
 
 function openRow(event: MouseEvent, id: number) {
 	if (!(event.target as HTMLElement).closest('a') && !window.getSelection()?.toString()) {
@@ -75,7 +84,7 @@ function openRow(event: MouseEvent, id: number) {
 					<td>
 						<div class="task-source">
 							<TaskEntry :mode="task.mode" :platform="accounts[task.account]?.platform" />
-							<span class="muted small ellipsis" :title="task.searchTerms?.join('、') || task.source">{{ task.searchTerms?.join('、') || task.source || '未记录来源' }}</span>
+							<span class="muted small ellipsis" :title="task.searchTerms?.join('、') || task.source">{{ sourceLabel(task) }}</span>
 							<span v-if="task.schedule" class="tag schedule-chip" :title="schedules[task.schedule]?.name">
 								<Icon name="clock" :size="11" /><span class="ellipsis">定时 · {{ schedules[task.schedule]?.name ?? '已删除的规则' }}</span>
 							</span>
@@ -112,7 +121,8 @@ function openRow(event: MouseEvent, id: number) {
 .task-time { white-space: nowrap; }
 .task-account { display: flex; align-items: center; gap: 9px; }
 .task-account > div, .task-source > * { min-width: 0; }
-.task-source { display: grid; gap: 4px; justify-items: start; }
+.task-source { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; justify-items: start; }
+.task-source > .ellipsis { max-width: 100%; }
 .task-table b.ellipsis { display: block; }
 .task-bar { margin-block: 5px 3px; }
 .task-bar i { background: var(--grad); }

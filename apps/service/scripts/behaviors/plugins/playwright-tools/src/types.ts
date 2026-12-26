@@ -150,6 +150,7 @@ export interface ChainDefinition {
     entry: string,
   ): {
     activate(): void;
+    empty?(): boolean;
     selected(item: string): Promise<SearchWork | undefined>;
     dispose(): void;
   };

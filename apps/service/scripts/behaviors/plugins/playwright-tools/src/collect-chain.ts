@@ -87,6 +87,23 @@ const countdownPhases: Partial<Record<keyof typeof collectionPacing, CollectionW
   listRestored: '已返回列表',
 };
 
+// Optional for JSON keyword tasks. The host owns the job-wide checkpoint.
+export interface SearchTurn {
+  start():void;
+  yieldTurn():boolean;
+  rotate(reason:string):void;
+  action(label:string):void;
+  emptyList():void;
+  skip(id:string):boolean;
+  begin(id:string):void;
+  observe(candidate:Candidate):boolean;
+  eligible(candidate:Candidate):void;
+  page(eligible:boolean):void;
+  videoLimit():string;
+  finish(id:string, reason:string):void;
+  defer(id:string):void;
+}
+
 async function collectChainAttempt(
   chain: ChainDefinition,
   runtime: ChainRuntime,
@@ -96,6 +113,8 @@ async function collectChainAttempt(
     scans: number;
     target: number;
     untilTarget?: boolean;
+    turn?: SearchTurn;
+    pendingDrafts?:()=>boolean;
     commentKeywords?: string[];
     selectBatch?: (rows: {candidate:Candidate;source:SourcePath}[])=>Promise<{candidate:Candidate;source:SourcePath}[]>;
     skippedWork?: (reason: string) => void;
@@ -144,6 +163,9 @@ async function collectChainAttempt(
   };
   let actions = recovery.actions;
   const continuous = limits.untilTarget === true;
+  const turn = limits.turn;
+  if (turn && (!continuous || chain.mode !== 'keyword' || !limits.selectBatch || limits.videoCommenting))
+    throw Error('SCRIPT_INVALID');
   const itemStageBudget = () =>
     chain.itemStageBudgetMs
       ? Math.max(1, Math.min(chain.itemStageBudgetMs, runtime.remaining()))
@@ -315,7 +337,7 @@ async function collectChainAttempt(
     source: string;
     title: string;
     counts: ReturnType<typeof commentCounts>;
-    pagination?: CommentPagination;
+    pagination?: CommentPagination<boolean>;
     hostedGeneration?: object;
   };
   const requests = new WeakMap<Request, Selection>();
@@ -364,6 +386,7 @@ async function collectChainAttempt(
     if (!candidate.id || !candidate.subject || candidate.item !== content.item)
       return;
     if (!permittedPlatformUrl(chain.platform, candidate.profile)) return;
+    if (turn && !turn.observe(candidate)) return;
     // Resolve timestamps before deduplication. A later response may supply
     // the original time for an initially undated comment.
     const allowed = !batch || (!!candidate.text.trim() && batch.allow(candidate));
@@ -391,6 +414,7 @@ async function collectChainAttempt(
       overflowedItems.add(content.item);
       return;
     }
+    turn?.eligible(candidate);
     seen.add(key);
     if (continuous && seen.size > 2048) seen.delete(seen.values().next().value!);
     const source: SourcePath = {
@@ -568,15 +592,18 @@ async function collectChainAttempt(
                 });
             }
           }
+          const queuedBefore = queue.length;
           for (const candidate of candidates) {
             if (provenance.pagination && (candidate.parent || candidate.root)) continue;
             enqueue(candidate, provenance);
           }
-          provenance.pagination?.observe(
+          const pages = provenance.pagination?.observe(
             url.searchParams.get('cursor'),
             envelope.cursor ?? data.cursor,
             envelope.has_more ?? data.has_more,
+            queue.length > queuedBefore,
           );
+          for (const usable of pages ?? []) turn?.page(usable);
           if (!observedCommentItems.has(item)) limits.collectedVideo?.(item);
           observedCommentItems.add(item);
         } else if (selected) {
@@ -820,6 +847,7 @@ async function collectChainAttempt(
       )
         throw new Error('PLATFORM_SOURCE_INVALID');
     } else {
+      turn?.action('核验搜索结果');
       searchResults = chain.observeSearchResults?.(runtime, entry);
       let input = page.locator(chain.search);
       const pacing = chain.id === 'douyin.keyword' ? runtime.keywordSearch : undefined;
@@ -959,6 +987,7 @@ async function collectChainAttempt(
     }
     enter('list');
     const visited = new Set(progress.items);
+    let unchanged = 0;
     const deferred = new Set<string>();
     let consecutiveSkips = 0;
     async function skipWork(item:string,reason:string,restore:()=>Promise<void>) {
@@ -976,6 +1005,7 @@ async function collectChainAttempt(
       await check();
       if (failure) throw failure;
       deferred.add(item);
+      turn?.defer(item);
       actions++;
       limits.skippedWork!(reason);
       if (++consecutiveSkips >= 3) throw Error('PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED');
@@ -986,11 +1016,17 @@ async function collectChainAttempt(
       index++
     ) {
       await check();
+      if (turn?.yieldTurn()) return progress;
       if (index === 0) await observeList('initial');
+      turn?.action('读取作品列表');
       const cards = page.locator(chain.cards),
         card = cards.nth(index);
       if (index === 0) await waitForRule('cards', cards);
       if (index === 0 && (await operation(cards.count())) === 0) {
+        if (turn && searchResults?.empty?.()) {
+          turn.emptyList();
+          return progress;
+        }
         try {
           await card.waitFor({
             state: 'attached',
@@ -1001,6 +1037,10 @@ async function collectChainAttempt(
           signal.throwIfAborted();
           if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
           await observeList('first-card-timeout');
+          if (turn && searchResults?.empty?.()) {
+            turn.emptyList();
+            return progress;
+          }
           // A profile's shell can arrive before its asynchronous work list.
           // An unobserved list must not be accepted as an exhausted source.
           return finish('LIST_UNCONFIRMED');
@@ -1014,6 +1054,15 @@ async function collectChainAttempt(
         await pauseInteraction(runtime, 1000, 2000);
         if ((await operation(cards.count())) <= before) {
           await observeList('viewport-stalled');
+          if (turn && before > 0 && !deferred.size) {
+            // Yield after two unchanged views. This is not proof of exhaustion.
+            if (++unchanged >= 2) {
+              turn.rotate('连续两次滚动未发现新视频');
+              return progress;
+            }
+            index--;
+            continue;
+          }
           // No authoritative end marker is available: one unchanged viewport
           // is an observation gap, never proof that the source is exhausted.
           return finish(
@@ -1025,6 +1074,7 @@ async function collectChainAttempt(
           );
         }
       }
+      unchanged = 0;
       const links = chain.cardSource
         ? []
         : await operation(
@@ -1060,7 +1110,7 @@ async function collectChainAttempt(
       const item = link ? chain.item(link) : null;
       if (!link || !item || !permittedPlatformUrl(chain.platform, link))
         throw new Error('PLATFORM_SOURCE_INVALID');
-      if (visited.has(item) || deferred.has(item) || (pendingVideo && item !== pendingVideo)) {
+      if (turn?.skip(item) || visited.has(item) || deferred.has(item) || (pendingVideo && item !== pendingVideo)) {
         await restoreUnlinked();
         continue;
       }
@@ -1097,6 +1147,8 @@ async function collectChainAttempt(
           }
         : null;
       const title = openedUnlinked?.title ?? (await card.innerText({ timeout: 1500 })).trim();
+      turn?.action('打开作品');
+      turn?.begin(item);
       readIssue = '';
       enter('comments');
       selected = {
@@ -1104,7 +1156,7 @@ async function collectChainAttempt(
         source: collectedSourceUrl(chain, link).href,
         title,
         counts: commentCounts(),
-        ...(chain.commentPagination ? { pagination: new CommentPagination() } : {}),
+        ...(chain.commentPagination ? { pagination: new CommentPagination<boolean>() } : {}),
       };
       if (openedUnlinked?.initialComments) {
         const first = openedUnlinked.initialComments;
@@ -1150,6 +1202,7 @@ async function collectChainAttempt(
       await pauseCollection('workOpened');
       await openedUnlinked?.check();
       if (chain.commentButton && !openedUnlinked?.initialComments) await waitForRule('commentButton', page.locator(chain.commentButton).filter({visible: true}));
+      turn?.action('核验评论区');
       const openComments =
         openedUnlinked?.openComments ?? (() => chain.openComments!(runtime, item));
       if (
@@ -1235,6 +1288,7 @@ async function collectChainAttempt(
           ...(emptyPanel ? { empty_panel_confirmed: true } : {}),
         });
       const paginating = !emptyPanel && !!((chain.commentPagination && current.pagination) || hosted);
+      let visitReason = emptyPanel ? '无评论' : '';
       await drain(!paginating);
       if (paginating) {
         const pagination = hosted?.pages ?? current.pagination!;
@@ -1244,6 +1298,7 @@ async function collectChainAttempt(
         while (
           !pagination.complete &&
           !pagination.limitReached &&
+          !(turn && observedCommentItems.has(item) && (visitReason = turn.videoLimit())) &&
           scrolls < 80 &&
           stalled < 3 &&
           runtime.remaining() > 6500 &&
@@ -1255,6 +1310,7 @@ async function collectChainAttempt(
         ) {
           await check();
           await openedUnlinked?.check();
+          turn?.action('滚动评论区');
           const before = pagination.pages;
           const scrolled = await operation(
             (hosted
@@ -1272,6 +1328,10 @@ async function collectChainAttempt(
           if (failure) throw failure;
           await drain(false);
           stalled = pagination.pages > before ? 0 : stalled + 1;
+          if (turn && stalled >= 2 && observedCommentItems.has(item) && pagination.pages > 0 && !readIssue) {
+            visitReason = '连续两次滚动无新增评论';
+            break;
+          }
           if (!scrolled && stalled >= 3) break;
         }
         console.info(
@@ -1290,7 +1350,14 @@ async function collectChainAttempt(
         );
         // Flush only within this verified work. Never carry a partial batch
         // to the next video, including when the pagination limit is reached.
-        if (batch && (pagination.complete || pagination.limitReached || stalled >= 3 || scrolls >= 80) &&
+        if (turn && visitReason) {
+          // Freeze intake before draining the last partial batch. Outstanding
+          // handlers must not attach new comments to this or a later visit.
+          selected = null;
+          await Promise.all(work);
+          if (failure) throw failure;
+        }
+        if (batch && (visitReason || pagination.complete || pagination.limitReached || stalled >= 3 || scrolls >= 80) &&
             observedCommentItems.has(item) && runtime.remaining() > 6500) {
           await drain();
         }
@@ -1299,7 +1366,7 @@ async function collectChainAttempt(
           return finish('SCAN_LIMIT');
         if (!continuous && actions >= limits.actions && !pagination.complete)
           return finish('ACTION_LIMIT');
-        if (!pagination.complete && !pagination.limitReached) {
+        if (!visitReason && !pagination.complete && !pagination.limitReached) {
           if (
             limits.videoCommenting?.continueAfterCommentStall &&
             openedUnlinked &&
@@ -1426,6 +1493,16 @@ async function collectChainAttempt(
       if (!workConfirmed || queue.length || overflowedItems.has(item)) {
         return finish(!workConfirmed ? 'COMMENTS_UNCONFIRMED' : 'BUDGET_EXHAUSTED');
       }
+      if (turn) {
+        await check();
+        if (limits.pendingDrafts?.()) throw Error('WORKFLOW_REVIEW_REQUIRED');
+        if (readIssue && !current.pagination?.complete) {
+          deferred.add(item);
+          turn.defer(item);
+        }
+        else turn.finish(item,visitReason || '已处理');
+        if (turn.yieldTurn()) return progress;
+      }
       visited.add(item);
       consecutiveSkips = 0;
       progress.processedItems = (progress.processedItems ?? 0) + 1;
@@ -1453,6 +1530,7 @@ async function collectChainAttempt(
         continue;
       }
       if (chain.mode === 'keyword') runtime.searchContext?.(entry);
+      turn?.action('返回搜索列表');
       if (restore) await operation(restore(), itemStageBudget(), 'item-restore');
       else await operation(page.keyboard.press('Escape'));
       await pauseCollection('listRestored', [500, 1500]);

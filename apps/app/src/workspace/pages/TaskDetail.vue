@@ -132,7 +132,7 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 				<div class="hud-label">已读{{ task.mode === 'live' ? '弹幕' : '评论' }}</div>
 				<strong class="hud-value">{{ task.reads }}</strong>
 				<div v-if="task.commentDays" class="small muted">
-					近 {{ task.commentDays }} 天<template v-if="task.commentStats"> · 本轮超期 {{ task.commentStats.expired }} · 时间不明 {{ task.commentStats.unknown }} · AI 分析 {{ task.commentStats.analyzed }}</template>
+					近 {{ task.commentDays }} 天<template v-if="task.commentStats"> · 本次运行超期 {{ task.commentStats.expired }} · 时间不明 {{ task.commentStats.unknown }} · AI 分析 {{ task.commentStats.analyzed }}<template v-if="task.commentStats.priorRecipients"> · 跳过已发送或待核实客户 {{ task.commentStats.priorRecipients }} 人</template></template>
 				</div>
 				<div v-if="task.commentRegions?.length" class="small muted">
 					属地 {{ task.commentRegions.length > 3 ? task.commentRegions.length + ' 个地区' : task.commentRegions.join('、') }}<template v-if="task.commentStats"> · 不符 {{ task.commentStats.outsideRegion ?? 0 }} · 不明 {{ task.commentStats.unknownRegion ?? 0 }}</template>
@@ -155,6 +155,32 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 			</section>
 		</div>
 
+		<section v-if="task.searchProgress" class="card task-panel search-progress">
+			<header><Icon name="search" :size="17" /><h3>搜索词进度</h3>
+				<span class="small muted">{{ task.searchProgress.ended || ('第 ' + task.searchProgress.round + ' 轮') }}</span>
+			</header>
+			<p v-if="task.searchProgress.action && !task.searchProgress.ended && task.state !== 'done'" class="small muted term-action">
+				最近采集步骤 · {{ task.searchProgress.action }}
+			</p>
+			<div class="term-scroll" tabindex="0" role="region" aria-label="各搜索词的采集结果">
+				<table>
+					<thead><tr><th>搜索词</th><th>执行次数</th><th>视频</th><th>跳过重复</th><th>已读</th><th>AI 分析</th><th>获客</th><th title="不含等待 AI 和人工验证的时间">采集用时</th><th>进度</th></tr></thead>
+					<tbody>
+						<tr v-for="(row, i) in task.searchProgress.terms" :key="row.term">
+							<th scope="row">{{ row.term }}</th>
+							<td>{{ row.turns }}</td><td>{{ row.videos }}</td><td>{{ row.duplicates }}</td>
+							<td>{{ row.reads }}</td><td>{{ row.analyzed }}</td><td>{{ row.saved }}</td>
+							<td>{{ Math.floor(row.ms / 60000) }}分{{ Math.floor(row.ms / 1000) % 60 }}秒</td>
+							<td><strong v-if="i === task.searchProgress.index && task.state === 'running' && !task.searchProgress.ended">{{ task.aiWait ? '等待 AI' : '当前搜索词' }}</strong>
+								<template v-else>{{ row.last || (row.turns ? '已执行' : '尚未执行') }}</template></td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+			<details v-if="task.searchProgress.events.length" class="small muted"><summary>最近的视频处理与换词记录</summary>
+				<p v-for="(event, i) in task.searchProgress.events.slice().reverse()" :key="i">{{ event }}</p>
+			</details>
+		</section>
 		<div class="task-panels">
 			<section class="card task-panel">
 				<header><Icon :name="task.mode === 'live' ? 'live' : 'radar'" :size="17" /><h3>{{ task.mode === 'live' ? '直播雷达' : '扫描雷达' }}</h3></header>
@@ -254,4 +280,15 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 .task-configs > * { flex: 1 1 300px; }
 @media (max-width: 1050px) { .task-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); } .task-panel:last-child { grid-column: 1 / -1; } }
 @media (max-width: 720px) { .task-heading { flex-wrap: wrap; } .task-heading-copy { flex-basis: 75%; } .task-panels { grid-template-columns: minmax(0, 1fr); } }
+</style>
+
+<style scoped>
+.search-progress { min-width: 0; }
+.term-action { padding: 0 16px; }
+.term-scroll { overflow-x: auto; }
+.term-scroll table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.term-scroll th, .term-scroll td { padding: 9px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.term-scroll th:first-child, .term-scroll :is(th,td):last-child { text-align: left; white-space: normal; min-width: 8em; overflow-wrap: anywhere; }
+.search-progress details { padding: 12px 16px; }
+.search-progress summary { cursor: pointer; }
 </style>

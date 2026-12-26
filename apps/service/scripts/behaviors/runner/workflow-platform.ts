@@ -2,7 +2,7 @@ import { crawlers } from './platforms.mjs';
 import { observeLiveOwner } from './kuaishou-live-owner.js';
 export { verificationWait } from './verification-wait.js';
 import type { Page, Response } from 'playwright';
-import { collectChain, object, readRecoveryBody, type ChainDefinition } from 'playwright-tools/runtime';
+import { collectChain, object, readRecoveryBody, type SearchTurn, type ChainDefinition } from 'playwright-tools/runtime';
 import { authorizationUrls } from './identity.js';
 import { account } from './account.js';
 import { searchTerm } from './search-term.js';
@@ -56,6 +56,12 @@ export function observeLegacyRegions(page: Page, mode: 'keyword'|'peer') {
 }
 
 type WorkflowHost = VerificationHost & {
+  turn?:SearchTurn & {
+    recover(code:string):'stop'|'rebuild'|'next';
+    decision(c:Row['candidate']):Decision|undefined;
+    analyzed(c:Row['candidate'],d:Decision):void;
+    save():void;
+  };
   skippedWork(reason:string):void;
   collectedVideo(id:string):void;
   commentBatch?: {
@@ -102,6 +108,7 @@ function stream(host: WorkflowHost, chain: ChainDefinition, term: string, waits?
     await host.check();
     signal.throwIfAborted();
   };
+  host.turn?.start();
   const producer = collectChain(
     chain,
     {page: host.page, signal, check, remaining: host.remaining,
@@ -109,6 +116,8 @@ function stream(host: WorkflowHost, chain: ChainDefinition, term: string, waits?
       keywordSearch: waits && chain.id === 'douyin.keyword' ? {...waits, report: host.report, recheckOwner: host.recheckOwner} : undefined},
     term,
     {
+      turn:host.turn,
+      pendingDrafts:host.pendingDrafts,
       skippedWork:host.skippedWork,
       collectedVideo:host.collectedVideo,
       commentBatch:host.commentBatch,
@@ -196,19 +205,34 @@ export function browserWorkflow(host: WorkflowHost) {
   async function peek() {
     while (!ended) {
       let exhausted = false;
+      let rebuild = false;
       if (!keywordChain || host.savedCount() < host.termLimit() || host.pendingDrafts()) {
         if (pending?.length) return pending;
         try {
           pending = await feed!.take();
           if (pending?.length) return pending;
         } catch (error) {
-          if (!keywordChain || host.pendingDrafts() || !host.drainedSource(error)) throw error;
-          if (host.savedCount() >= task!.target) throw error;
+          if (!keywordChain || host.pendingDrafts() || host.savedCount() >= task!.target) throw error;
+          if (!host.drainedSource(error)) {
+            // Only re-enter collection, never a draft, delivery or unknown write.
+            if (!host.turn || !(error instanceof Error) || task!.ai.send) throw error;
+            await host.check();
+            await host.recheckOwner();
+            const recovery = host.turn.recover(error.message);
+            if (recovery==='stop') throw error;
+            rebuild = recovery==='rebuild';
+            host.report(rebuild ? '正在重新核验搜索列表' : '当前词暂时不可读，准备换词');
+          }
         }
-        if (!keywordChain || host.pendingDrafts()) break;
+        if (host.pendingDrafts()) throw Error('WORKFLOW_REVIEW_REQUIRED');
+        if (!keywordChain) break;
         exhausted = true;
       }
-      const next = host.nextSearchTerm(exhausted);
+      if (exhausted && host.turn) {
+        await host.check();
+        await host.recheckOwner();
+      }
+      const next = rebuild ? term : host.nextSearchTerm(exhausted);
       if (!next) {
         if (exhausted) throw Error('INSUFFICIENT');
         break;
@@ -361,7 +385,7 @@ export function browserWorkflow(host: WorkflowHost) {
         else fresh.push(row);
       }
       const remaining = Math.max(0,host.termLimit() - host.savedCount());
-      const selected = remaining ? await identify(host,fresh,instruction) : [];
+      const selected = remaining ? await identify(host,fresh,instruction,host.turn) : [];
       const found = [...recovered,...selected.slice(0,remaining)];
       for (const match of found) matches.add(match);
       return output('ok','matches',found);

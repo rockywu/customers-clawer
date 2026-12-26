@@ -34,6 +34,10 @@ export class CommentWindow {
     this.duration = days * 86400000;
   }
 
+  get observedCount() {
+    return this.seen.size;
+  }
+
   accept(comment:TimedComment, now=Date.now(), analyzing=false) {
     const key = JSON.stringify([comment.item,comment.id]);
     const entry:Evidence = this.seen.get(key) ?? {};

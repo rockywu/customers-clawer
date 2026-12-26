@@ -1,0 +1,237 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {SearchProgress} from './dist/search-progress.js';
+
+const terms = ['早教中心','幼儿托育','亲子早教'];
+function job(words=terms) {
+  let snapshot = [null,null];
+  return () => new SearchProgress(words,...snapshot,(state,cache)=>{snapshot=[state,cache]});
+}
+function finish(turn,id) {
+  assert.equal(turn.skip(id),false);
+  turn.begin(id);
+  turn.finish(id,'已处理');
+}
+test('两条没有可送审评论的视频即换词，零入库进度可恢复',()=>{
+  const restore=job();
+  const t=restore();
+  t.start();
+  finish(t,'1');
+  assert.equal(t.yieldTurn(),false);
+  finish(t,'2');
+  assert.ok(t.yieldTurn());
+  assert.equal(t.advance(),terms[1]);
+  const next=restore();
+  assert.equal(next.current.term,terms[1]);
+  assert.ok(next.skip('1'));
+  assert.ok(next.skip('2'));
+  assert.equal(next.current.duplicates,2);
+  assert.equal(job()().skip('1'),false);
+});
+test('单视频只计一百条不同评论，两页无候选时提前结束，未完成的视频可再次处理',()=>{
+  const restore=job();
+  const t=restore();
+  t.begin('a');
+  for(let i=0;i<100;i++) assert.ok(t.observe({item:'a',id:String(i)}));
+  assert.ok(t.observe({item:'a',id:'1'}));
+  assert.equal(t.observe({item:'a',id:'100'}),false);
+  assert.equal(t.reads,100);
+  assert.match(t.videoLimit(),/100/);
+  t.save();
+  const resumed=restore();
+  assert.equal(resumed.skip('a'),false);
+  resumed.begin('a');
+  assert.ok(resumed.observe({item:'a',id:'1'}));
+  assert.equal(resumed.reads,100);
+  assert.equal(resumed.videoLimit(),'');
+  for(let i=0;i<100;i++) assert.ok(resumed.observe({item:'a',id:String(i)}));
+  assert.match(resumed.videoLimit(),/100/);
+  assert.equal(resumed.reads,100);
+  resumed.finish('a','已处理');
+  resumed.begin('b');
+  resumed.page(false);
+  resumed.page(true);
+  resumed.page(false);
+  assert.equal(resumed.videoLimit(),'');
+  resumed.page(false);
+  assert.match(resumed.videoLimit(),/两页/);
+});
+test('视频数到达轮换上限时有客户也推进，任务总量独立于单词',()=>{
+  const t=job()();
+  for(const id of ['1','2','3']){
+    t.begin(id);
+    t.observe({item:id,id:'c'});
+    t.eligible({item:id,id:'c'});
+    t.added(id);
+    t.finish(id,'已处理');
+  }
+  assert.equal(t.current.saved,3);
+  assert.equal(t.yieldTurn(),true);
+  assert.equal(t.advance(),terms[1]);
+  assert.equal(t.yieldTurn(),false);
+});
+test('连续两轮没有新视频才结束，重复前缀不能永远阻挡新结果',()=>{
+  const t=job(['A','B'])();
+  // Complete ten videos across several productive turns before B finds them.
+  for (let i=0;i<10;i++) {
+    const id=String(i);
+    t.begin(id);
+    t.observe({item:id,id:'c'});
+    t.eligible({item:id,id:'c'});
+    t.added(id);
+    t.finish(id,'已处理');
+    if (t.yieldTurn()) {
+      assert.equal(t.advance(),'B');
+      assert.equal(t.advance(),'A');
+    }
+  }
+  assert.equal(t.advance(),'B');
+  for(let i=0;i<10;i++) assert.ok(t.skip(String(i)));
+  assert.ok(t.yieldTurn());
+  assert.equal(t.advance(),'A');
+  for(let i=0;i<10;i++) assert.ok(t.skip(String(i)));
+  assert.equal(t.yieldTurn(),false);
+  assert.equal(t.advance(),'B');
+  assert.equal(t.advance(),'A');
+  assert.equal(t.advance(),'B');
+  assert.equal(t.advance(),undefined);
+  assert.match(t.state.ended,/没有新视频/);
+});
+test('已有视频统计不能当完成标记，跨脚本仅继承已完成视频',()=>{
+  let cache;
+  const save=new SearchProgress(terms,null,null,(_,value)=>{cache=value});
+  finish(save,'a');
+  save.begin('b');
+  const changed=new SearchProgress(terms,null,JSON.stringify({videos:JSON.parse(cache).videos,inherited:1}),()=>{});
+  assert.ok(changed.skip('a'));
+  assert.equal(changed.skip('b'),false);
+  assert.equal(changed.reads,0);
+});
+test('R1 五词两轮均有新视频，零获客仍然进入第三轮并跳过全部旧作品',()=>{
+  const restore=job(['A','B','C','D','E']);
+  const t=restore();
+  for(let i=0;i<10;i++){
+    t.start();
+    finish(t,String(2*i));
+    finish(t,String(2*i+1));
+    assert.equal(t.advance(),'BCDEA'[i%5]);
+  }
+  const next=restore();
+  assert.equal(next.state.round,3);
+  assert.equal(next.state.ended,'');
+  for(let i=0;i<20;i++) assert.equal(next.skip(String(i)),true);
+});
+test('R3 所有词都有可靠空结果才可提前结束，手动继续保留旧视频',()=>{
+  const restore=job(['A','B']);
+  const t=restore();
+  finish(t,'1');
+  t.advance();
+  t.emptyList();
+  assert.equal(t.advance(),'A');
+  t.emptyList();
+  assert.equal(t.advance(),'B');
+  t.emptyList();
+  assert.equal(t.advance(),undefined);
+  assert.match(t.state.ended,/没有结果/);
+  const next=restore();
+  assert.ok(next.skip('1'));
+  assert.equal(next.state.ended,'');
+});
+test('J4 同一视频在本次执行中跨词只补读一次，失败不得当完成或未达标',()=>{
+  const restore=job(['A','B']);
+  const t=restore();
+  for(let i=0;i<2;i++){
+    assert.equal(t.skip('v'),false);
+    t.begin('v');
+    t.defer('v');
+    t.advance();
+  }
+  assert.equal(t.skip('v'),true);
+  assert.equal(t.current.duplicates,0);
+  for(let i=0;i<3;i++) t.advance();
+  assert.throws(()=>t.advance(),/COMMENTS_UNCONFIRMED/);
+  assert.equal(t.state.ended,'');
+  assert.equal(restore().skip('v'),false);
+});
+test('J5 列表异常每词每轮只重建一次，全部失败不可报空结果',()=>{
+  const restore=job(['A','B']);
+  const t=restore();
+  const code='PLATFORM_COLLECTION_LIST_UNCONFIRMED';
+  assert.equal(t.recover(code),'rebuild');
+  const next=restore();
+  assert.equal(next.recover(code),'next');
+  assert.equal(next.advance(),'B');
+  assert.equal(next.recover(code),'rebuild');
+  assert.equal(next.recover(code),'next');
+  assert.throws(()=>next.advance(),/LIST_UNCONFIRMED/);
+  assert.equal(next.state.ended,'');
+});
+test('J6 未知错误、身份改变、验证、待处理草稿或写入结果不明不自动恢复',()=>{
+  const t=job()();
+  for(const code of ['CHANGED','PLATFORM_SOURCE_INVALID','PLATFORM_SOURCE_IDENTITY_MISMATCH',
+      'PLATFORM_VERIFICATION_REQUIRED','AI_UNKNOWN','STOP','LEASE_LOST','PLATFORM_SEND_RESULT_UNKNOWN','OTHER'])
+    assert.equal(t.recover(code),'stop');
+  t.recoverDraft('v');
+  assert.equal(t.recover('PLATFORM_COLLECTION_LIST_UNCONFIRMED'),'stop');
+});
+test('重启后沿用已用时间，每词三分钟、单视频一分钟，暂停不消耗预算',()=>{
+  const t=job()();
+  t.start();
+  t.pause();
+  t.state.turnMs=120000;
+  t.begin('a');
+  t.state.turnMs+=60000;
+  assert.match(t.videoLimit(),/60 秒/);
+  t.finish('a','单个视频已采集 60 秒');
+  assert.ok(t.yieldTurn());
+  assert.match(t.state.reason,/3 分钟/);
+  assert.equal(t.advance(),terms[1]);
+  assert.equal(t.state.turnMs,0);
+  assert.equal(t.running,false);
+});
+test('刚开始就停止，不增加执行次数，已过轮换时间仍可找回未完成的草稿视频',()=>{
+  const restore=job();
+  restore().start();
+  const t=restore();
+  t.start();
+  assert.equal(t.current.turns,1);
+  t.state.turnMs=180001;
+  t.recoverDraft('2');
+  assert.equal(t.yieldTurn(),false);
+  assert.equal(t.skip('1'),true);
+  assert.equal(t.skip('2'),false);
+  assert.throws(()=>t.advance(),/WORKFLOW_REVIEW_REQUIRED/);
+  t.begin('2');
+  t.page(false);
+  t.page(false);
+  assert.equal(t.videoLimit(),'');
+  t.finish('2','已处理');
+  assert.ok(t.yieldTurn());
+});
+test('进度只能用于原顺序的搜索词，不能换词套用',()=>{
+  const t=job()();
+  const [state,cache]=t.snapshot();
+  assert.throws(()=>new SearchProgress([...terms].reverse(),state,cache,()=>{}),/INVALID_JOB/);
+});
+test('旧任务没有完整视频记录，保留原已读基数，新统计在续跑后仍可累加',()=>{
+  const restore=job();
+  const t=restore();
+  t.state.previousReads=663;
+  t.begin('a');
+  assert.ok(t.observe({item:'a',id:'1'}));
+  t.save();
+  const next=restore();
+  next.begin('a');
+  assert.ok(next.observe({item:'a',id:'1'}));
+  assert.ok(next.observe({item:'a',id:'2'}));
+  assert.equal(next.current.reads,2);
+  assert.equal(next.reads,665);
+});
+test('同一个视频反复出现在同一屏只计一次重复，不会误触高重复率换词',()=>{
+  const t=job()();
+  finish(t,'1');
+  t.advance();
+  for(let i=0;i<12;i++) assert.equal(t.skip('1'),true);
+  assert.equal(t.current.duplicates,1);
+  assert.equal(t.yieldTurn(),false);
+});

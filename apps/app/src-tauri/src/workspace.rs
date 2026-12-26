@@ -762,6 +762,14 @@ fn decide_ai(db: &Connection, id: i64, event: &str, retry: bool) -> Result<(), S
     }
     Ok(())
 }
+fn observed_reads(reported: i64, stats: &Value) -> i64 {
+    let filtered = ["expired", "unknown", "analyzed", "outsideRegion", "unknownRegion"]
+        .iter()
+        .filter_map(|key| stats[*key].as_i64())
+        .fold(0_i64, i64::saturating_add);
+    reported.max(filtered)
+}
+
 fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String> {
     let db = jobs::open(store)?;
     jobs::reconcile_closed(&db, store, workers)?;
@@ -778,7 +786,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
     let mut stmt=db.prepare("SELECT id,account_id,config,state,stage,reads,created,script_version,schedule_id,acquisition_id,
         deleted_at IS NOT NULL,delete_retry IS NOT NULL,workflow_revision,worker_exited,workflow_node,json_extract(diagnostic,'$.code'),
         CASE WHEN state='running' AND worker_exited=0 AND json_extract(ai_wait,'$.decision') IS NULL THEN ai_wait END,skipped,skip_reason,
-        requested_target,auto_search,json_extract(diagnostic,'$.aiSkipped'),json_extract(diagnostic,'$.aiSplits'),json_array_length(video_ids),json_extract(diagnostic,'$.commentStats'),comment_days,comment_regions
+        requested_target,auto_search,json_extract(diagnostic,'$.aiSkipped'),json_extract(diagnostic,'$.aiSplits'),json_array_length(video_ids),json_extract(diagnostic,'$.commentStats'),comment_days,comment_regions,search_progress
         FROM jobs WHERE account_id IS NOT NULL ORDER BY id DESC").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     while let Some(r) = rows.next().map_err(|_| STORE)? {
@@ -787,7 +795,10 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
         let config: Option<String> = r.get(2).map_err(|_| STORE)?;
         let raw_state: String = r.get(3).map_err(|_| STORE)?;
         let stage: String = r.get(4).map_err(|_| STORE)?;
-        let reads: i64 = r.get(5).map_err(|_| STORE)?;
+        let stats = r.get::<_, Option<String>>(24).map_err(|_| STORE)?
+            .map(|s| serde_json::from_str::<Value>(&s)).transpose().map_err(|_| STORE)?
+            .unwrap_or(Value::Null);
+        let reads = observed_reads(r.get(5).map_err(|_| STORE)?, &stats);
         let created: i64 = r.get(6).map_err(|_| STORE)?;
         let version: Option<i64> = r.get(7).map_err(|_| STORE)?;
         let schedule: Option<String> = r.get(8).map_err(|_| STORE)?;
@@ -836,8 +847,9 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                     "target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
                     "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition,
                     "aiSkipped":r.get::<_,Option<i64>>(21).map_err(|_|STORE)?.unwrap_or_default(),
-                    "commentStats":r.get::<_,Option<String>>(24).map_err(|_|STORE)?
-                        .map(|s|serde_json::from_str::<Value>(&s)).transpose().map_err(|_|STORE)?,
+                    "commentStats":stats,
+                    "searchProgress":r.get::<_,Option<String>>(27).map_err(|_|STORE)?
+                        .map(|s| serde_json::from_str::<Value>(&s)).transpose().map_err(|_|STORE)?,
                     "videos":r.get::<_,Option<i64>>(23).map_err(|_|STORE)?,
                     "aiSplits":r.get::<_,Option<i64>>(22).map_err(|_|STORE)?.unwrap_or_default(),
                     "skipped":r.get::<_,i64>(17).map_err(|_|STORE)?,"skipReason":r.get::<_,Option<String>>(18).map_err(|_|STORE)?,"aiWait":wait,"workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.as_deref().is_some_and(|v| !v.starts_with("local:")) && draft.ai.as_ref().is_some_and(|ai|!ai.send) && exited && schedule.is_none() && matches!(state,"failed"|"stopped")}));
@@ -963,6 +975,15 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stopped_task_counts_include_the_last_filtered_page() {
+        // Local task 77 stopped between filtering and its progress event.
+        let stats = json!({"expired":662,"unknown":0,"analyzed":0,"outsideRegion":1,"unknownRegion":0});
+        assert_eq!(observed_reads(653, &stats), 663);
+        assert_eq!(observed_reads(700, &stats), 700);
+        assert_eq!(observed_reads(653, &Value::Null), 653);
+    }
 
     #[test]
     fn profile_roundtrips_through_form_schedule_and_task() {

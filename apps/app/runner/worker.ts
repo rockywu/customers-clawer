@@ -1,3 +1,4 @@
+import { SearchProgress } from './search-progress.js';
 import { searchRounds, drainedSource } from './search-rounds.js';
 import { taskPreview } from './preview.js';
 import { deliveryLedger } from './delivery-ledger.js';
@@ -36,7 +37,7 @@ const [directory, job] = process.argv.slice(2);
 const db = new DatabaseSync(join(directory, 'collection.sqlite'));
 db.exec('PRAGMA busy_timeout = 3000');
 const row = db
-  .prepare("SELECT platform, config, owner, account_id, schedule_id, workflow_sha, workflow_revision, root_job, attempt_id, comment_days, comment_regions, video_ids, json_extract(diagnostic,'$.aiSkipped') AS ai_skipped, json_extract(diagnostic,'$.aiSplits') AS ai_splits FROM jobs WHERE id=? AND state='running'")
+  .prepare("SELECT platform, config, owner, account_id, schedule_id, workflow_sha, workflow_revision, root_job, attempt_id, comment_days, comment_regions, video_ids, reads, search_progress, search_cache, json_extract(diagnostic,'$.commentStats') AS previous_stats, json_extract(diagnostic,'$.aiSkipped') AS ai_skipped, json_extract(diagnostic,'$.aiSplits') AS ai_splits FROM jobs WHERE id=? AND state='running'")
   .get(job);
 if (!row || !(row.platform === 'douyin' || row.platform === 'kuaishou')) throw Error('INVALID_JOB');
 const platform: AcquisitionPlatform = row.platform;
@@ -157,6 +158,8 @@ const status = db.prepare(
   "UPDATE jobs SET stage=?, reads=max(reads,?), diagnostic=? WHERE id=? AND state='running'",
 );
 let lastStage = '领取脚本';
+let commentWindow: CommentWindow | undefined;
+let search:SearchProgress|undefined;
 let previousReads = 0;
 let currentReads = 0;
 let round: ReturnType<typeof searchRounds> | undefined;
@@ -171,8 +174,15 @@ function report(stage: string, count = 0) {
   signal.throwIfAborted();
   trace.stage(stage);
   currentReads = Math.max(currentReads,count);
-  const label = round && round.count > 1 ? stage + ' · 搜索词 ' + (round.index + 1) + '/' + round.count : stage;
-  if (!status.run(label, previousReads + currentReads, task ? trace.encode() : null, job).changes) throw Error('STOP');
+  search?.checkpoint();
+  let label = stage;
+  if (search) {
+    const {round, index, terms} = search.state;
+    label += ` · 第 ${round} 轮 · 搜索词 ${index+1}/${terms.length}`;
+  } else if (round && round.count > 1) {
+    label += ` · 搜索词 ${round.index+1}/${round.count}`;
+  }
+  if (!status.run(label, search?.reads ?? Math.max(previousReads + currentReads, commentWindow?.observedCount ?? 0), task ? trace.encode() : null, job).changes) throw Error('STOP');
 }
 async function run() {
   if (
@@ -185,7 +195,7 @@ async function run() {
   if (commentDays!==null && (typeof commentDays!=='number' || !task || task.mode==='live')) throw Error('INVALID_JOB');
   const regions = regionData === null ? [] : selectedRegions(JSON.parse(String(regionData)));
   if (regions.length && (platform !== 'douyin' || commentDays === null)) throw Error('INVALID_JOB');
-  const commentWindow = commentDays===null ? undefined : new CommentWindow(commentDays,regions);
+  commentWindow = commentDays===null ? undefined : new CommentWindow(commentDays,regions);
   trace.commentStats=commentWindow?.stats;
   if (task) round = searchRounds(task);
   const frame = await releaseReady;
@@ -334,17 +344,33 @@ async function run() {
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(job,subject) DO NOTHING`);
   let saved = plan ? Number(db.prepare('SELECT count(*) AS n FROM leads WHERE job=?').get(job)?.n) : 0;
-  if (round && round.count > 1 && saved) {
-    // Restore the cumulative boundary from actual hits, including a partially
-    // filled earlier round. Revisit an unfinished draft before moving on.
-    const rows = db.prepare(`SELECT json_extract(detail,'$.searchTerm') AS term, count(*) AS n,
-      max(workflow_pending) AS pending FROM leads WHERE job=? GROUP BY json_extract(detail,'$.searchTerm')`).all(job);
-    const hits = new Map(rows.map(item => [item.term,item]));
-    let total = 0;
-    while (true) {
-      const item = hits.get(round.term);
-      total += Number(item?.n ?? 0);
-      if (item?.pending || (total === saved && total < round.limit) || !round.advance(total)) break;
+  if (plan && task?.mode==='keyword') {
+    const checkpoint = db.prepare("UPDATE jobs SET search_progress=?,search_cache=? WHERE id=? AND state='running'");
+    const terms = task.searchTerms?.length ? task.searchTerms : [task.source];
+    search = new SearchProgress(terms, row!.search_progress as string|null, row!.search_cache as string|null,
+      (state,cache) => {
+        if (!checkpoint.run(state,cache,job).changes) throw Error('STOP');
+      });
+    // Old tasks have only hit records, not proof that a whole video was processed.
+    if (!row!.search_progress) {
+      // Match workspace::observed_reads for old runs stopped after filtering
+      // the last page, before their next progress report.
+      const stats = JSON.parse(String(row!.previous_stats ?? '{}'));
+      const filtered = ['expired','unknown','analyzed','outsideRegion','unknownRegion']
+        .reduce((n,k)=>n+(Number.isSafeInteger(stats?.[k]) ? stats[k] : 0),0);
+      search.state.previousReads = Math.max(Number(row!.reads ?? 0), filtered);
+    }
+    if (!row!.search_progress && saved) {
+      for (const hit of db.prepare("SELECT json_extract(detail,'$.searchTerm') AS term, count(*) AS n,max(workflow_pending) AS pending FROM leads WHERE job=? GROUP BY json_extract(detail,'$.searchTerm')").all(job)) {
+        const index = terms.indexOf(String(hit.term));
+        if (index<0) continue;
+        search.state.terms[index].saved=Number(hit.n);
+        if (hit.pending) search.state.index=index;
+      }
+    }
+    if (saved) {
+      const pending = db.prepare("SELECT json_extract(detail,'$.contentId') AS item FROM leads WHERE job=? AND workflow_pending=1 LIMIT 1").get(job);
+      if (pending) search.recoverDraft(String(pending.item ?? ''));
     }
   }
   const known = db.prepare('SELECT workflow_pending,workflow_scenario,comment_id,comment,detail FROM leads WHERE job=? AND subject=?');
@@ -374,9 +400,22 @@ async function run() {
     videos.add(id);
   }
   let legacyRegions: {label(c: Candidate): string|null|undefined; ready(): Promise<void>; dispose(): void} | undefined;
+  // Owner is fixed by the verified profile lock. The reservation remains
+  // authoritative at send time, even after a fresh AI decision.
+  const priorRecipients = new Set<string>();
+  const excluded = new Set<string>();
+  if (task?.ai.send && expectedOwner) {
+    for (const item of db.prepare('SELECT subject FROM deliveries WHERE platform=? AND owner=?').iterate(platform, expectedOwner))
+      priorRecipients.add(String(item.subject));
+  }
   function candidateAllowed(c: Candidate, analyzing=false) {
     // Signed v5 scripts expose candidates but no empty-page callback.
     if (!plan) collectedVideo(c.item);
+    if (priorRecipients.has(c.subject)) {
+      excluded.add(c.subject);
+      if (trace.commentStats) trace.commentStats.priorRecipients = excluded.size;
+      return false;
+    }
     if (legacyRegions) c.commentRegion = legacyRegions.label(c);
     return (
       !!verified &&
@@ -438,11 +477,17 @@ async function run() {
       }
     };
     const payload = op === 'analyze' ? analysisInput(input,task.ai.profile) : input;
-    const result = await runAI(db,job,op,payload,{
-      signal,report,timeout:aiTimeout,check:verifyAI,recovery,
-    });
-    await verifyAI();
-    return result;
+    const running = search?.running;
+    search?.pause();
+    try {
+      const result = await runAI(db,job,op,payload,{
+        signal,report,timeout:aiTimeout,check:verifyAI,recovery,
+      });
+      await verifyAI();
+      return result;
+    } finally {
+      if (running) search?.resume();
+    }
   }
   const { draft, blockDraft, reserve, verify } = deliveryLedger(db, job, platform, task, manualStart, async () => {
     await recheck();
@@ -494,7 +539,7 @@ async function run() {
           candidate.id,
           candidate.published,
           JSON.stringify({
-            searchTerm: task.mode === 'keyword' ? round?.term : undefined,
+            searchTerm: task.mode === 'keyword' ? search?.current.term ?? round?.term : undefined,
             title: source.content.title,
             contentId: source.content.id,
             observed: Date.now(),
@@ -509,10 +554,14 @@ async function run() {
           plan ? decision.scenario : 0,
           plan ? workerAttempt : null,
         ).changes > 0;
+      if (added) search?.added(candidate.item);
       db.exec('COMMIT');
       if (added) saved++;
       return { event: randomUUID(), added };
     } catch (error) {
+      // The final interruption checkpoint must never overwrite the last
+      // committed counters with those of a rolled-back lead.
+      search = undefined;
       db.exec('ROLLBACK');
       throw error;
     }
@@ -525,7 +574,8 @@ async function run() {
       commitIdentity,
       // The signed script gets its own copy. In particular, changing nested
       // AI settings must never turn a draft into permission to send.
-      task: task && Object.freeze({...structuredClone(task), source:round!.term}),
+      task: task && Object.freeze({...structuredClone(task), source:search?.current.term ?? round!.term}),
+      turn:search,
       manualStart,
       previousVerification,
       startGuard,
@@ -551,9 +601,15 @@ async function run() {
         report('已跳过无法读取的作品 · '+reason);
       },
       savedCount: () => saved,
-      termLimit: () => round!.limit,
+      termLimit: () => search ? task!.target : round!.limit,
       nextSearchTerm(exhausted:boolean) {
         authorized();
+        if (search) {
+          if (saved >= task!.target || !exhausted) return;
+          const next = search.advance();
+          if (next) report('切换搜索词');
+          return next;
+        }
         if (!round || (saved < round.limit && !exhausted) || !nextTerm(saved)) return;
         return round.term;
       },
@@ -577,6 +633,11 @@ async function run() {
   });
   const verificationHost = {
     ...host,
+    report(stage:string,count?:number) {
+      if (stage.startsWith('请在 Chrome 手动完成')) search?.pause();
+      else if (stage.startsWith('已完成验证')) search?.resume();
+      report(stage,count);
+    },
     startVerificationGuard() { startGuard(); return guard!; },
     abortVerification: () => abort(Error('RECHECK_VERIFICATION_PENDING')),
   };
@@ -736,7 +797,7 @@ try {
             : lastStage + '时发生异常，请重试';
   state = code === 'STOP' || code === 'LEASE_LOST' || code === 'SCRIPT_EXPIRED' ? 'stopped' : 'failed';
   message =
-    errors[code] ??
+    (code==='INSUFFICIENT' && search?.state.ended ? search.state.ended+'，未达目标' : errors[code]) ??
     (/^PLATFORM_[A-Z_]+$/.test(code)
       ? '采集中断 · ' + code
       : reason?.name === 'TimeoutError'
@@ -745,21 +806,28 @@ try {
 } finally {
   finishing = true;
   preview?.('preview-off');
-  // Persist the actual interruption even if browser cleanup fails afterwards.
-  if (task && state !== 'done') {
-    db.prepare('UPDATE jobs SET diagnostic=? WHERE id=?').run(trace.encode(), job);
-  }
   try {
-    await guard?.dispose();
+    // Persist the actual interruption even if browser cleanup fails afterwards.
+    if ((task) && state !== 'done') {
+      // The filter can finish a page before the next progress callback.
+      const [progress,cache] = search?.snapshot() ?? [null,null];
+      db.prepare(`UPDATE jobs SET diagnostic=?,reads=max(reads,?),search_progress=coalesce(?,search_progress),
+        search_cache=coalesce(?,search_cache) WHERE id=? AND state IN ('running','stopping')`)
+        .run(trace.encode(), search?.reads ?? Math.max(previousReads + currentReads, commentWindow?.observedCount ?? 0), progress, cache, job);
+    }
   } finally {
-    await closeBrowser();
+    try {
+      await guard?.dispose();
+    } finally {
+      await closeBrowser();
+    }
   }
   db.exec('BEGIN IMMEDIATE');
   try {
     const stored = db.prepare("UPDATE jobs SET state=?, stage=? WHERE id=? AND state='running'").run(state, message, job);
     if (stored.changes && state === 'done' && task) {
       db.prepare('DELETE FROM workflow_ai WHERE job=?').run(job);
-      db.prepare('UPDATE jobs SET workflow_steps=0,workflow_ms=0,workflow_node=NULL WHERE id=?').run(job);
+      db.prepare('UPDATE jobs SET workflow_steps=0,workflow_ms=0,workflow_node=NULL,search_cache=NULL WHERE id=?').run(job);
     }
     db.exec('COMMIT');
   } catch (error) {
