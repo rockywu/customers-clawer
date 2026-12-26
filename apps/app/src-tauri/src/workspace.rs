@@ -886,8 +886,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
             if let Some((actual, stage)) = status_by_job.get(&job) {
                 state = match actual.as_str() {
                     "running" => "started",
-                    "done" => "done",
-                    "insufficient" => "insufficient",
+                    "done" | "insufficient" | "stopped" => actual.as_str(),
                     _ => "failed",
                 }
                 .into();
@@ -897,7 +896,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
             state = "failed".into();
             reason = "启动中断，请检查任务列表".into();
         }
-        if matches!(state.as_str(), "done" | "insufficient" | "failed") {
+        if matches!(state.as_str(), "done" | "insufficient" | "stopped" | "failed") {
             last_run
                 .entry(schedule.clone())
                 .or_insert(json!({"at":at*1000,"result":state,"saved":saved,"reason":reason}));
