@@ -162,14 +162,23 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 			<p v-if="task.searchProgress.action && !task.searchProgress.ended && task.state !== 'done'" class="small muted term-action">
 				最近采集步骤 · {{ task.searchProgress.action }}
 			</p>
+			<p v-if="task.searchProgress.filters" class="small muted">
+				{{ task.searchProgress.partialHistory ? '新版记录期间去重统计' : '任务累计去重统计' }} · 超期 {{ task.searchProgress.filters.expired }} · 时间不明 {{ task.searchProgress.filters.unknown }} · 地区不符 {{ task.searchProgress.filters.outsideRegion }} · 地区不明 {{ task.searchProgress.filters.unknownRegion }}
+			</p>
+			<details v-if="task.searchProgress.verifiedLists !== undefined" class="small muted">
+				<summary>页面核验与恢复记录</summary>
+				<p>抖音搜索核验 {{ task.searchProgress.verifiedLists }} 次 · 返回原列表 {{ task.searchProgress.returns }} 次 · 打开后跳过重复 {{ task.searchProgress.postOpenSkips }} 次 · 重建列表 {{ task.searchProgress.recoveries }} 次</p>
+				<p v-if="task.searchProgress.lastSuccess">最近成功 · {{ task.searchProgress.lastSuccess }}</p>
+				<p v-if="task.searchProgress.lastFailure">最近异常 · {{ task.searchProgress.lastFailure }} · {{ task.searchProgress.nextAction }}</p>
+			</details>
 			<div class="term-scroll" tabindex="0" role="region" aria-label="各搜索词的采集结果">
 				<table>
-					<thead><tr><th>搜索词</th><th>执行次数</th><th>视频</th><th>跳过重复</th><th>已读</th><th>AI 分析</th><th>获客</th><th title="不含等待 AI 和人工验证的时间">采集用时</th><th>进度</th></tr></thead>
+					<thead><tr><th>搜索词</th><th>执行次数</th><th>视频</th><th>跳过重复</th><th>已读</th><th>可送审</th><th>AI 分析</th><th>命中</th><th>获客</th><th title="不含等待 AI 和人工验证的时间">采集用时</th><th>进度</th></tr></thead>
 					<tbody>
 						<tr v-for="(row, i) in task.searchProgress.terms" :key="row.term">
 							<th scope="row">{{ row.term }}</th>
 							<td>{{ row.turns }}</td><td>{{ row.videos }}</td><td>{{ row.duplicates }}</td>
-							<td>{{ row.reads }}</td><td>{{ row.analyzed }}</td><td>{{ row.saved }}</td>
+							<td>{{ row.reads }}</td><td>{{ row.eligible ?? '—' }}</td><td>{{ row.analyzed }}</td><td>{{ row.matches ?? '—' }}</td><td>{{ row.saved }}</td>
 							<td>{{ Math.floor(row.ms / 60000) }}分{{ Math.floor(row.ms / 1000) % 60 }}秒</td>
 							<td><strong v-if="i === task.searchProgress.index && task.state === 'running' && !task.searchProgress.ended">{{ task.aiWait ? '等待 AI' : '当前搜索词' }}</strong>
 								<template v-else>{{ row.last || (row.turns ? '已执行' : '尚未执行') }}</template></td>

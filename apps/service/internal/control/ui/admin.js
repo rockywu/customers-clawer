@@ -202,6 +202,8 @@ const reasons = {
     RECHECK_VERIFICATION_PENDING:'搜索预检超时：检测到验证尚未完成',
     RECHECK_PAGE_CHANGED:'搜索预检超时：页面已离开抖音官方站点', PLATFORM_LOGIN_REQUIRED:'平台登录失效', CHANGED:'平台账号或会话变化',
     SCRIPT_INVALID:'脚本校验失败', SCRIPT_EXPIRED:'脚本授权到期', LEASE_LOST:'续期未获确认',
+    PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED:'评论未能核实，已保留采集进度',
+    PLATFORM_COLLECTION_LIST_UNCONFIRMED:'作品列表未能核实',
     STOP:'任务已停止', PAGE_TIMEOUT:'页面响应超时', TIMEOUT:'任务超时', INSUFFICIENT:'已结束，未达标',
     SELECTOR_AMBIGUOUS:'页面元素不唯一', NAVIGATION:'页面已跳转', STORAGE:'本地保存失败',
     CLOSED:'浏览器已关闭', NETWORK:'页面网络异常', WORKER_EXIT:'采集进程异常退出',
@@ -227,7 +229,8 @@ function showInterruption(x, name) {
     }
     if (!steps.childElementCount) steps.textContent = x.backfill ? '旧版没有保存分步日志，无法还原触发时的页面。' : '未取得执行阶段记录。'
     $('#interruption-ids').textContent = ['任务  '+x.acquisitionId,'轮次  '+x.attemptId,'设备  '+x.deviceId,
-        '接收时的任务状态  '+(x.code==='INSUFFICIENT' && ['failed','interrupted'].includes(x.state) ? '未达标' : {failed:'已中断',completed:'已完成',running:'运行中',cancelled:'已取消',stopping:'待确认停止',interrupted:'已中断'}[x.state] || x.state)].join('\n')
+        '接收时的任务状态  '+(['failed','interrupted'].includes(x.state) && x.code==='STOP' ? '已停止' :
+            x.code==='INSUFFICIENT' && ['failed','interrupted'].includes(x.state) ? '未达标' : {failed:'已中断',completed:'已完成',running:'运行中',cancelled:'已取消',stopping:'待确认停止',interrupted:'已中断'}[x.state] || x.state)].join('\n')
     const request = snapshot.requests.find(r=>r.kind==='acquisition_claim' && r.response?.attemptId===x.attemptId && r.response?.acquisitionId===x.acquisitionId)
     $('#interruption-request').hidden = !request
     $('#interruption-request').onclick = request ? ()=>showRequest(request) : null

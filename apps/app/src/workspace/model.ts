@@ -78,7 +78,10 @@ export interface Task {
 	videos?: number | null;
 	searchProgress?: {
 		index: number; round: number; action?: string; ended: string; events: string[];
-		terms: {term: string; turns: number; videos: number; duplicates: number; reads: number; analyzed: number; saved: number; ms: number; last: string}[];
+		lastSuccess?: string; lastFailure?: string; nextAction?: string; recoveries?: number;
+		verifiedLists?: number; returns?: number; postOpenSkips?: number; partialHistory?: boolean;
+		filters?: {expired:number; unknown:number; outsideRegion:number; unknownRegion:number};
+		terms: {term: string; turns: number; videos: number; duplicates: number; eligible?: number; matches?: number; reads: number; analyzed: number; saved: number; ms: number; last: string}[];
 	} | null;
 	commentStats?: { expired: number; unknown: number; analyzed: number; outsideRegion?: number; unknownRegion?: number; priorRecipients?: number } | null;
 	aiSkipped?: number;
