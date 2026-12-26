@@ -107,7 +107,7 @@ function sourceText(item: Schedule) {
 					<div :class="item.last?.result === 'failed' ? 'bad-text' : 'muted'" :title="item.last ? scheduleRunMessage(item.last.result, item.last.reason) : undefined">
 						{{
 							item.last
-								? `上次 ${when(item.last.at, clock)} · ${item.last.result === 'done' ? '保存 ' + item.last.saved + ' 人' : '部分失败'}`
+								? `上次 ${when(item.last.at, clock)} · ${item.last.result === 'failed' ? '部分失败' : (item.last.result === 'insufficient' ? '未达标，' : '') + '保存 ' + item.last.saved + ' 人'}`
 								: '还没运行过'
 						}}
 					</div>

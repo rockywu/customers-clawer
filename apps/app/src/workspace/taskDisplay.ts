@@ -24,7 +24,7 @@ export function taskStage(task: Task) {
 	if (task.diagnosticCode === 'PAGE_TIMEOUT') return '平台页面没有及时响应，请检查页面后再试。';
 	if (task.diagnosticCode === 'INSUFFICIENT') {
 		const reason = task.searchProgress?.ended || '符合条件的线索不足';
-		return `${reason}，已保存的线索仍可查看。`;
+		return `本次未达标，${reason}。已保存 ${task.saved} 人，目标 ${task.target} 人。`;
 	}
 	return task.state === 'failed' ? '任务中断，请查看详情再决定是否继续。' : '运行遇到问题，请查看任务详情。';
 }

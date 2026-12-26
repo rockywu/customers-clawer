@@ -39,8 +39,8 @@ const deliverySummary = computed(() => {
 		counts.unknown && `待核实 ${counts.unknown}`, counts.blocked && `未通过检查 ${counts.blocked}`].filter(Boolean).join(' · ');
 });
 const confirmAi = ref('');
-const hasIssue = computed(() => !!task.value?.diagnosticCode && !(task.value.state === 'stopped' && task.value.diagnosticCode === 'STOP'));
-const terminal = computed(() => task.value?.state === 'failed' || task.value?.state === 'stopped');
+const hasIssue = computed(() => !!task.value?.diagnosticCode && task.value.state !== 'insufficient' && !(task.value.state === 'stopped' && task.value.diagnosticCode === 'STOP'));
+const terminal = computed(() => task.value?.state === 'failed' || task.value?.state === 'insufficient' || task.value?.state === 'stopped');
 const needsVerification = computed(() => task.value?.state === 'running' && /^请在 Chrome .*(安全验证|确认设备|扫码登录)/.test(task.value.stage));
 </script>
 

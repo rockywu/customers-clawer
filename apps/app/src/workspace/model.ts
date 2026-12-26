@@ -13,6 +13,7 @@ export const ACCOUNT_STATES = {
 export const TASK_STATES = {
 	running: ['运行中', 'run'],
 	done: ['已完成', 'ok'],
+	insufficient: ['未达标', 'warn'],
 	failed: ['已中断', 'bad'],
 	stopped: ['已停止', ''],
 	queued: ['排队中', 'accent'],
@@ -20,6 +21,7 @@ export const TASK_STATES = {
 export const RUN_STATES = {
 	done: ['已完成', 'ok'],
 	started: ['运行中', 'run'],
+	insufficient: ['未达标', 'warn'],
 	failed: ['失败', 'bad'],
 	skipped: ['已跳过', 'warn'],
 	missed: ['错过', ''],
@@ -182,7 +184,7 @@ export interface Schedule extends Omit<TaskFields, 'ai'> {
 	missed: 'catch_up' | 'skip';
 	grace: number;
 	conflict: 'wait' | 'skip';
-	last: { at: number; result: 'done' | 'failed'; saved?: number; reason?: string } | null;
+	last: { at: number; result: 'done' | 'insufficient' | 'failed'; saved?: number; reason?: string } | null;
 }
 export interface ScheduleRun {
 	schedule: string;

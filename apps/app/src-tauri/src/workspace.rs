@@ -832,7 +832,13 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
         } else {
             &stage
         };
-        status_by_job.insert(id, (state.to_owned(), history_stage.to_owned()));
+        // Keep the stored state for restart and exit checks. Only the displayed outcome differs.
+        let outcome = if state == "failed" && error_code.as_deref() == Some("INSUFFICIENT") {
+            "insufficient"
+        } else {
+            state
+        };
+        status_by_job.insert(id, (outcome.to_owned(), history_stage.to_owned()));
         if let Some(raw) = config {
             let draft: Draft = serde_json::from_str(&raw).map_err(|_| STORE)?;
             let index = if deleted {
@@ -844,7 +850,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                     "config":{"ai":draft.ai,"keywords":draft.keywords,"channel":draft.channel,"perVideo":draft.per_video,
                         "requestedTarget":r.get::<_,Option<u16>>(19).map_err(|_|STORE)?,
                         "autoSearch":r.get::<_,Option<bool>>(20).map_err(|_|STORE)?},
-                    "target":draft.target,"saved":0,"reads":reads,"state":state,"stage":stage,"created":created*1000,
+                    "target":draft.target,"saved":0,"reads":reads,"state":outcome,"stage":stage,"created":created*1000,
                     "schedule":schedule,"scriptVersion":version,"acquisitionId":acquisition,
                     "aiSkipped":r.get::<_,Option<i64>>(21).map_err(|_|STORE)?.unwrap_or_default(),
                     "commentStats":stats,
@@ -941,6 +947,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                 state = match actual.as_str() {
                     "running" => "started",
                     "done" => "done",
+                    "insufficient" => "insufficient",
                     _ => "failed",
                 }
                 .into();
@@ -950,7 +957,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
             state = "failed".into();
             reason = "启动中断，请检查任务列表".into();
         }
-        if matches!(state.as_str(), "done" | "failed") {
+        if matches!(state.as_str(), "done" | "insufficient" | "failed") {
             last_run
                 .entry(schedule.clone())
                 .or_insert(json!({"at":at*1000,"result":state,"saved":saved,"reason":reason}));

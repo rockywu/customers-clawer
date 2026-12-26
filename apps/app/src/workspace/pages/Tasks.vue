@@ -10,7 +10,7 @@ import { useWorkspace } from '../useWorkspace';
 
 const { accounts, clock, data, patch, query, schedules } = useWorkspace();
 const taskFilters = computed(() => {
-	const states = ['running', 'queued', 'done', 'failed', 'stopped'] as const;
+	const states = ['running', 'queued', 'done', 'insufficient', 'failed', 'stopped'] as const;
 	return states.filter(state => state !== 'queued' || data.tasks.some(task => task.state === state));
 });
 const entries = Object.entries(PLATFORMS).flatMap(([platform, name]) =>
