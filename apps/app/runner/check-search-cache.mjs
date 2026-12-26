@@ -10,7 +10,7 @@ if (!path || !Number.isSafeInteger(job) || job <= 0) {
 
 function inspect(db) {
   db.exec('BEGIN');
-  const row = db.prepare(`SELECT config,state,reads,search_cache,search_progress,video_ids
+  const row = db.prepare(`SELECT platform,root_job,config,state,reads,search_cache,search_progress,video_ids
     FROM jobs WHERE id=? AND deleted_at IS NULL AND worker_exited=1`).get(job);
   if (!row || !['failed','stopped'].includes(row.state) || !row.search_progress || !row.search_cache) {
     throw Error('需要已确认退出、未删除且仍保留搜索断点的中断或停止任务');
@@ -38,16 +38,27 @@ function inspect(db) {
   if (leads.n !== leads.customers) errors.push('客户身份重复或缺失');
   // skip() updates the in-memory counters. Report the original persisted totals.
   const saved = JSON.parse(row.search_progress);
+  // Old tasks and replacement jobs can contain historical IDs with no click
+  // evidence. Restrict this assertion to the instrumented Douyin entry.
+  const navigation=saved.verifiedLists!==undefined && row.platform==='douyin';
+  if (navigation && !saved.partialHistory && !row.root_job) {
+    if (done.some(([id,v])=>!observed?.has(id) || !v.confirmed || !v.observed))
+      errors.push('已完成作品缺少页面或评论归属核验');
+    if (videos.some(([,v])=>(v.observed ?? 0)>(v.confirmed ?? 0) || (v.confirmed ?? 0)>v.opens))
+      errors.push('作品核验次数超出打开次数');
+    if (videos.reduce((sum,[,v])=>sum+v.reads,0)!==row.reads)
+      errors.push('各作品已读之和与全任务不一致');
+  }
   console.log(JSON.stringify({
     job, order:progress.state.order.map(i=>i+1), suggestReview:progress.state.suggestReview,
-    lastStartedRound:Math.max(...saved.terms.map(t => t.turns)),
+    orderReason:saved.orderReason || null, lastStartedRound:Math.max(...saved.terms.map(t => t.turns)),
     reads:row.reads, completed:done.length, skippedOnReload:skipped,
     unfinished:unfinished.length, observed:observed?.size ?? null,
     completedAndObserved:observed ? done.filter(([id]) => observed.has(id)).length : null,
     verifiedLists:saved.verifiedLists ?? null, returns:saved.returns ?? null,
     postOpenSkips:saved.postOpenSkips ?? null,
-    verifiedOpens:videos.reduce((sum,[,v])=>sum+(v.confirmed ?? 0),0),
-    verifiedObservations:videos.reduce((sum,[,v])=>sum+(v.observed ?? 0),0),
+    verifiedOpens:navigation ? videos.reduce((sum,[,v])=>sum+(v.confirmed ?? 0),0) : null,
+    verifiedObservations:saved.verifiedLists===undefined ? null : videos.reduce((sum,[,v])=>sum+(v.observed ?? 0),0),
     filters:saved.filters ?? null, recoveries:saved.recoveries ?? null,
     crossTerm:videos.filter(([,v]) => v.seenBy & (v.seenBy - 1)).length,
     repeatedAttempts:videos.every(([,v]) => Number.isSafeInteger(v.opens))

@@ -91,6 +91,33 @@ test('E1 仅在完整轮次后重排，保留原词编号和断点，低产词�
   assert.equal(resume.state.round,3);
   assert.equal(resume.state.suggestReview,false);
 });
+test('E1 单位时间命中优先于送审率，同等产出保持稳定，不使用未经确认的词',()=>{
+  const restore=job(['A','B','C']);
+  const t=restore();
+  for(const term of ['A','B','C']){
+    t.start();
+    assert.equal(t.current.term,term);
+    t.begin(term);
+    for (let n=0;n<2;n++) {
+      const c={item:term,id:String(n),text:'评论',subject:'u'};
+      t.observe(c);
+      if (n===0 || term==='A') t.eligible(c);
+      if (n===0 && term!=='A') t.analyzed(c,{match:'yes'});
+    }
+    t.finish(term,'已处理');
+    t.pause();
+    t.current.ms=term==='B' ? 60000 : 30000;
+    t.advance();
+  }
+  assert.deepEqual(restore().state.order,[2,1,0]);
+  assert.match(t.state.orderReason,/单位时间命中较多/);
+  assert.equal(t.advance(),'B');
+  assert.equal(t.advance(),'A');
+  t.current.ms=60000;
+  assert.equal(t.advance(),'C');
+  assert.equal(t.state.orderReason,'本轮沿用上轮顺序');
+});
+
 test('E1 两轮低产只提示补词，不自动更改搜索范围，坏顺序不能恢复',()=>{
   const restore=job(['A','B']);
   const t=restore();
