@@ -4,13 +4,14 @@ import { DatabaseSync } from 'node:sqlite';
 function inspect(db, job) {
   db.exec('BEGIN');
   const row = db.prepare(`SELECT config,verified,state,reads,search_progress,video_ids,comment_days,
-    comment_regions,exit_sync,exit_clean,search_cache IS NULL AS cacheCleared
+    comment_regions,exit_sync,exit_clean,search_cache IS NULL AS cacheCleared,
+    schedule_id,account_id,created,workflow_revision
     FROM jobs WHERE id=? AND deleted_at IS NULL AND worker_exited=1`).get(job);
   if (!row || !['done','failed','stopped'].includes(row.state) || !row.config)
     throw Error('请指定已退出且未删除的获客任务');
   const config = JSON.parse(row.config);
   if (config.mode !== 'keyword' || config.channel !== 'manual' || config.ai?.send !== false)
-    throw Error('仅检查手动只保存的 AI 关键词任务');
+    throw Error('仅检查只保存客户、不发送的 AI 关键词任务');
   const terms = config.searchTerms?.length ? config.searchTerms : [config.source];
   const ids = JSON.parse(row.video_ids);
   const observed = ids && new Set(ids);
@@ -23,6 +24,23 @@ function inspect(db, job) {
   const perTerm = terms.map(() => 0);
   let archived = 0, pending = 0, verifiedSources = 0;
   const errors = new Set();
+  let schedule = null;
+  if (row.schedule_id) {
+    // Rule deletion keeps the original run history. Never infer the result
+    // from "started", which records dispatch, not the worker's final state.
+    const slots = db.prepare('SELECT schedule_id,account_id,planned_at FROM schedule_runs WHERE job=?').all(job);
+    const slot = slots[0];
+    if (slots.length!==1 || slot.schedule_id!==row.schedule_id || slot.account_id!==row.account_id)
+      errors.add('定时任务与执行时段或账号不一致');
+    else {
+      const at = Math.abs(slot.planned_at);
+      const runs = db.prepare('SELECT job FROM schedule_runs WHERE schedule_id=? AND account_id=? AND planned_at=?')
+        .all(row.schedule_id,row.account_id,slot.planned_at);
+      if (runs.length!==1 || runs[0].job!==job) errors.add('定时执行时段重复');
+      schedule = {automatic:slot.planned_at>0,delaySeconds:row.created-at,records:runs.length};
+      if (schedule.automatic && schedule.delaySeconds<0) errors.add('定时任务早于计划时间启动');
+    }
+  }
   for (const lead of leads) {
     if (lead.subject?.trim()) customers.add(lead.subject);
     if (lead.archive === -1) archived++;
@@ -60,7 +78,7 @@ function inspect(db, job) {
       errors.add('尚未确认正常退出及服务端完成回执');
   } else if (row.exit_sync === 'completed') errors.add('本机与服务端完成状态不一致');
   console.log(JSON.stringify({
-    job, state:row.state, exitSync:row.exit_sync, clean:row.exit_clean, reads:row.reads,
+    job, schedule, workflow:row.workflow_revision, state:row.state, exitSync:row.exit_sync, clean:row.exit_clean, reads:row.reads,
     target:config.target, leads:leads.length, customers:customers.size, archived, pending, deliveries,
     observed:observed?.size ?? null, verifiedSources:observed ? verifiedSources : null, perTerm,
     cacheCleared:!!row.cacheCleared, filters:progress?.filters ?? null,

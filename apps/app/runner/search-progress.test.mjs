@@ -59,6 +59,19 @@ test('D2/D5 重读断点不累加过滤数，补全证据时更新分类，AI �
   assert.deepEqual([resumed.reads,resumed.current.eligible,resumed.current.matches],[1,1,1]);
   assert.equal(resumed.decision(c).match,'yes');
   for(const key of ['id','subject','text','item']) assert.equal(resumed.decision({...c,[key]:'other'}),undefined);
+  const [state,cache] = resumed.snapshot();
+  for (const corrupt of [
+    d => d.videos.push(d.videos[0]),
+    d => d.partial.push(d.partial[0]),
+    d => d.partial[0].comments.push(c.id),
+    d => d.partial[0].eligible[0] = 'unobserved',
+    d => d.partial[0].decisions.pop(),
+    d => d.partial[0].filters = [[c.id,'expired'],[c.id,'unknown']],
+  ]) {
+    const data = JSON.parse(cache);
+    corrupt(data);
+    assert.throws(()=>new SearchProgress(terms,state,JSON.stringify(data),assert.fail),/INVALID_JOB/);
+  }
 });
 
 test('E1 仅在完整轮次后重排，保留原词编号和断点，低产词也获得下一轮机会',()=>{
