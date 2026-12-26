@@ -12,6 +12,55 @@ function finish(turn,id) {
   turn.begin(id);
   turn.finish(id,'已处理');
 }
+test('D1/J2 作品核验必须匹配当前断点，返回和重复点击分别计数',()=>{
+  const restore=job();
+  const t=restore();
+  t.start();
+  t.verified('list');
+  t.begin('a');
+  assert.throws(()=>t.verified('opened','b'),/IDENTITY_MISMATCH/);
+  t.verified('opened','a');
+  t.verified('observed','a');
+  t.finish('a','已处理');
+  t.verified('return');
+  assert.ok(t.skip('a'));
+  t.verified('postOpenSkip');
+  t.save();
+  const loaded=restore();
+  assert.deepEqual([loaded.state.verifiedLists,loaded.state.returns,loaded.state.postOpenSkips],[1,1,1]);
+  const v=JSON.parse(loaded.snapshot()[1]).videos[0][1];
+  assert.deepEqual([v.opens,v.confirmed,v.observed],[1,1,1]);
+});
+
+test('D2/D5 重读断点不累加过滤数，补全证据时更新分类，AI 结果按内容和身份隔离',()=>{
+  const restore=job();
+  const t=restore();
+  const c={item:'a',id:'42',text:'评论',subject:'u'};
+  t.begin(c.item);
+  t.observe(c);
+  t.filter(c,'unknown');
+  t.save();
+  const n=restore();
+  n.begin(c.item);
+  n.observe(c);
+  n.filter(c,'unknown');
+  assert.equal(n.state.filters.unknown,1);
+  n.filter(c,'outsideRegion');
+  assert.equal(n.state.filters.unknown,0);
+  assert.equal(n.state.filters.outsideRegion,1);
+  n.filter(c,undefined);
+  n.eligible(c);
+  n.eligible(c);
+  n.analyzed(c,{match:'yes'});
+  n.analyzed(c,{match:'yes'});
+  n.save();
+  const resumed=restore();
+  resumed.begin(c.item);
+  assert.deepEqual([resumed.reads,resumed.current.eligible,resumed.current.matches],[1,1,1]);
+  assert.equal(resumed.decision(c).match,'yes');
+  for(const key of ['id','subject','text','item']) assert.equal(resumed.decision({...c,[key]:'other'}),undefined);
+});
+
 test('两条没有可送审评论的视频即换词，零入库进度可恢复',()=>{
   const restore=job();
   const t=restore();

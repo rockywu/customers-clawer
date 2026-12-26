@@ -359,6 +359,7 @@ async function run() {
       const filtered = ['expired','unknown','analyzed','outsideRegion','unknownRegion']
         .reduce((n,k)=>n+(Number.isSafeInteger(stats?.[k]) ? stats[k] : 0),0);
       search.state.previousReads = Math.max(Number(row!.reads ?? 0), filtered);
+      search.state.partialHistory=search.state.previousReads>0;
     }
     if (!row!.search_progress && saved) {
       for (const hit of db.prepare("SELECT json_extract(detail,'$.searchTerm') AS term, count(*) AS n,max(workflow_pending) AS pending FROM leads WHERE job=? GROUP BY json_extract(detail,'$.searchTerm')").all(job)) {
@@ -417,7 +418,7 @@ async function run() {
       return false;
     }
     if (legacyRegions) c.commentRegion = legacyRegions.label(c);
-    return (
+    const accepted = (
       !!verified &&
       !!task &&
       (saved < task.target || !!savedDecision(c)) &&
@@ -427,6 +428,8 @@ async function run() {
       !lineage.has(c.subject) &&
       (known.get(job,c.subject) ? !!savedDecision(c) : !commentWindow || commentWindow.accept(c,Date.now(),analyzing))
     );
+    if (commentWindow) search?.filter(c,commentWindow.exclusion(c));
+    return accepted;
   }
   function eligible(c: Candidate) {
     return candidateAllowed(c,true);
@@ -509,6 +512,7 @@ async function run() {
     checkFit(task.ai.profile,decision.fit,candidate.text);
     if (source.content.id !== candidate.item || !candidate.id || !candidate.subject)
       throw Error('INVALID_JOB');
+    if (lineage.has(candidate.subject)) return {event:randomUUID(),added:false};
     const pending = savedDecision(candidate);
     if (!verified || (!pending && saved >= task.target)) throw Error('INVALID_JOB');
     const { identity, webUserId, initial } = verified;
@@ -781,7 +785,9 @@ try {
   signal.throwIfAborted();
 } catch (err) {
   const reason = signal.reason ?? err;
-  trace.failure(reason);
+  const category = trace.failure(reason);
+  if (search && category!=='STOP' && category!=='INSUFFICIENT')
+    search.failure(category || 'UNEXPECTED','已暂停，请核对任务详情');
   const code = reason instanceof Error ? ('code' in reason && typeof reason.code === 'string' ? reason.code : reason.message) : '';
   const network = code.match(/net::(ERR_[A-Z_]+)/)?.[1];
   const detail = network

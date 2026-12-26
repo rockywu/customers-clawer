@@ -38,6 +38,11 @@ export class CommentWindow {
     return this.seen.size;
   }
 
+  exclusion(comment:TimedComment) {
+    const kind=this.seen.get(JSON.stringify([comment.item,comment.id]))?.state;
+    return kind==='analyzed' ? undefined : kind;
+  }
+
   accept(comment:TimedComment, now=Date.now(), analyzing=false) {
     const key = JSON.stringify([comment.item,comment.id]);
     const entry:Evidence = this.seen.get(key) ?? {};

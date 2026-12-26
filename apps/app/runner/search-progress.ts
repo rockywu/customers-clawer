@@ -2,16 +2,21 @@ import { createHash } from 'node:crypto';
 import type { Selection } from './semantic.js';
 
 type Candidate = { item:string; id:string; subject:string; text:string };
-type Video = { term:number; reads:number; eligible:number; analyzed:number; saved:number; reason:string; seenBy:number; opens?:number };
+type Video = { term:number; reads:number; eligible:number; analyzed:number; saved:number; reason:string; seenBy:number; opens?:number; confirmed?:number; observed?:number };
+const filterCounts = () => ({expired:0, unknown:0, outsideRegion:0, unknownRegion:0});
+type Filter = keyof ReturnType<typeof filterCounts>;
 type Visit = {
+  filters?:[string,Filter][];
   id:string; comments:string[]; eligible:string[]; decisions:[string,Selection][];
 };
 type Progress = ReturnType<typeof initial>;
 const initial = (terms:string[]) => ({
+  filters:filterCounts(), partialHistory:false, verifiedLists:0, returns:0, postOpenSkips:0,
+  recoveries:0, lastSuccess:'', lastFailure:'', nextAction:'', currentWork:0,
   round:1, index:0, previousReads:0, turnVideos:0, turnMs:0, emptyVideos:0, noNewRounds:0,
   roundFailed:0, roundEmpty:0, roundCompleted:0, turnRebuilt:false, action:'',
   roundVideos:0, roundSaved:0, reason:'', ended:'', events:[] as string[],
-  terms:terms.map(term=>({term, turns:0, videos:0, duplicates:0, reads:0, analyzed:0, saved:0, ms:0, last:''})),
+  terms:terms.map(term=>({term, turns:0, videos:0, duplicates:0, eligible:0, matches:0, reads:0, analyzed:0, saved:0, ms:0, last:''})),
 });
 const count = (value:number) => Number.isSafeInteger(value) && value >= 0;
 
@@ -37,6 +42,26 @@ export class SearchProgress {
     private readonly write:(progress:string,cache:string)=>void) {
     this.state = progress ? JSON.parse(progress) : initial(terms);
     const p = this.state;
+    p.partialHistory ??= !!progress;
+    p.filters ??= filterCounts();
+    p.verifiedLists ??= 0;
+    p.returns ??= 0;
+    p.postOpenSkips ??= 0;
+    p.recoveries ??= 0;
+    p.lastSuccess ??= '';
+    p.lastFailure ??= '';
+    p.nextAction ??= '';
+    p.currentWork ??= 0;
+    if (![p.verifiedLists,p.returns,p.postOpenSkips,p.recoveries,p.currentWork,
+        ...Object.keys(filterCounts()).map(k=>p.filters[k as Filter])].every(count) ||
+        ![p.lastSuccess,p.lastFailure,p.nextAction].every(x=>typeof x==='string') ||
+        !Array.isArray(p.terms)) throw Error('INVALID_JOB');
+    for (const t of p.terms) {
+      t.eligible ??= 0;
+      t.matches ??= 0;
+      if (!count(t.eligible) || !count(t.matches)) throw Error('INVALID_JOB');
+    }
+    if (typeof p.partialHistory!=='boolean') throw Error('INVALID_JOB');
     p.previousReads ??= 0;
     p.roundFailed ??= 0;
     p.roundEmpty ??= 0;
@@ -55,6 +80,7 @@ export class SearchProgress {
         if (typeof id !== 'string' || !id || id.length>256 || !count(v.term) || !terms[v.term] ||
             ![v.reads,v.eligible,v.analyzed,v.saved,v.seenBy].every(count) || typeof v.reason!=='string') throw Error('INVALID_JOB');
         if (data.inherited && !v.reason) continue;
+        if (![v.opens ?? 0,v.confirmed ?? 0,v.observed ?? 0].every(count)) throw Error('INVALID_JOB');
         this.videos.set(id,v);
       }
       for (const visit of data.partial ?? []) {
@@ -62,6 +88,8 @@ export class SearchProgress {
         if (!video || video.reason || !Array.isArray(visit.comments) || visit.comments.length>100 ||
             !Array.isArray(visit.eligible) || !Array.isArray(visit.decisions))
           throw Error('INVALID_JOB');
+        if (visit.filters && (!Array.isArray(visit.filters) || visit.filters.length>visit.comments.length ||
+            visit.filters.some(([key,kind]:[string,string])=>!visit.comments.includes(key) || !Object.hasOwn(filterCounts(),kind)))) throw Error('INVALID_JOB');
         this.partial.set(visit.id,visit);
       }
     }
@@ -116,6 +144,46 @@ export class SearchProgress {
     this.state.action = label;
     this.checkpoint();
   }
+  verified(step:'list'|'opened'|'observed'|'return'|'postOpenSkip', id?:string) {
+    const p = this.state;
+    if (step==='list') p.verifiedLists++;
+    if (step==='return') p.returns++;
+    if (step==='postOpenSkip') p.postOpenSkips++;
+    if (step==='opened' || step==='observed') {
+      const video = id && this.videos.get(id);
+      if (!video || this.active?.id!==id) throw Error('PLATFORM_SOURCE_IDENTITY_MISMATCH');
+      const key = step==='opened' ? 'confirmed' : 'observed';
+      video[key] = (video[key] ?? 0)+1;
+    }
+    const label = {list:'查询词与分类已核验',opened:'打开作品与卡片一致',observed:'已核验评论来源',return:'已返回原词列表',postOpenSkip:'打开后识别重复'}[step];
+    p.lastSuccess = this.location()+' · '+label;
+    this.checkpoint();
+  }
+  private location() {
+    const p=this.state;
+    return '第 '+p.round+' 轮 · 词 '+(p.index+1)+(p.currentWork ? ' · 作品 '+p.currentWork : '');
+  }
+  failure(code:string, next:string) {
+    const p=this.state;
+    p.lastFailure=this.location()+' · '+(p.action || '准备采集')+' · '+code;
+    p.nextAction=next;
+  }
+  filter(c:Candidate, kind:Filter|undefined) {
+    const v=this.active;
+    if (!v || v.id!==c.item || !v.comments.includes(c.id)) return;
+    const entries=v.filters ??= [];
+    const i=entries.findIndex(([id])=>id===c.id);
+    if (i>=0) {
+      const before=entries[i][1];
+      if (before===kind) return;
+      if (this.state.filters[before]>0) this.state.filters[before]--;
+      entries.splice(i,1);
+    }
+    if (kind) {
+      entries.push([c.id,kind]);
+      this.state.filters[kind]++;
+    }
+  }
   // A valid empty response is stronger evidence than an unchanged viewport.
   emptyList() {
     this.state.roundEmpty++;
@@ -131,10 +199,13 @@ export class SearchProgress {
     if (this.active) this.defer(this.active.id);
     if (!p.turnRebuilt && !this.yieldTurn() && code!=='PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED') {
       p.turnRebuilt = true;
+      p.recoveries++;
+      this.failure(code,'重新核验本词列表');
       this.event(action+' · '+code+' · 重新核验本词列表');
       this.save();
       return 'rebuild';
     }
+    this.failure(code,'暂停本词，继续轮换');
     p.roundFailed++;
     this.event(action+' · '+code+' · 暂停本词');
     this.rotate('本词读取异常，已让出本轮');
@@ -186,6 +257,10 @@ export class SearchProgress {
       this.state.roundVideos++;
     }
     const video = this.videos.get(id)!;
+    this.state.currentWork=this.videos.size;
+    if (this.partial.has(id)) {
+      this.state.currentWork=[...this.videos.keys()].indexOf(id)+1;
+    }
     video.opens = (video.opens ?? 0)+1;
     this.active = this.partial.get(id) ?? {id,comments:[],eligible:[],decisions:[]};
     this.partial.set(id,this.active);
@@ -210,6 +285,7 @@ export class SearchProgress {
   eligible(c:Candidate) {
     if (this.active?.id===c.item && !this.active.eligible.includes(c.id)) {
       this.active.eligible.push(c.id);
+      this.current.eligible++;
       this.videos.get(c.item)!.eligible++;
     }
   }
@@ -239,6 +315,7 @@ export class SearchProgress {
     this.active.decisions.push([this.key(c),decision]);
     this.videos.get(c.item)!.analyzed++;
     this.current.analyzed++;
+    if (decision.match==='yes') this.current.matches++;
   }
   added(id:string) {
     this.current.saved++;
@@ -263,7 +340,9 @@ export class SearchProgress {
     if (p.turnVideos>=3) this.rotate('本轮已处理 3 个视频');
     this.save();
   }
-  defer(id:string) {
+  defer(id:string, code='PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED') {
+    this.failure(/^PLATFORM_[A-Z_]+$/.test(code) ? code : 'COMMENTS_UNCONFIRMED',
+      (this.attempts.get(id) ?? 0)>=2 ? '保留断点，等待手动继续' : '继续下一作品，保留一次补读机会');
     this.event((this.attempts.get(id) ?? 0)>=2 ? '视频补读失败，本次不再尝试' : '视频读取失败，保留一次补读机会');
     if (this.active?.id===id) this.active = undefined;
     this.save();
@@ -277,6 +356,7 @@ export class SearchProgress {
     this.event(reason);
     p.reason = '';
     p.action = '';
+    p.currentWork = 0;
     p.turnRebuilt = false;
     p.turnVideos = p.turnMs = p.emptyVideos = 0;
     this.recent = [];

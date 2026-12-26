@@ -93,6 +93,7 @@ export interface SearchTurn {
   yieldTurn():boolean;
   rotate(reason:string):void;
   action(label:string):void;
+  verified(step:'list'|'opened'|'observed'|'return'|'postOpenSkip',id?:string):void;
   emptyList():void;
   skip(id:string):boolean;
   begin(id:string):void;
@@ -101,7 +102,7 @@ export interface SearchTurn {
   page(eligible:boolean):void;
   videoLimit():string;
   finish(id:string, reason:string):void;
-  defer(id:string):void;
+  defer(id:string,code?:string):void;
 }
 
 async function collectChainAttempt(
@@ -983,6 +984,7 @@ async function collectChainAttempt(
           throw new Error('PLATFORM_SEARCH_CONTEXT_MISMATCH');
       }
       if (chain.selectVideos) await operation(chain.selectVideos(runtime));
+      if (chain.id==='douyin.keyword') turn?.verified('list');
       await pauseCollection('listReady');
     }
     enter('list');
@@ -1005,7 +1007,7 @@ async function collectChainAttempt(
       await check();
       if (failure) throw failure;
       deferred.add(item);
-      turn?.defer(item);
+      turn?.defer(item,reason);
       actions++;
       limits.skippedWork!(reason);
       if (++consecutiveSkips >= 3) throw Error('PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED');
@@ -1110,7 +1112,9 @@ async function collectChainAttempt(
       const item = link ? chain.item(link) : null;
       if (!link || !item || !permittedPlatformUrl(chain.platform, link))
         throw new Error('PLATFORM_SOURCE_INVALID');
-      if (turn?.skip(item) || visited.has(item) || deferred.has(item) || (pendingVideo && item !== pendingVideo)) {
+      const alreadyProcessed = turn?.skip(item);
+      if (alreadyProcessed && openedUnlinked) turn?.verified('postOpenSkip');
+      if (alreadyProcessed || visited.has(item) || deferred.has(item) || (pendingVideo && item !== pendingVideo)) {
         await restoreUnlinked();
         continue;
       }
@@ -1147,6 +1151,13 @@ async function collectChainAttempt(
           }
         : null;
       const title = openedUnlinked?.title ?? (await card.innerText({ timeout: 1500 })).trim();
+      if (turn && chain.id==='douyin.keyword') {
+        const input=page.locator(chain.search!);
+        if (await input.count()!==1 || await input.inputValue({timeout:2000})!==entry ||
+            await page.locator('#search-result-container:visible').count()!==1)
+          throw Error('PLATFORM_SEARCH_CONTEXT_MISMATCH');
+        if (!searchWork || searchWork.id!==item) throw Error('PLATFORM_COLLECTION_LIST_UNCONFIRMED');
+      }
       turn?.action('打开作品');
       turn?.begin(item);
       readIssue = '';
@@ -1195,6 +1206,11 @@ async function collectChainAttempt(
             })
           : (await card.click({ timeout: scriptLimit('work.open', 2000) }), null);
       if (deferred.has(item)) continue;
+      if (turn && chain.id==='douyin.keyword') {
+        if (!permittedPlatformUrl(chain.platform,page.url()) || chain.item(page.url())!==item)
+          throw Error('PLATFORM_SOURCE_IDENTITY_MISMATCH');
+        turn.verified('opened',item);
+      }
       // The hook owns bounded installation and cleanup of any late listeners.
       // An outer race would lose the hook's returned disposer.
       if (chain.retainItem) retainedItem = await chain.retainItem(runtime, item);
@@ -1496,9 +1512,10 @@ async function collectChainAttempt(
       if (turn) {
         await check();
         if (limits.pendingDrafts?.()) throw Error('WORKFLOW_REVIEW_REQUIRED');
+        turn.verified('observed',item);
         if (readIssue && !current.pagination?.complete) {
           deferred.add(item);
-          turn.defer(item);
+          turn.defer(item,readIssue);
         }
         else turn.finish(item,visitReason || '已处理');
         if (turn.yieldTurn()) return progress;
@@ -1534,6 +1551,7 @@ async function collectChainAttempt(
       if (restore) await operation(restore(), itemStageBudget(), 'item-restore');
       else await operation(page.keyboard.press('Escape'));
       await pauseCollection('listRestored', [500, 1500]);
+      if (restore && chain.id==='douyin.keyword') turn?.verified('return');
       actions++;
     }
     return finish(actions >= limits.actions ? 'ACTION_LIMIT' : 'BUDGET_EXHAUSTED');

@@ -55,6 +55,7 @@ export class JobTrace {
     // A data: stack frame may contain the complete program. Keep only its line number.
     const line = reason instanceof Error && reason.stack?.match(/data:text\/javascript;base64,[A-Za-z0-9+/=]+:(\d+):\d+/)?.[1];
     if (line && Number(line) <= 524288) this.line = Number(line);
+    return this.code;
   }
 
   encode() {

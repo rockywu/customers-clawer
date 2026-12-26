@@ -43,6 +43,11 @@ function inspect(db) {
     reads:row.reads, completed:done.length, skippedOnReload:skipped,
     unfinished:unfinished.length, observed:observed?.size ?? null,
     completedAndObserved:observed ? done.filter(([id]) => observed.has(id)).length : null,
+    verifiedLists:saved.verifiedLists ?? null, returns:saved.returns ?? null,
+    postOpenSkips:saved.postOpenSkips ?? null,
+    verifiedOpens:videos.reduce((sum,[,v])=>sum+(v.confirmed ?? 0),0),
+    verifiedObservations:videos.reduce((sum,[,v])=>sum+(v.observed ?? 0),0),
+    filters:saved.filters ?? null, recoveries:saved.recoveries ?? null,
     crossTerm:videos.filter(([,v]) => v.seenBy & (v.seenBy - 1)).length,
     repeatedAttempts:videos.every(([,v]) => Number.isSafeInteger(v.opens))
       ? videos.filter(([,v]) => v.opens > 1).length : null,
