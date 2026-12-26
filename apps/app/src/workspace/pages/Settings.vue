@@ -45,7 +45,7 @@ const descriptions = {
 				<div class="setting-row">
 					<div class="setting-copy">
 						<b id="settings-windows">同时运行的浏览器窗口</b>
-						<p id="settings-windows-help" class="small muted">每个平台账号同时只跑一个任务；超过上限的任务排队等待。</p>
+						<p id="settings-windows-help" class="small muted">每个账号同时只跑一个任务。账号忙或窗口已满时，手动任务需稍后重试，定时任务按规则等待或跳过。</p>
 					</div>
 					<div class="stepper" role="group" aria-labelledby="settings-windows" aria-describedby="settings-windows-help">
 						<button type="button" aria-label="减少" :disabled="!ready || busy || data.settings.windows <= 1"
