@@ -1,0 +1,66 @@
+// Offline acceptance check for a stopped keyword job. Never launch a worker.
+import { DatabaseSync } from 'node:sqlite';
+import { SearchProgress } from './dist/search-progress.js';
+
+const [path, number] = process.argv.slice(2);
+const job = Number(number);
+if (!path || !Number.isSafeInteger(job) || job <= 0) {
+  throw Error('用法：node runner/check-search-cache.mjs <collection.sqlite 路径> <任务编号>');
+}
+
+function inspect(db) {
+  db.exec('BEGIN');
+  const row = db.prepare(`SELECT config,state,reads,search_cache,search_progress,video_ids
+    FROM jobs WHERE id=? AND deleted_at IS NULL AND worker_exited=1`).get(job);
+  if (!row || !['failed','stopped'].includes(row.state) || !row.search_progress || !row.search_cache) {
+    throw Error('需要已确认退出、未删除且仍保留搜索断点的中断或停止任务');
+  }
+  const config = JSON.parse(row.config);
+  if (config.mode !== 'keyword') throw Error('仅检查关键词任务');
+  const terms = config.searchTerms?.length ? config.searchTerms : [config.source];
+  const progress = new SearchProgress(terms, row.search_progress, row.search_cache,
+    () => { throw Error('检查中不允许写入'); });
+  const {videos, partial = []} = JSON.parse(row.search_cache);
+  const observed = row.video_ids === null ? null : new Set(JSON.parse(row.video_ids));
+  const done = videos.filter(([,v]) => v.reason);
+  const unfinished = videos.filter(([,v]) => !v.reason);
+  const visits = new Set(partial.map(v => v.id));
+  const leads = db.prepare('SELECT count(*) AS n, count(DISTINCT subject) AS customers FROM leads WHERE job=?').get(job);
+  const errors = [];
+  if (progress.reads !== row.reads) errors.push('任务已读数与断点不一致');
+  if (new Set(videos.map(([id]) => id)).size !== videos.length) errors.push('缓存中作品编号重复');
+  if (visits.size !== partial.length || visits.size !== unfinished.length ||
+      unfinished.some(([id]) => !visits.has(id))) errors.push('未完成作品与断点不一致');
+  if (partial.some(v => new Set(v.comments).size !== v.comments.length)) errors.push('断点中评论重复');
+  const skipped = done.filter(([id]) => progress.skip(id)).length;
+  if (skipped !== done.length) errors.push('已完成作品未跳过');
+  if (unfinished.some(([id]) => progress.skip(id))) errors.push('未完成作品被跳过');
+  if (leads.n !== leads.customers) errors.push('客户身份重复或缺失');
+  // skip() updates the in-memory counters. Report the original persisted totals.
+  const saved = JSON.parse(row.search_progress);
+  console.log(JSON.stringify({
+    job, lastStartedRound:Math.max(...saved.terms.map(t => t.turns)),
+    reads:row.reads, completed:done.length, skippedOnReload:skipped,
+    unfinished:unfinished.length, observed:observed?.size ?? null,
+    completedAndObserved:observed ? done.filter(([id]) => observed.has(id)).length : null,
+    crossTerm:videos.filter(([,v]) => v.seenBy & (v.seenBy - 1)).length,
+    repeatedAttempts:videos.every(([,v]) => Number.isSafeInteger(v.opens))
+      ? videos.filter(([,v]) => v.opens > 1).length : null,
+    leads:leads.n, customers:leads.customers,
+    terms:saved.terms.map(({turns,videos,duplicates,reads,analyzed,saved}) =>
+      ({turns,videos,duplicates,reads,analyzed,saved})), errors,
+  }, null, 2));
+  if (errors.length) process.exitCode = 1;
+}
+
+let db;
+try {
+  db = new DatabaseSync(path, {readOnly:true});
+  inspect(db);
+} catch (error) {
+  // JSON parser errors can contain fragments of user data.
+  console.error(error instanceof SyntaxError ? '任务记录格式错误' : error.message);
+  process.exitCode = 1;
+} finally {
+  db?.close();
+}
