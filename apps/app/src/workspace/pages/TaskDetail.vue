@@ -172,7 +172,7 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 				可克隆任务，调整或补充搜索词后确认。当前任务不会自动增词。
 			</p>
 			<p v-if="task.searchProgress.order && orderedTerms.length > 1" class="small muted term-action">
-				{{ task.searchProgress.orderReason || '首轮按确认顺序执行' }}。每轮结束后优先安排单位时间获客或命中较多的词，再比较可送审比例和重复比例。所有原词均保留。
+				{{ task.searchProgress.orderReason || (task.searchProgress.round === 1 ? '首轮按确认顺序执行' : '本轮按下表顺序执行') }}。每轮结束后优先安排单位时间获客或命中较多的词，再比较可送审比例和重复比例。所有原词均保留。
 			</p>
 			<p v-if="task.searchProgress.filters" class="small muted">
 				{{ task.searchProgress.partialHistory ? '新版记录期间去重统计' : '任务累计去重统计' }} · 超期 {{ task.searchProgress.filters.expired }} · 时间不明 {{ task.searchProgress.filters.unknown }} · 地区不符 {{ task.searchProgress.filters.outsideRegion }} · 地区不明 {{ task.searchProgress.filters.unknownRegion }}

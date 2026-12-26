@@ -129,6 +129,7 @@ export class SearchProgress {
     this.recoveryStart = this.state.turnMs;
   }
   start() {
+    this.state.currentWork=0;
     this.resume();
     this.current.turns = this.state.round;
     this.save();
