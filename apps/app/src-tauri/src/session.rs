@@ -244,20 +244,25 @@ pub fn start(app: AppHandle) {
                     }
                 } else {
                     let workers = app.state::<jobs::Workers>();
-                    workers.heartbeat(current);
-                    if jobs::sync_exit(current,&workers).is_err() {
+                    let db = jobs::open(&current.store);
+                    workers.heartbeat(current, db.as_ref().ok());
+                    let Ok(db) = db else {
+                        eprintln!("本机任务库暂不可用，稍后重试。");
+                        continue;
+                    };
+                    if jobs::sync_exit(current, &workers, &db).is_err() {
                         eprintln!("本次停止状态未确认，稍后核对。");
                     }
-                    if super::archive::sync(current).is_err() {
+                    if super::archive::sync(current, &db).is_err() {
                         eprintln!("线索尚未归档，稍后重试。");
                     }
-                    if jobs::upload_interruption(current).is_err() {
+                    if jobs::upload_interruption(current, &db).is_err() {
                         eprintln!("中断日志尚未确认，稍后重试。");
                     }
-                    if jobs::sync_deletion(current).is_err() {
+                    if jobs::sync_deletion(current, &db).is_err() {
                         eprintln!("任务删除尚未确认，稍后重试。");
                     }
-                    if super::workspace::dispatch(&app, current, &workers).is_err() {
+                    if super::workspace::dispatch(&app, current, &workers, &db).is_err() {
                         eprintln!("本机定时任务检查失败。");
                     }
                 }

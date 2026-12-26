@@ -163,6 +163,7 @@ let search:SearchProgress|undefined;
 let previousReads = 0;
 let currentReads = 0;
 let round: ReturnType<typeof searchRounds> | undefined;
+const readCount = () => search?.reads ?? Math.max(previousReads + currentReads, commentWindow?.observedCount ?? 0);
 function nextTerm(saved:number) {
   if (!round?.advance(saved)) return false;
   previousReads += currentReads;
@@ -182,7 +183,7 @@ function report(stage: string, count = 0) {
   } else if (round && round.count > 1) {
     label += ` · 搜索词 ${round.index+1}/${round.count}`;
   }
-  if (!status.run(label, search?.reads ?? Math.max(previousReads + currentReads, commentWindow?.observedCount ?? 0), task ? trace.encode() : null, job).changes) throw Error('STOP');
+  if (!status.run(label, readCount(), task ? trace.encode() : null, job).changes) throw Error('STOP');
 }
 async function run() {
   if (
@@ -382,9 +383,8 @@ async function run() {
         if (typeof lead.subject === 'string') lineage.add(lead.subject);
     }
   }
-  function savedDecision(candidate: Candidate): Selection | undefined {
+  function savedDecision(candidate: Candidate, item = known.get(job,candidate.subject)): Selection | undefined {
     if (!plan) return;
-    const item = known.get(job,candidate.subject);
     if (!item?.workflow_pending || item.comment_id !== candidate.id || item.comment !== candidate.text) return;
     const detail = JSON.parse(String(item.detail));
     if (detail.contentId !== candidate.item) return;
@@ -418,21 +418,14 @@ async function run() {
       return false;
     }
     if (legacyRegions) c.commentRegion = legacyRegions.label(c);
-    const accepted = (
-      !!verified &&
-      !!task &&
-      (saved < task.target || !!savedDecision(c)) &&
-      c.uid !== verified.identity.web_id &&
-      c.subject !== verified.identity.web_id &&
-      (!verified.webUserId || c.uid !== verified.webUserId) &&
-      !lineage.has(c.subject) &&
-      (known.get(job,c.subject) ? !!savedDecision(c) : !commentWindow || commentWindow.accept(c,Date.now(),analyzing))
-    );
+    if (!verified || !task || lineage.has(c.subject) || c.uid === verified.identity.web_id ||
+        c.subject === verified.identity.web_id || (verified.webUserId && c.uid === verified.webUserId)) return false;
+    const existing = known.get(job,c.subject);
+    if (existing) return !!savedDecision(c,existing);
+    if (saved >= task.target) return false;
+    const accepted = !commentWindow || commentWindow.accept(c,Date.now(),analyzing);
     if (commentWindow) search?.filter(c,commentWindow.exclusion(c));
     return accepted;
-  }
-  function eligible(c: Candidate) {
-    return candidateAllowed(c,true);
   }
   async function recheck(beforeGuard = false) {
     if (beforeGuard) authorized();
@@ -585,12 +578,12 @@ async function run() {
       startGuard,
       check,
       submit,
-      eligible,
+      eligible: (c:Candidate) => candidateAllowed(c,true),
       recordTerm,
       ai,
       draft,
       blockDraft,
-      savedDecision,
+      savedDecision: (c:Candidate) => savedDecision(c),
       recheckOwner: () => recheck(true),
       collectedVideo,
       commentBatch: commentWindow && plan ? {
@@ -819,7 +812,7 @@ try {
       const [progress,cache] = search?.snapshot() ?? [null,null];
       db.prepare(`UPDATE jobs SET diagnostic=?,reads=max(reads,?),search_progress=coalesce(?,search_progress),
         search_cache=coalesce(?,search_cache) WHERE id=? AND state IN ('running','stopping')`)
-        .run(trace.encode(), search?.reads ?? Math.max(previousReads + currentReads, commentWindow?.observedCount ?? 0), progress, cache, job);
+        .run(trace.encode(), readCount(), progress, cache, job);
     }
   } finally {
     try {

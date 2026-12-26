@@ -202,6 +202,10 @@ export function browserWorkflow(host: WorkflowHost) {
     if (!lead || value !== lead || !matches.has(value)) throw Error('SCRIPT_INVALID');
     return lead;
   }
+  async function verifyOwner() {
+    await host.check();
+    await host.recheckOwner();
+  }
   async function peek() {
     while (!ended) {
       let exhausted = false;
@@ -216,8 +220,7 @@ export function browserWorkflow(host: WorkflowHost) {
           if (!host.drainedSource(error)) {
             // Only re-enter collection, never a draft, delivery or unknown write.
             if (!host.turn || !(error instanceof Error) || task!.ai.send) throw error;
-            await host.check();
-            await host.recheckOwner();
+            await verifyOwner();
             const recovery = host.turn.recover(error.message);
             if (recovery==='stop') throw error;
             rebuild = recovery==='rebuild';
@@ -228,10 +231,7 @@ export function browserWorkflow(host: WorkflowHost) {
         if (!keywordChain) break;
         exhausted = true;
       }
-      if (exhausted && host.turn) {
-        await host.check();
-        await host.recheckOwner();
-      }
+      if (exhausted && host.turn && !rebuild) await verifyOwner();
       const next = rebuild ? term : host.nextSearchTerm(exhausted);
       if (!next) {
         if (exhausted) throw Error('INSUFFICIENT');
@@ -241,11 +241,9 @@ export function browserWorkflow(host: WorkflowHost) {
       // let an old comment listener or an old batch follow us into a new search.
       pending = undefined;
       await feed!.close();
-      await host.check();
-      await host.recheckOwner();
+      await verifyOwner();
       await host.page.goto(authorizationUrls[host.platform], {waitUntil:'domcontentloaded', timeout:30000});
-      await host.check();
-      await host.recheckOwner();
+      await verifyOwner();
       term = next;
       feed = stream(host,keywordChain!,term,waits,pause);
     }

@@ -10,12 +10,16 @@ type Visit = {
   id:string; comments:string[]; eligible:string[]; decisions:[string,Selection][];
 };
 type Progress = ReturnType<typeof initial>;
-const initial = (terms:string[]) => ({
+// Only fields added after the first persisted format can be absent on resume.
+const additions = (terms:string[], partialHistory:boolean) => ({
   order:terms.map((_,i)=>i), lowYieldRounds:0, suggestReview:false, orderReason:'',
-  filters:filterCounts(), partialHistory:false, verifiedLists:0, returns:0, postOpenSkips:0,
+  filters:filterCounts(), partialHistory, verifiedLists:0, returns:0, postOpenSkips:0,
   recoveries:0, lastSuccess:'', lastFailure:'', nextAction:'', currentWork:0,
-  round:1, index:0, previousReads:0, turnVideos:0, turnMs:0, emptyVideos:0, noNewRounds:0,
-  roundFailed:0, roundEmpty:0, roundCompleted:0, turnRebuilt:false, action:'',
+  previousReads:0, roundFailed:0, roundEmpty:0, roundCompleted:0, turnRebuilt:false, action:'',
+});
+const initial = (terms:string[]) => ({
+  ...additions(terms,false),
+  round:1, index:0, turnVideos:0, turnMs:0, emptyVideos:0, noNewRounds:0,
   roundVideos:0, roundSaved:0, reason:'', ended:'', events:[] as string[],
   terms:terms.map(term=>({term, turns:0, videos:0, duplicates:0, eligible:0, matches:0, reads:0, analyzed:0, saved:0, ms:0, last:''})),
 });
@@ -41,64 +45,50 @@ export class SearchProgress {
   private lastSave = 0;
   constructor(terms:string[], progress:string|null, cache:string|null,
     private readonly write:(progress:string,cache:string)=>void) {
-    this.state = progress ? JSON.parse(progress) : initial(terms);
-    const p = this.state;
-    p.order ??= terms.map((_,i)=>i);
-    p.orderReason ??= '';
-    if (typeof p.orderReason!=='string') throw Error('INVALID_JOB');
-    p.lowYieldRounds ??= 0;
-    p.suggestReview ??= false;
-    if (!Array.isArray(p.order) || p.order.length!==terms.length ||
-        p.order.some(i=>!count(i) || i>=terms.length) || new Set(p.order).size!==terms.length ||
-        !count(p.lowYieldRounds) || typeof p.suggestReview!=='boolean') throw Error('INVALID_JOB');
-    p.partialHistory ??= !!progress;
-    p.filters ??= filterCounts();
-    p.verifiedLists ??= 0;
-    p.returns ??= 0;
-    p.postOpenSkips ??= 0;
-    p.recoveries ??= 0;
-    p.lastSuccess ??= '';
-    p.lastFailure ??= '';
-    p.nextAction ??= '';
-    p.currentWork ??= 0;
-    if (![p.verifiedLists,p.returns,p.postOpenSkips,p.recoveries,p.currentWork,
-        ...Object.keys(filterCounts()).map(k=>p.filters[k as Filter])].every(count) ||
-        ![p.lastSuccess,p.lastFailure,p.nextAction].every(x=>typeof x==='string') ||
-        !Array.isArray(p.terms)) throw Error('INVALID_JOB');
-    for (const t of p.terms) {
+    const p:Progress = progress ? {...additions(terms,true), ...JSON.parse(progress)} : initial(terms);
+    this.state = p;
+    if (!Array.isArray(p.order) || p.order.length!==terms.length || new Set(p.order).size!==terms.length ||
+        !p.order.every(i=>count(i) && i<terms.length) || !terms[p.index] || !p.round ||
+        ![p.index,p.round,p.lowYieldRounds,p.verifiedLists,p.returns,p.postOpenSkips,p.recoveries,p.currentWork,
+          p.previousReads,p.turnMs,p.turnVideos,p.roundFailed,p.roundEmpty,p.roundCompleted,p.noNewRounds,
+          p.roundVideos,p.roundSaved,p.emptyVideos].every(count) ||
+        !Object.keys(filterCounts()).every(k=>count(p.filters?.[k as Filter])) ||
+        ![p.partialHistory,p.suggestReview,p.turnRebuilt].every(v=>typeof v==='boolean') ||
+        !Array.isArray(p.events) || p.events.length>12 ||
+        ![p.orderReason,p.lastSuccess,p.lastFailure,p.nextAction,p.action,p.reason,p.ended,...p.events].every(v=>typeof v==='string') ||
+        !Array.isArray(p.terms) || p.terms.length!==terms.length)
+      throw Error('INVALID_JOB');
+    for (const [i,t] of p.terms.entries()) {
+      if (!t || t.term!==terms[i]) throw Error('INVALID_JOB');
       t.eligible ??= 0;
       t.matches ??= 0;
-      if (!count(t.eligible) || !count(t.matches)) throw Error('INVALID_JOB');
+      if (![t.turns,t.videos,t.duplicates,t.reads,t.analyzed,t.saved,t.ms,t.eligible,t.matches].every(count))
+        throw Error('INVALID_JOB');
     }
-    if (typeof p.partialHistory!=='boolean') throw Error('INVALID_JOB');
-    p.previousReads ??= 0;
-    p.roundFailed ??= 0;
-    p.roundEmpty ??= 0;
-    p.roundCompleted ??= 0;
-    p.turnRebuilt ??= false;
-    p.action ??= '';
-    if (!count(p.previousReads) || !terms.length || !Array.isArray(p.terms) || p.terms.length !== terms.length || !count(p.index) || !terms[p.index] ||
-        !count(p.round) || !p.round || ![p.turnMs,p.turnVideos,p.roundFailed,p.roundEmpty,p.roundCompleted,p.noNewRounds,p.roundVideos,p.roundSaved,p.emptyVideos].every(count) ||
-        p.terms.some((t,i)=>t.term!==terms[i] || ![t.turns,t.videos,t.duplicates,t.reads,t.analyzed,t.saved,t.ms].every(count)))
-      throw Error('INVALID_JOB');
-    if (!Array.isArray(p.events) || p.events.length>12 || !p.events.every(e=>typeof e==='string') ||
-        typeof p.action!=='string' || typeof p.turnRebuilt!=='boolean' || typeof p.reason!=='string' || typeof p.ended!=='string') throw Error('INVALID_JOB');
     if (cache) {
       const data = JSON.parse(cache);
+      if (!Array.isArray(data?.videos) || !Array.isArray(data.partial ?? [])) throw Error('INVALID_JOB');
       for (const [id,v] of data.videos) {
-        if (typeof id !== 'string' || !id || id.length>256 || !count(v.term) || !terms[v.term] ||
+        if (typeof id !== 'string' || !id || id.length>256 || this.videos.has(id) || !count(v?.term) || !terms[v.term] ||
             ![v.reads,v.eligible,v.analyzed,v.saved,v.seenBy].every(count) || typeof v.reason!=='string') throw Error('INVALID_JOB');
         if (data.inherited && !v.reason) continue;
         if (![v.opens ?? 0,v.confirmed ?? 0,v.observed ?? 0].every(count)) throw Error('INVALID_JOB');
         this.videos.set(id,v);
       }
       for (const visit of data.partial ?? []) {
-        const video = this.videos.get(visit.id);
-        if (!video || video.reason || !Array.isArray(visit.comments) || visit.comments.length>100 ||
-            !Array.isArray(visit.eligible) || !Array.isArray(visit.decisions))
+        const video = this.videos.get(visit?.id);
+        if (!video || video.reason || this.partial.has(visit.id) ||
+            !Array.isArray(visit.comments) || visit.comments.length>100 || video.reads!==visit.comments.length ||
+            !Array.isArray(visit.eligible) || video.eligible!==visit.eligible.length ||
+            !Array.isArray(visit.decisions) || video.analyzed!==visit.decisions.length)
           throw Error('INVALID_JOB');
-        if (visit.filters && (!Array.isArray(visit.filters) || visit.filters.length>visit.comments.length ||
-            visit.filters.some(([key,kind]:[string,string])=>!visit.comments.includes(key) || !Object.hasOwn(filterCounts(),kind)))) throw Error('INVALID_JOB');
+        const comments = new Set(visit.comments);
+        const filters = visit.filters ?? [];
+        if (comments.size!==video.reads || new Set(visit.eligible).size!==video.eligible ||
+            visit.eligible.some((key:string)=>!comments.has(key)) || new Map(visit.decisions).size!==video.analyzed ||
+            !Array.isArray(filters) || new Map(filters).size!==filters.length ||
+            filters.some(([key,kind]:[string,string])=>!comments.has(key) || !Object.hasOwn(filterCounts(),kind)))
+          throw Error('INVALID_JOB');
         this.partial.set(visit.id,visit);
       }
     }
@@ -205,22 +195,19 @@ export class SearchProgress {
         'PLATFORM_ITEM_RESTORE_TIMEOUT','PLATFORM_SEARCH_CONTEXT_MISMATCH',
         'PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED'].includes(code)) return 'stop';
     const p = this.state;
-    const action = p.action || '采集';
     if (this.active) this.defer(this.active.id);
-    if (!p.turnRebuilt && !this.yieldTurn() && code!=='PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED') {
+    const rebuild = !p.turnRebuilt && !this.yieldTurn() && code!=='PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED';
+    if (rebuild) {
       p.turnRebuilt = true;
       p.recoveries++;
-      this.failure(code,'重新核验本词列表');
-      this.event(action+' · '+code+' · 重新核验本词列表');
-      this.save();
-      return 'rebuild';
+    } else {
+      p.roundFailed++;
+      this.rotate('本词读取异常，已让出本轮');
     }
-    this.failure(code,'暂停本词，继续轮换');
-    p.roundFailed++;
-    this.event(action+' · '+code+' · 暂停本词');
-    this.rotate('本词读取异常，已让出本轮');
+    this.failure(code,rebuild ? '重新核验本词列表' : '暂停本词，继续轮换');
+    this.event((p.action || '采集')+' · '+code+' · '+p.nextAction);
     this.save();
-    return 'next';
+    return rebuild ? 'rebuild' : 'next';
   }
   rotate(reason:string) {
     this.state.reason ||= reason;
@@ -281,12 +268,10 @@ export class SearchProgress {
     if (!v || v.id!==c.item) return false;
     // On resume the first page is replayed. Count it only once, but allow
     // the collector to reach the interrupted batch farther down the video.
-    if (v.comments.includes(c.id)) {
-      this.visitComments.add(c.id);
-      return true;
-    }
-    if (v.comments.length>=100) return false;
+    const known = v.comments.includes(c.id);
+    if (!known && v.comments.length>=100) return false;
     this.visitComments.add(c.id);
+    if (known) return true;
     v.comments.push(c.id);
     this.videos.get(c.item)!.reads++;
     this.current.reads++;
@@ -352,9 +337,10 @@ export class SearchProgress {
     this.save();
   }
   defer(id:string, code='PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED') {
+    const retried = (this.attempts.get(id) ?? 0)>=2;
     this.failure(/^PLATFORM_[A-Z_]+$/.test(code) ? code : 'COMMENTS_UNCONFIRMED',
-      (this.attempts.get(id) ?? 0)>=2 ? '保留断点，等待手动继续' : '继续下一作品，保留一次补读机会');
-    this.event((this.attempts.get(id) ?? 0)>=2 ? '视频补读失败，本次不再尝试' : '视频读取失败，保留一次补读机会');
+      retried ? '保留断点，等待手动继续' : '继续下一作品，保留一次补读机会');
+    this.event(retried ? '视频补读失败，本次不再尝试' : '视频读取失败，保留一次补读机会');
     if (this.active?.id===id) this.active = undefined;
     this.save();
   }

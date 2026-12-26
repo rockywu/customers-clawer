@@ -117,7 +117,7 @@ func connect() (*client, error) {
 
 type fields map[string]any
 
-func (c *client) request(path string, body fields, out any) error {
+func (c *client) request(path string, body, out any) error {
 	method := "GET"
 	var data []byte
 	if body != nil {
@@ -330,26 +330,14 @@ func (c *client) claim(in command, reply fields) error {
 		input.KeywordWorkflow = in.AllowKeywordWorkflow && route.Engine == control.KeywordWorkflowEngine && route.SHA256 != ""
 		input.Workflow = input.KeywordWorkflow || (route.Engine == control.WorkflowEngine && in.AllowWorkflow)
 		reply["currentWorkflow"] = route.SHA256
-		if resuming && (!input.Workflow || route.SHA256 != in.WorkflowSHA) {
+		if (resuming || in.Replaces != "") && (!input.Workflow || route.SHA256 != in.WorkflowSHA) {
 			return workflowChanged
 		}
 		if in.Replaces != "" {
-			if !input.Workflow || route.SHA256 != in.WorkflowSHA {
-				return workflowChanged
-			}
 			input.Replaces, input.ExpectedWorkflow = in.Replaces, in.WorkflowSHA
 			input.PreviousAttempt, input.PreviousSaved = in.AttemptID, in.PreviousSaved
-			var previous control.Status
-			if err := c.request("/acquisitions/"+in.Replaces, nil, &previous); err != nil {
+			if _, err := c.settleStop(in.Replaces, in.AttemptID, ""); err != nil {
 				return err
-			}
-			if previous.Deleted || previous.Attempt != in.AttemptID {
-				return invalid
-			}
-			if previous.State == "stopping" {
-				if err := c.request("/acquisitions/"+previous.ID+"/stop-ack", fields{"attemptId": in.AttemptID, "type": "stopped"}, &fields{}); err != nil {
-					return err
-				}
 			}
 		}
 	}
@@ -357,30 +345,13 @@ func (c *client) claim(in command, reply fields) error {
 		if !input.Workflow || len(in.WorkflowSHA) != 64 || len(in.AttemptID) != 32 {
 			return invalid
 		}
-		if err := c.request("/acquisitions/"+in.AcquisitionID, nil, &created); err != nil {
+		var err error
+		created, err = c.settleStop(in.AcquisitionID, in.AttemptID, in.WorkflowSHA)
+		if err != nil {
 			return err
 		}
-		if created.WorkflowSHA != in.WorkflowSHA || created.Deleted {
-			return invalid
-		}
-		if created.State == "stopping" && created.Attempt == in.AttemptID {
-			if err := c.request("/acquisitions/"+created.ID+"/stop-ack", fields{"attemptId": in.AttemptID, "type": "stopped"}, &fields{}); err != nil {
-				return err
-			}
-		}
 	} else {
-		body := fields{"schema": 3, "requestId": input.RequestID, "platform": input.Platform, "mode": input.Mode, "target": input.Target, "filter": input.Filter}
-		if input.Workflow {
-			body["workflow"] = true
-		}
-		if input.KeywordWorkflow {
-			body["keywordWorkflow"] = true
-		}
-		if input.Replaces != "" {
-			body["replaces"], body["expectedWorkflow"] = input.Replaces, input.ExpectedWorkflow
-			body["previousAttempt"], body["previousSaved"] = input.PreviousAttempt, input.PreviousSaved
-		}
-		if err := c.request("/acquisitions", body, &created); err != nil {
+		if err := c.request("/acquisitions", input, &created); err != nil {
 			return err
 		}
 	}
@@ -451,41 +422,46 @@ func (c *client) claim(in command, reply fields) error {
 	return nil
 }
 
-// A lost finish response must not cause another claim or another execution.
-// Read the authenticated device's current attempt before AND after stop-ack.
-func (c *client) reconcileStop(in command, reply fields) error {
-	for _, value := range []string{in.AcquisitionID, in.AttemptID} {
-		raw, err := hex.DecodeString(value)
-		if err != nil || len(raw) != 16 {
-			return invalid
-		}
+func validID(value string) bool {
+	raw, err := hex.DecodeString(value)
+	return err == nil && len(raw) == 16
+}
+
+// A lost claim may already have advanced the attempt. Only a resume with
+// the same workflow and original nonce may retry it, never acknowledge it.
+func (c *client) settleStop(id, attempt, resumeSHA string) (control.Status, error) {
+	var s control.Status
+	if !validID(id) || !validID(attempt) {
+		return s, invalid
 	}
-	path := "/acquisitions/" + in.AcquisitionID
-	read := func() (control.Status, error) {
-		var s control.Status
+	path := "/acquisitions/" + id
+	for read := 0; ; read++ {
+		s = control.Status{}
 		if err := c.request(path, nil, &s); err != nil {
 			return s, err
 		}
-		if s.ID != in.AcquisitionID || s.Attempt != in.AttemptID || s.Deleted {
+		if s.ID != id || s.Deleted || (resumeSHA != "" && s.WorkflowSHA != resumeSHA) ||
+			(s.Attempt != attempt && (resumeSHA == "" || read != 0)) {
 			return s, invalid
 		}
-		return s, nil
-	}
-	s, err := read()
-	if err != nil {
-		return err
-	}
-	if s.State == "stopping" {
+		if s.State != "stopping" || s.Attempt != attempt || read != 0 {
+			return s, nil
+		}
 		var ack struct{ Acknowledged bool }
-		if err := c.request(path+"/stop-ack", fields{"attemptId": in.AttemptID, "type": "stopped"}, &ack); err != nil {
-			return err
+		if err := c.request(path+"/stop-ack", fields{"attemptId": attempt, "type": "stopped"}, &ack); err != nil {
+			return s, err
 		}
 		if !ack.Acknowledged {
-			return invalid
+			return s, invalid
 		}
-		if s, err = read(); err != nil {
-			return err
-		}
+		// Re-read the authenticated status once, even after a positive ack.
+	}
+}
+
+func (c *client) reconcileStop(in command, reply fields) error {
+	s, err := c.settleStop(in.AcquisitionID, in.AttemptID, "")
+	if err != nil {
+		return err
 	}
 	switch s.State {
 	case "cancelled", "interrupted", "completed", "failed":
@@ -593,8 +569,7 @@ func (c *client) handle(in command, reply fields) error {
 		reply["scriptVersion"] = release.Version
 		return nil
 	case "archive":
-		raw, err := hex.DecodeString(in.AcquisitionID)
-		if err != nil || len(raw) != 16 || len(in.Batch.Leads) == 0 {
+		if !validID(in.AcquisitionID) || len(in.Batch.Leads) == 0 {
 			return invalid
 		}
 		data, err := json.Marshal(in.Batch)
@@ -603,7 +578,7 @@ func (c *client) handle(in command, reply fields) error {
 		}
 		var ack struct{ Digest string }
 		path := "/acquisitions/" + in.AcquisitionID + "/leads"
-		if err = c.request(path, fields{"attemptId": in.Batch.Attempt, "entry": in.Batch.Entry, "leads": in.Batch.Leads}, &ack); err != nil {
+		if err := c.request(path, fields{"attemptId": in.Batch.Attempt, "entry": in.Batch.Entry, "leads": in.Batch.Leads}, &ack); err != nil {
 			return err
 		}
 		if ack.Digest != fmt.Sprintf("%x", sha256.Sum256(data)) {
@@ -615,7 +590,7 @@ func (c *client) handle(in command, reply fields) error {
 			control.Lead
 			Entry, Attempt string
 		}
-		if err = c.request(path+"/"+fmt.Sprintf("%x", sha256.Sum256([]byte(first.Subject))), nil, &saved); err != nil {
+		if err := c.request(path+"/"+fmt.Sprintf("%x", sha256.Sum256([]byte(first.Subject))), nil, &saved); err != nil {
 			return err
 		}
 		if saved.Lead != first || saved.Entry != in.Batch.Entry || saved.Attempt != in.Batch.Attempt {
@@ -626,12 +601,11 @@ func (c *client) handle(in command, reply fields) error {
 	case "reconcile_stop":
 		return c.reconcileStop(in, reply)
 	case "interruption":
-		raw, err := hex.DecodeString(in.AcquisitionID)
-		if err != nil || len(raw) != 16 || in.Diagnostic == nil {
+		if !validID(in.AcquisitionID) || in.Diagnostic == nil {
 			return invalid
 		}
 		var ack struct{ AttemptID string }
-		if err = c.request("/acquisitions/"+in.AcquisitionID+"/interruptions", in.Diagnostic, &ack); err != nil {
+		if err := c.request("/acquisitions/"+in.AcquisitionID+"/interruptions", in.Diagnostic, &ack); err != nil {
 			return err
 		}
 		if ack.AttemptID == "" || ack.AttemptID != in.Diagnostic["attemptId"] {
@@ -640,11 +614,8 @@ func (c *client) handle(in command, reply fields) error {
 		reply["attemptId"] = ack.AttemptID
 		return nil
 	case "delete_acquisition":
-		for _, value := range []string{in.AcquisitionID, in.AttemptID} {
-			raw, err := hex.DecodeString(value)
-			if err != nil || len(raw) != 16 {
-				return invalid
-			}
+		if !validID(in.AcquisitionID) || !validID(in.AttemptID) {
+			return invalid
 		}
 		var status control.Status
 		if err := c.request("/acquisitions/"+in.AcquisitionID+"/delete", fields{"attemptId": in.AttemptID}, &status); err != nil {

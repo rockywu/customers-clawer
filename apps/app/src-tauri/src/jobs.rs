@@ -28,16 +28,16 @@ struct Active {
 }
 #[derive(Default)]
 pub struct Workers(Arc<Mutex<HashMap<i64, Active>>>);
+pub(super) fn scalar<T: rusqlite::types::FromSql>(
+    db: &Connection, sql: &str, params: impl rusqlite::Params,
+) -> rusqlite::Result<T> {
+    db.query_row(sql, params, |row| row.get(0))
+}
+
 fn counts(db: &Connection, id: i64) -> Result<(i64, bool), String> {
-    let saved = db
-        .query_row("SELECT count(*) FROM leads WHERE job=?", [id], |row| {
-            row.get(0)
-        })
+    let saved = scalar(db, "SELECT count(*) FROM leads WHERE job=?", [id])
         .map_err(|_| STORAGE)?;
-    let verified = db
-        .query_row("SELECT verified FROM jobs WHERE id=?", [id], |row| {
-            row.get(0)
-        })
+    let verified = scalar(db, "SELECT verified FROM jobs WHERE id=?", [id])
         .map_err(|_| STORAGE)?;
     Ok((saved, verified))
 }
@@ -52,9 +52,8 @@ impl Workers {
             }
         }
     }
-    pub fn heartbeat(&self, current: &Connected) {
+    pub fn heartbeat(&self, current: &Connected, db: Option<&Connection>) {
         if let Ok(mut active) = self.0.lock() {
-            let db = open(&current.store);
             for (id, run) in active.iter_mut() {
                 if run.stopping {
                     continue;
@@ -63,7 +62,7 @@ impl Workers {
                 let result = if let Some(lease) = &run.account_lease {
                     session::send(&current.pipe, lease.clone())
                 } else {
-                    db.as_ref().map_err(|_| STORAGE.to_owned())
+                    db.ok_or_else(|| STORAGE.to_owned())
                     .and_then(|db| counts(db,*id))
                     .and_then(|(saved,verified)|session::send(&current.pipe,json!({"op":"progress","job":id.to_string(),"platform":run.platform,"saved":saved,"verified":verified})))
                 }
@@ -104,6 +103,23 @@ impl Platform {
         }
     }
 }
+// Table and column definitions are fixed application constants, never task input.
+pub(super) fn add_columns(
+    db: &Connection,
+    table: &'static str,
+    columns: &[(&'static str, &'static str)],
+) -> rusqlite::Result<()> {
+    let existing = db.prepare(&format!("PRAGMA table_info({table})"))?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<HashSet<_>, _>>()?;
+    for &(name, kind) in columns {
+        if !existing.contains(name) {
+            db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {name} {kind}"))?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
     fs::create_dir_all(&store.0).map_err(|_| STORAGE)?;
     let path = store.0.join("collection.sqlite");
@@ -153,109 +169,41 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
     )
     .map_err(|_| STORAGE)?;
     super::archive::migrate(&db)?;
-    let mut stmt = db.prepare("PRAGMA table_info(jobs)").map_err(|_| STORAGE)?;
-    let columns = stmt
-        .query_map([], |row| row.get::<_, String>(1))
-        .map_err(|_| STORAGE)?
-        .collect::<Result<HashSet<_>, _>>()
-        .map_err(|_| STORAGE)?;
-    drop(stmt);
-    for (name, ddl) in [
-        ("diagnostic", "ALTER TABLE jobs ADD COLUMN diagnostic TEXT"),
-        (
-            "log_uploaded",
-            "ALTER TABLE jobs ADD COLUMN log_uploaded INTEGER NOT NULL DEFAULT 0",
-        ),
-        (
-            "log_retry",
-            "ALTER TABLE jobs ADD COLUMN log_retry INTEGER NOT NULL DEFAULT 0",
-        ),
-        ("account_id", "ALTER TABLE jobs ADD COLUMN account_id TEXT"),
-        (
-            "acquisition_id",
-            "ALTER TABLE jobs ADD COLUMN acquisition_id TEXT",
-        ),
-        ("attempt_id", "ALTER TABLE jobs ADD COLUMN attempt_id TEXT"),
-        (
-            "script_version",
-            "ALTER TABLE jobs ADD COLUMN script_version INTEGER",
-        ),
-        (
-            "schedule_id",
-            "ALTER TABLE jobs ADD COLUMN schedule_id TEXT",
-        ),
-        (
-            "deleted_at",
-            "ALTER TABLE jobs ADD COLUMN deleted_at INTEGER",
-        ),
-        (
-            "delete_retry",
-            "ALTER TABLE jobs ADD COLUMN delete_retry INTEGER",
-        ),
-        (
-            "workflow_sha",
-            "ALTER TABLE jobs ADD COLUMN workflow_sha TEXT",
-        ),
-        (
-            "workflow_revision",
-            "ALTER TABLE jobs ADD COLUMN workflow_revision TEXT",
-        ),
-        ("worker_pid","ALTER TABLE jobs ADD COLUMN worker_pid INTEGER"),
-        ("exit_clean","ALTER TABLE jobs ADD COLUMN exit_clean INTEGER"),
-        ("exit_sync","ALTER TABLE jobs ADD COLUMN exit_sync TEXT"),
-        ("exit_retry","ALTER TABLE jobs ADD COLUMN exit_retry INTEGER NOT NULL DEFAULT 0"),
-        ("root_job", "ALTER TABLE jobs ADD COLUMN root_job INTEGER"),
-        (
-            "claim_request",
-            "ALTER TABLE jobs ADD COLUMN claim_request TEXT",
-        ),
-        (
-            "claim_nonce",
-            "ALTER TABLE jobs ADD COLUMN claim_nonce TEXT",
-        ),
-        (
-            "worker_exited",
-            "ALTER TABLE jobs ADD COLUMN worker_exited INTEGER NOT NULL DEFAULT 0",
-        ),
-        (
-            "workflow_steps",
-            "ALTER TABLE jobs ADD COLUMN workflow_steps INTEGER NOT NULL DEFAULT 0",
-        ),
-        (
-            "workflow_ms",
-            "ALTER TABLE jobs ADD COLUMN workflow_ms INTEGER NOT NULL DEFAULT 0",
-        ),
-        (
-            "skipped",
-            "ALTER TABLE jobs ADD COLUMN skipped INTEGER NOT NULL DEFAULT 0",
-        ),
-        (
-            "skip_reason",
-            "ALTER TABLE jobs ADD COLUMN skip_reason TEXT",
-        ),
-        ("ai_wait", "ALTER TABLE jobs ADD COLUMN ai_wait TEXT"),
-        ("comment_days", "ALTER TABLE jobs ADD COLUMN comment_days INTEGER"),
-        ("comment_regions", "ALTER TABLE jobs ADD COLUMN comment_regions TEXT"),
-        ("video_ids", "ALTER TABLE jobs ADD COLUMN video_ids TEXT"),
-        ("search_progress", "ALTER TABLE jobs ADD COLUMN search_progress TEXT"),
-        ("search_cache", "ALTER TABLE jobs ADD COLUMN search_cache TEXT"),
-        (
-            "requested_target",
-            "ALTER TABLE jobs ADD COLUMN requested_target INTEGER",
-        ),
-        (
-            "auto_search",
-            "ALTER TABLE jobs ADD COLUMN auto_search INTEGER",
-        ),
-        (
-            "workflow_node",
-            "ALTER TABLE jobs ADD COLUMN workflow_node TEXT",
-        ),
-    ] {
-        if !columns.contains(name) {
-            db.execute_batch(ddl).map_err(|_| STORAGE)?;
-        }
-    }
+    add_columns(&db, "jobs", &[
+        ("diagnostic", "TEXT"),
+        ("log_uploaded", "INTEGER NOT NULL DEFAULT 0"),
+        ("log_retry", "INTEGER NOT NULL DEFAULT 0"),
+        ("account_id", "TEXT"),
+        ("acquisition_id", "TEXT"),
+        ("attempt_id", "TEXT"),
+        ("script_version", "INTEGER"),
+        ("schedule_id", "TEXT"),
+        ("deleted_at", "INTEGER"),
+        ("delete_retry", "INTEGER"),
+        ("workflow_sha", "TEXT"),
+        ("workflow_revision", "TEXT"),
+        ("worker_pid", "INTEGER"),
+        ("exit_clean", "INTEGER"),
+        ("exit_sync", "TEXT"),
+        ("exit_retry", "INTEGER NOT NULL DEFAULT 0"),
+        ("root_job", "INTEGER"),
+        ("claim_request", "TEXT"),
+        ("claim_nonce", "TEXT"),
+        ("worker_exited", "INTEGER NOT NULL DEFAULT 0"),
+        ("workflow_steps", "INTEGER NOT NULL DEFAULT 0"),
+        ("workflow_ms", "INTEGER NOT NULL DEFAULT 0"),
+        ("skipped", "INTEGER NOT NULL DEFAULT 0"),
+        ("skip_reason", "TEXT"),
+        ("ai_wait", "TEXT"),
+        ("comment_days", "INTEGER"),
+        ("comment_regions", "TEXT"),
+        ("video_ids", "TEXT"),
+        ("search_progress", "TEXT"),
+        ("search_cache", "TEXT"),
+        ("requested_target", "INTEGER"),
+        ("auto_search", "INTEGER"),
+        ("workflow_node", "TEXT"),
+    ]).map_err(|_| STORAGE)?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS workflow_ai(
            job INTEGER NOT NULL,fingerprint TEXT NOT NULL,request_id TEXT NOT NULL,result TEXT,
@@ -266,17 +214,7 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
          (state IN ('failed','stopped') OR (state='done' AND json_extract(diagnostic,'$.rule') IS NOT NULL));",
     )
     .map_err(|_| STORAGE)?;
-    if !db
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('workflow_ai') WHERE name='probe')",
-            [],
-            |r| r.get::<_, bool>(0),
-        )
-        .map_err(|_| STORAGE)?
-    {
-        db.execute_batch("ALTER TABLE workflow_ai ADD COLUMN probe TEXT")
-            .map_err(|_| STORAGE)?;
-    }
+    add_columns(&db, "workflow_ai", &[("probe", "TEXT")]).map_err(|_| STORAGE)?;
     for platform in [Platform::Douyin, Platform::Kuaishou] {
         let key = platform.key();
         let legacy = format!("legacy-{key}");
@@ -289,12 +227,7 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
             tx.execute("INSERT OR IGNORE INTO platform_accounts(id,platform,owner,nickname,verified_at) VALUES(?,?,?,?,?)",
                 params![legacy,key,owner,nickname,created]).map_err(|_| STORAGE)?;
         }
-        let exists: bool = tx
-            .query_row(
-                "SELECT count(*)>0 FROM platform_accounts WHERE id=?1",
-                [&legacy],
-                |r| r.get(0),
-            )
+        let exists: bool = scalar(&tx, "SELECT count(*)>0 FROM platform_accounts WHERE id=?1", [&legacy])
             .map_err(|_| STORAGE)?;
         if exists {
             tx.execute(
@@ -339,12 +272,7 @@ pub(super) fn delete_task(db: &Connection, workers: &Workers, id: i64) -> Result
     }
     let tx = db.unchecked_transaction().map_err(|_| STORAGE)?;
     tombstone(&tx, id, true)?;
-    let pending = tx
-        .query_row(
-            "SELECT delete_retry IS NOT NULL FROM jobs WHERE id=? AND deleted_at IS NOT NULL",
-            [id],
-            |row| row.get(0),
-        )
+    let pending = scalar(&tx, "SELECT delete_retry IS NOT NULL FROM jobs WHERE id=? AND deleted_at IS NOT NULL", [id])
         .optional()
         .map_err(|_| STORAGE)?
         .ok_or("只能删除已中断或停止的获客任务。")?;
@@ -352,21 +280,14 @@ pub(super) fn delete_task(db: &Connection, workers: &Workers, id: i64) -> Result
     Ok(pending)
 }
 
-pub(super) fn sync_deletion(current: &Connected) -> Result<(), String> {
-    let db = open(&current.store)?;
-    let row = db
+pub(super) fn sync_deletion(current: &Connected, db: &Connection) -> Result<(), String> {
+    let row: Option<(i64, String, String)> = db
         .query_row(
             "SELECT id,acquisition_id,attempt_id FROM jobs
              WHERE deleted_at IS NOT NULL AND delete_retry<=unixepoch()
              ORDER BY delete_retry,id LIMIT 1",
             [],
-            |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            },
+            |row| row.try_into(),
         )
         .optional()
         .map_err(|_| STORAGE)?;
@@ -410,9 +331,8 @@ fn fallback_code(stage: &str) -> &'static str {
 
 // At most one bounded request per heartbeat. A negative or lost response leaves
 // the row pending and gives later failures a turn. The server deduplicates by attempt.
-pub(super) fn upload_interruption(current: &Connected) -> Result<(), String> {
-    let db = open(&current.store)?;
-    let row = db
+pub(super) fn upload_interruption(current: &Connected, db: &Connection) -> Result<(), String> {
+    let row: Option<(i64, String, String, i64, String, Option<String>, String)> = db
         .query_row(
             "SELECT id,acquisition_id,attempt_id,reads,stage,diagnostic,state FROM jobs
          WHERE log_uploaded=0 AND config IS NOT NULL AND
@@ -420,17 +340,7 @@ pub(super) fn upload_interruption(current: &Connected) -> Result<(), String> {
          AND acquisition_id IS NOT NULL AND attempt_id IS NOT NULL AND log_retry<=unixepoch()
          ORDER BY log_retry,id LIMIT 1",
             [],
-            |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, i64>(3)?,
-                    r.get::<_, String>(4)?,
-                    r.get::<_, Option<String>>(5)?,
-                    r.get::<_, String>(6)?,
-                ))
-            },
+            |row| row.try_into(),
         )
         .optional()
         .map_err(|_| STORAGE)?;
@@ -468,7 +378,8 @@ pub(super) fn upload_interruption(current: &Connected) -> Result<(), String> {
     Ok(())
 }
 
-fn exclusive(store: &DraftStore, profile: &str) -> Result<fs::File, String> {
+fn exclusive(store: &DraftStore, platform: &str, account: &str) -> Result<fs::File, String> {
+    let profile = account.strip_prefix("legacy-").filter(|v| *v == platform).unwrap_or(account);
     let file = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -558,14 +469,12 @@ fn record_exit_receipt(db: &Connection, id: i64, attempt: &str, reply: &Value) -
 
 // One bounded reconciliation per heartbeat. Old tasks without a recorded
 // execution boundary are never bulk-marked as exited.
-pub(super) fn sync_exit(current:&Connected, workers:&Workers) -> Result<(),String> {
-    let db=open(&current.store)?;
-    reconcile_closed(&db,&current.store,workers)?;
-    let row=db.query_row("SELECT id,account_id,platform,acquisition_id,attempt_id,worker_pid,worker_exited
+pub(super) fn sync_exit(current: &Connected, workers: &Workers, db: &Connection) -> Result<(), String> {
+    reconcile_closed(db,&current.store,workers)?;
+    let row: Option<(i64, String, String, String, String, Option<u32>, bool)> = db.query_row("SELECT id,account_id,platform,acquisition_id,attempt_id,worker_pid,worker_exited
         FROM jobs WHERE exit_sync='pending' AND exit_retry<=unixepoch()
         AND state IN ('done','failed','stopped') AND deleted_at IS NULL
-        ORDER BY exit_retry,id LIMIT 1",[],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,
-        r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,Option<u32>>(5)?,r.get::<_,bool>(6)?)))
+        ORDER BY exit_retry,id LIMIT 1", [], |row| row.try_into())
         .optional().map_err(|_|STORAGE)?;
     let Some((id,account,platform,acquisition,attempt,pid,exited))=row else { return Ok(()) };
     let active=workers.0.lock().map_err(|_|LOCK)?;
@@ -574,8 +483,7 @@ pub(super) fn sync_exit(current:&Connected, workers:&Workers) -> Result<(),Strin
         WHERE id=? AND attempt_id=? AND exit_sync='pending' AND exit_retry<=unixepoch()
         AND state IN ('done','failed','stopped') AND deleted_at IS NULL",params![id,attempt])
         .map_err(|_|STORAGE)?!=1 { return Ok(()); }
-    let profile=account.strip_prefix("legacy-").filter(|v|*v==platform).unwrap_or(&account);
-    let Ok(_guard)=exclusive(&current.store,profile) else { return Ok(()); };
+    let Ok(_guard) = exclusive(&current.store, &platform, &account) else { return Ok(()) };
     if (!exited && pid.is_none()) ||
         !profile_released(&current.store,&platform,&account,if exited {None} else {pid}) {
         return Ok(());
@@ -623,12 +531,7 @@ pub(super) fn reconcile_closed(
     for row in ids {
         let (id, platform) = row.map_err(|_| STORAGE)?;
         if !active.values().any(|run| run.profile == id) {
-            if let Ok(_file) = exclusive(
-                store,
-                id.strip_prefix("legacy-")
-                    .filter(|key| *key == platform)
-                    .unwrap_or(&id),
-            ) {
+            if let Ok(_file) = exclusive(store, &platform, &id) {
                 reconcile(db, &id)?;
             }
         }
@@ -769,18 +672,7 @@ pub(super) fn restart(
              AND worker_exited=1 AND (exit_sync IS NULL OR exit_sync='interrupted') AND workflow_sha IS NOT NULL AND schedule_id IS NULL
              AND workflow_revision NOT LIKE 'local:%'",
             [id],
-            |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                    r.get(6)?,
-                    r.get(7)?,
-                ))
-            },
+            |row| row.try_into(),
         )
         .optional()
         .map_err(|_| STORAGE)?
@@ -807,8 +699,7 @@ pub(super) fn restart(
         .ok_or("当前没有可领取的 JSON 脚本。")?;
     let mode = restart_mode(&previous, sha, confirmed)?;
     if mode != RestartMode::Resume {
-        let pending: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM leads WHERE job=? AND workflow_pending=1)",
-            [id],|r|r.get(0)).map_err(|_|STORAGE)?;
+        let pending: bool = scalar(&db, "SELECT EXISTS(SELECT 1 FROM leads WHERE job=? AND workflow_pending=1)", [id]).map_err(|_|STORAGE)?;
         if pending {
             return Err("有未完成的原版草稿，不能换版丢弃。请先核对原任务。".into());
         }
@@ -922,7 +813,7 @@ fn launch(
         .query_row(
             "SELECT platform,owner FROM platform_accounts WHERE id=? AND removed=0",
             [account_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| row.try_into(),
         )
         .optional()
         .map_err(|_| STORAGE)?
@@ -977,15 +868,9 @@ fn launch(
     if active.len() >= windows {
         return Err("浏览器窗口已达到上限。".into());
     }
-    let lock_name = if account_id == format!("legacy-{}", platform.key()) {
-        platform.key()
-    } else {
-        account_id
-    };
-    let guard = exclusive(store, lock_name)?;
+    let guard = exclusive(store, platform.key(), account_id)?;
     reconcile(&db, account_id)?;
-    let pending:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE account_id=? AND exit_sync='pending' AND deleted_at IS NULL)",
-        [account_id],|r|r.get(0)).map_err(|_|STORAGE)?;
+    let pending:bool=scalar(&db, "SELECT EXISTS(SELECT 1 FROM jobs WHERE account_id=? AND exit_sync='pending' AND deleted_at IS NULL)", [account_id]).map_err(|_|STORAGE)?;
     if pending || !profile_released(store,platform.key(),account_id,None) {
         return Err(BUSY.into());
     }
@@ -1016,7 +901,7 @@ fn launch(
             .query_row(
                 "SELECT claim_request,claim_nonce FROM jobs WHERE id=?",
                 [id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |row| row.try_into(),
             )
             .map_err(|_| STORAGE)?;
         let mut request = json!({"op":"claim","job":id.to_string(),"platform":platform,"mode":draft.mode,
@@ -1088,11 +973,8 @@ fn launch(
                 params![id,previous.id]).map_err(|_|STORAGE)?;
             // Only the confirmed replacement of this account's original task
             // inherits completed video IDs. Never transfer AI output or pending work.
-            let cache: Option<String> = tx.query_row(
-                "SELECT json_extract(search_cache,'$.videos') FROM jobs
-                 WHERE id=? AND account_id=? AND owner=? AND platform=? AND deleted_at IS NULL",
-                params![previous.id,account_id,owner,platform.key()], |r|r.get(0),
-            ).map_err(|_| STORAGE)?;
+            let cache: Option<String> = scalar(&tx, "SELECT json_extract(search_cache,'$.videos') FROM jobs
+                 WHERE id=? AND account_id=? AND owner=? AND platform=? AND deleted_at IS NULL", params![previous.id,account_id,owner,platform.key()]).map_err(|_| STORAGE)?;
             if let Some(cache) = cache {
                 tx.execute("UPDATE jobs SET search_cache=json_object('videos',json(?),'inherited',1) WHERE id=?",
                     params![cache,id]).map_err(|_| STORAGE)?;
@@ -1102,24 +984,22 @@ fn launch(
         tx.commit().map_err(|_| STORAGE)?;
         Ok((reply, Instant::now() + Duration::from_millis(deadline)))
     });
+    let fail_start = |stage: &str, exited: Option<bool>, error: String| {
+        // No executable task was delivered. Keep the previous exit flag on a failed claim.
+        if collecting && session::send(&transport, json!({
+            "op":"finish", "job":id.to_string(), "platform":platform, "state":"failed",
+            "clean":exited.unwrap_or(true)
+        })).is_err() {
+            eprintln!("job {id}: start failure not confirmed by server");
+        }
+        db.execute("UPDATE jobs SET state='failed', stage=?, worker_exited=coalesce(?,worker_exited) WHERE id=?",
+            params![stage, exited, id]).map_err(|_| STORAGE)?;
+        Err(error)
+    };
     let grant = match grant {
         Ok(grant) => grant,
-        Err(error) => {
-            if collecting {
-                let _ = session::send(
-                    &transport,
-                    json!({"op":"finish","job":id.to_string(),"platform":platform,"state":"failed","clean":true}),
-                );
-            }
-            db.execute(
-                "UPDATE jobs SET state='failed',stage='领取服务端脚本失败' WHERE id=?",
-                [id],
-            )
-            .map_err(|_| STORAGE)?;
-            return Err(error);
-        }
+        Err(error) => return fail_start("领取服务端脚本失败", None, error),
     };
-
     let attempt = grant.0["attemptId"].as_str().map(str::to_owned);
     let workflow = online_workflow && grant.0["workflowSha"].is_string();
     let local_draft = grant.0["workflowRevision"]
@@ -1138,18 +1018,7 @@ fn launch(
         .stderr(Stdio::null())
         .spawn();
     let Ok(mut child) = child else {
-        if collecting {
-            let _ = session::send(
-                &transport,
-                json!({"op":"finish","job":id.to_string(),"platform":platform,"state":"failed","clean":true}),
-            );
-        }
-        db.execute(
-            "UPDATE jobs SET state='failed',stage='采集组件启动失败',worker_exited=1 WHERE id=?",
-            [id],
-        )
-        .map_err(|_| STORAGE)?;
-        return Err("无法启动采集组件，请检查安装包。".into());
+        return fail_start("采集组件启动失败", Some(true), "无法启动采集组件，请检查安装包。".into());
     };
     let preview = child.stdout.take().map(preview::receive);
     let mut input = child.stdin.take().ok_or(LOCK)?;
@@ -1171,18 +1040,7 @@ fn launch(
         if !identified || payload.len() > 2 * 1024 * 1024 || input.write_all(&payload).is_err() {
             drop(input);
             let exited = child.wait().is_ok();
-            if collecting {
-                let _ = session::send(
-                    &transport,
-                    json!({"op":"finish","job":id.to_string(),"platform":platform,"state":"failed","clean":true}),
-                );
-            }
-            db.execute(
-                "UPDATE jobs SET state='failed',stage='无法传递本次任务脚本',worker_exited=? WHERE id=?",
-                params![exited,id],
-            )
-            .map_err(|_| STORAGE)?;
-            return Err("无法传递本次任务脚本。".into());
+            return fail_start("无法传递本次任务脚本", Some(exited), "无法传递本次任务脚本。".into());
         }
     }
     active.insert(
@@ -1224,7 +1082,7 @@ fn launch(
             if collecting {
                 let cancelled = active.get(&id).is_some_and(|a| a.cancelled);
                 let state: Result<String, _> =
-                    db.query_row("SELECT state FROM jobs WHERE id=?", [id], |r| r.get(0));
+                    scalar(&db, "SELECT state FROM jobs WHERE id=?", [id]);
                 let sent=counts(&db,id).and_then(|(saved,verified)| {
                     let reply=session::send(&transport,json!({"op":"finish","job":id.to_string(),"platform":platform,
                         "clean":released && clean,"saved":saved,"verified":verified,"state":state.map_err(|_|STORAGE)?,"cancel":cancelled}))?;

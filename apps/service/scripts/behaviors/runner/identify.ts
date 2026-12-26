@@ -91,15 +91,17 @@ export async function identify(host: Host, rows: Row[], hint?: string, cache?: {
   if (fresh.length) {
     host.report('正在分析客户需求');
     const result = await host.ai('analyze', identifyRequest(ai, task.keywords, fresh, hint));
-    select(fresh,result.decisions,ai.rules);
+    const selected = select(fresh,result.decisions,ai.rules);
+    if (!cache) return selected;
     let j = 0;
     for (const [i,row] of rows.entries()) {
       if (decisions[i]) continue;
       const decision = result.decisions[j++];
       decisions[i] = decision;
-      cache?.analyzed(row.candidate,decision);
+      cache.analyzed(row.candidate,decision);
     }
-    cache?.save();
+    cache.save();
+    if (fresh.length===rows.length) return selected;
   }
   return select(rows, decisions.map((d,i)=>({...d!,index:i+1})), ai.rules);
 }

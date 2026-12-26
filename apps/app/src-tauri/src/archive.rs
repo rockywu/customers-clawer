@@ -7,36 +7,13 @@ use serde_json::{json, Value};
 const STORE: &str = "读取线索来源失败";
 
 pub fn migrate(db: &Connection) -> Result<(), String> {
-    let mut stmt = db.prepare("PRAGMA table_info(leads)").map_err(|_| STORE)?;
-    let cols = stmt
-        .query_map([], |r| r.get::<_, String>(1))
-        .map_err(|_| STORE)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| STORE)?;
-    drop(stmt);
-    for (col, sql) in [
-        ("detail", "ALTER TABLE leads ADD COLUMN detail TEXT"),
-        (
-            "archive",
-            "ALTER TABLE leads ADD COLUMN archive INTEGER NOT NULL DEFAULT 0",
-        ),
-        (
-            "workflow_pending",
-            "ALTER TABLE leads ADD COLUMN workflow_pending INTEGER NOT NULL DEFAULT 0",
-        ),
-        (
-            "workflow_scenario",
-            "ALTER TABLE leads ADD COLUMN workflow_scenario INTEGER NOT NULL DEFAULT 0",
-        ),
-        (
-            "acquisition_attempt",
-            "ALTER TABLE leads ADD COLUMN acquisition_attempt TEXT",
-        ),
-    ] {
-        if !cols.iter().any(|v| v == col) {
-            db.execute_batch(sql).map_err(|_| STORE)?;
-        }
-    }
+    jobs::add_columns(db, "leads", &[
+        ("detail", "TEXT"),
+        ("archive", "INTEGER NOT NULL DEFAULT 0"),
+        ("workflow_pending", "INTEGER NOT NULL DEFAULT 0"),
+        ("workflow_scenario", "INTEGER NOT NULL DEFAULT 0"),
+        ("acquisition_attempt", "TEXT"),
+    ]).map_err(|_| STORE)?;
     db.execute_batch(
         "CREATE INDEX IF NOT EXISTS pending_leads ON leads(archive,job) WHERE archive>=0;
  CREATE TABLE IF NOT EXISTS deliveries(
@@ -49,11 +26,10 @@ pub fn migrate(db: &Connection) -> Result<(), String> {
 
 // Upload immutable rows after the worker finishes. Keep a retry time in SQLite,
 // including when the application exits between server commit and local ACK.
-pub fn sync(current: &Connected) -> Result<(), String> {
-    let db = jobs::open(&current.store)?;
+pub fn sync(current: &Connected, db: &Connection) -> Result<(), String> {
     let Some((job,lead_attempt))=db.query_row("SELECT job,acquisition_attempt FROM leads WHERE workflow_pending=0 AND archive>=0 AND archive<=unixepoch() ORDER BY archive,job LIMIT 1",[],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,Option<String>>(1)?))).optional().map_err(|_|STORE)? else{return Ok(())};
     let (state,acquisition,attempt,source):(String,Option<String>,Option<String>,String)=db.query_row(
- "SELECT state,acquisition_id,attempt_id,coalesce(json_extract(config,'$.source'),'') FROM jobs WHERE id=?",[job],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(|_|STORE)?;
+ "SELECT state,acquisition_id,attempt_id,coalesce(json_extract(config,'$.source'),'') FROM jobs WHERE id=?",[job],|row| row.try_into()).map_err(|_|STORE)?;
     if state == "running" || state == "stopping" {
         db.execute(
             "UPDATE leads SET archive=unixepoch()+5 WHERE job=? AND archive>=0 AND archive<=unixepoch()",

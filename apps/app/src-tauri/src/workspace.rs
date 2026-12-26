@@ -35,10 +35,7 @@ impl Default for Settings {
     }
 }
 fn metadata<T: for<'a> Deserialize<'a>>(db: &Connection, key: &str) -> Result<Option<T>, String> {
-    let raw: Option<String> = db
-        .query_row("SELECT value FROM workspace_meta WHERE key=?", [key], |r| {
-            r.get(0)
-        })
+    let raw: Option<String> = jobs::scalar(db, "SELECT value FROM workspace_meta WHERE key=?", [key])
         .optional()
         .map_err(|_| STORE)?;
     raw.map(|s| serde_json::from_str(&s).map_err(|_| STORE.into()))
@@ -55,20 +52,8 @@ pub(super) fn read_settings(db: &Connection) -> Result<Settings, String> {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Form {
-    platform: Platform,
-    mode: Mode,
-    source: String,
-    #[serde(default, rename = "searchTerms", skip_serializing_if = "Vec::is_empty")]
-    search_terms: Vec<String>,
-    #[serde(default, rename = "commentDays", skip_serializing_if = "Option::is_none")]
-    comment_days: Option<u8>,
-    #[serde(default, rename = "commentRegions", skip_serializing_if = "Vec::is_empty")]
-    comment_regions: Vec<String>,
-    words: String,
-    #[serde(default)]
-    ai: Option<super::ai::Settings>,
-    target: u16,
-    accounts: Vec<String>,
+    #[serde(flatten)]
+    input: ScheduleForm,
     #[serde(default = "manual")]
     channel: Channel,
     #[serde(default = "default_per_video")]
@@ -82,32 +67,32 @@ fn manual() -> Channel {
 }
 impl Form {
     fn require_comment_range(&self) -> Result<(), String> {
-        if self.mode != Mode::Live && self.comment_days.is_none() {
+        if self.input.mode != Mode::Live && self.input.comment_days.is_none() {
             return Err("请选择评论时间范围。".into());
         }
         Ok(())
     }
     fn draft(&self) -> Result<Draft, String> {
         let mut draft = Draft {
-            platform: self.platform,
-            mode: self.mode,
-            source: self.source.clone(),
-            search_terms: self.search_terms.clone(),
-            comment_days: self.comment_days,
-            comment_regions: self.comment_regions.clone(),
-            keywords: self
+            platform: self.input.platform,
+            mode: self.input.mode,
+            source: self.input.source.clone(),
+            search_terms: self.input.search_terms.clone(),
+            comment_days: self.input.comment_days,
+            comment_regions: self.input.comment_regions.clone(),
+            keywords: self.input
                 .words
                 .split([',', '，', '\n'])
                 .map(String::from)
                 .collect(),
-            target: self.target,
+            target: self.input.target,
             channel: self.channel,
-            per_video: if self.platform == Platform::Douyin && self.mode == Mode::Keyword {
+            per_video: if self.input.platform == Platform::Douyin && self.input.mode == Mode::Keyword {
                 self.per_video
             } else {
                 1
             },
-            ai: self.ai.clone(),
+            ai: self.input.ai.clone(),
         };
         draft.normalize()?;
         if draft.source.is_empty() {
@@ -116,13 +101,12 @@ impl Form {
         Ok(draft)
     }
     fn validate_accounts(&self, db: &Connection) -> Result<(), String> {
-        let unique: HashSet<_> = self.accounts.iter().collect();
-        if unique.is_empty() || unique.len() != self.accounts.len() || self.accounts.len() > 40 {
+        let unique: HashSet<_> = self.input.accounts.iter().collect();
+        if unique.is_empty() || unique.len() != self.input.accounts.len() || self.input.accounts.len() > 40 {
             return Err("请选择同一平台的执行账号。".into());
         }
         for id in unique {
-            if !db.query_row("SELECT count(*)>0 FROM platform_accounts WHERE id=? AND platform=? AND removed=0 AND owner IS NOT NULL",
-                params![id,self.platform.key()],|r| r.get::<_,bool>(0)).map_err(|_|STORE)? {
+            if !jobs::scalar::<bool>(db, "SELECT count(*)>0 FROM platform_accounts WHERE id=? AND platform=? AND removed=0 AND owner IS NOT NULL", params![id,self.input.platform.key()]).map_err(|_|STORE)? {
                 return Err("执行账号已移除、平台不同或尚未核验。".into());
             }
         }
@@ -145,7 +129,7 @@ pub(super) struct Schedule {
     #[serde(default)]
     saved_at: i64,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct ScheduleForm {
     platform: Platform,
     mode: Mode,
@@ -164,18 +148,8 @@ struct ScheduleForm {
 }
 impl Schedule {
     fn form(&self) -> Form {
-        let f = &self.form;
         Form {
-            platform: f.platform,
-            mode: f.mode,
-            source: f.source.clone(),
-            search_terms: f.search_terms.clone(),
-            comment_days: f.comment_days,
-            comment_regions: f.comment_regions.clone(),
-            words: f.words.clone(),
-            ai: f.ai.clone(),
-            target: f.target,
-            accounts: f.accounts.clone(),
+            input: self.form.clone(),
             channel: Channel::Manual,
             per_video: 1,
         }
@@ -350,12 +324,7 @@ fn perform(
     match action {
         Action::Add { platform } => {
             let id = uuid::Uuid::new_v4().simple().to_string();
-            let position: i64 = db
-                .query_row(
-                    "SELECT coalesce(max(position),0)+1 FROM platform_accounts",
-                    [],
-                    |r| r.get(0),
-                )
+            let position: i64 = jobs::scalar(&db, "SELECT coalesce(max(position),0)+1 FROM platform_accounts", [])
                 .map_err(|_| STORE)?;
             db.execute(
                 "INSERT INTO platform_accounts(id,platform,position) VALUES(?,?,?)",
@@ -397,12 +366,7 @@ fn perform(
         Action::Sort { ids } => {
             let unique: HashSet<_> = ids.iter().collect();
             let tx = db.transaction().map_err(|_| STORE)?;
-            let count: usize = tx
-                .query_row(
-                    "SELECT count(*) FROM platform_accounts WHERE removed=0",
-                    [],
-                    |r| r.get(0),
-                )
+            let count: usize = jobs::scalar(&tx, "SELECT count(*) FROM platform_accounts WHERE removed=0", [])
                 .map_err(|_| STORE)?;
             if ids.len() != count || count != unique.len() {
                 return Err("账号列表已变化，请刷新后重试。".into());
@@ -438,7 +402,7 @@ fn perform(
         }
         Action::Draft { mut form } => {
             form.require_comment_range()?;
-            if let Some(ai) = &mut form.ai {
+            if let Some(ai) = &mut form.input.ai {
                 ai.send = false;
             }
             form.draft()?;
@@ -457,9 +421,10 @@ fn perform(
             store_meta(&db, "settings", &saved)?;
         }
         Action::Schedule { mut schedule } => {
-            schedule.form().require_comment_range()?;
-            schedule.form().draft()?;
-            schedule.form().validate_accounts(&db)?;
+            let form = schedule.form();
+            form.require_comment_range()?;
+            form.draft()?;
+            form.validate_accounts(&db)?;
             schedule.name = schedule.name.trim().to_owned();
             if schedule.name.is_empty()
                 || schedule.name.chars().count() > 80
@@ -473,12 +438,7 @@ fn perform(
             }
             if schedule.id == "new" {
                 schedule.id = uuid::Uuid::new_v4().simple().to_string();
-            } else if !db
-                .query_row(
-                    "SELECT count(*)>0 FROM schedules WHERE id=?",
-                    [&schedule.id],
-                    |r| r.get::<_, bool>(0),
-                )
+            } else if !jobs::scalar::<bool>(&db, "SELECT count(*)>0 FROM schedules WHERE id=?", [&schedule.id])
                 .map_err(|_| STORE)?
             {
                 return Err("规则已删除。".into());
@@ -534,23 +494,13 @@ fn today_saved(db: &Connection, id: &str, now: DateTime<Local>) -> Result<i64, S
         .map_err(|_| STORE)?;
     let mut saved = 0;
     for job in rows {
-        saved += db
-            .query_row(
-                "SELECT count(*) FROM leads WHERE job=?",
-                [job.map_err(|_| STORE)?],
-                |r| r.get::<_, i64>(0),
-            )
+        saved += jobs::scalar::<i64>(db, "SELECT count(*) FROM leads WHERE job=?", [job.map_err(|_| STORE)?])
             .map_err(|_| STORE)?;
     }
     Ok(saved)
 }
 pub(super) fn capacity(db: &Connection, id: &str) -> Result<u16, String> {
-    let cap = db
-        .query_row(
-            "SELECT cap FROM platform_accounts WHERE id=? AND removed=0 AND owner IS NOT NULL",
-            [id],
-            |r| r.get::<_, i64>(0),
-        )
+    let cap = jobs::scalar::<i64>(db, "SELECT cap FROM platform_accounts WHERE id=? AND removed=0 AND owner IS NOT NULL", [id])
         .optional()
         .map_err(|_| STORE)?
         .ok_or("账号已移除或尚未核验。")?;
@@ -582,7 +532,7 @@ fn start_tasks(
     let mut tasks = Vec::new();
     let mut failures = Vec::new();
     let manual_at = -Local::now().timestamp();
-    for id in &form.accounts {
+    for id in &form.input.accounts {
         let result = jobs::launch_authorized(
             app,
             current,
@@ -605,15 +555,10 @@ fn start_tasks(
             Err(error) => {
                 // The UI matches known errors exactly. A nickname prefix masks
                 // an account lock as an unknown launch outcome.
-                if form.accounts.len() == 1 {
+                if form.input.accounts.len() == 1 {
                     return Err(error);
                 }
-                let name: Option<String> = db
-                    .query_row(
-                        "SELECT nickname FROM platform_accounts WHERE id=?",
-                        [id],
-                        |r| r.get(0),
-                    )
+                let name: Option<String> = jobs::scalar(db, "SELECT nickname FROM platform_accounts WHERE id=?", [id])
                     .optional()
                     .map_err(|_| STORE)?
                     .flatten();
@@ -635,21 +580,21 @@ pub(super) fn dispatch(
     app: &AppHandle,
     current: &Connected,
     workers: &Workers,
+    db: &Connection,
 ) -> Result<(), String> {
-    let db = jobs::open(&current.store)?;
-    if !read_settings(&db)?.autorun {
+    if !read_settings(db)?.autorun {
         return Ok(());
     }
     let now = Local::now();
     let clock = now.timestamp();
-    let after = metadata::<i64>(&db, "autorun_from")?.unwrap_or(clock);
-    for schedule in read_schedules(&db)?.into_iter().filter(|s| s.enabled) {
+    let after = metadata::<i64>(db, "autorun_from")?.unwrap_or(clock);
+    for schedule in read_schedules(db)?.into_iter().filter(|s| s.enabled) {
         let form = schedule.form();
         let mut occurrences = schedule.rule.times_on(now.date_naive());
         if let Some(prev) = now.date_naive().pred_opt() {
             occurrences.extend(schedule.rule.times_on(prev));
         }
-        for id in &form.accounts {
+        for id in &form.input.accounts {
             // Stable for this rule, device and wall-clock slot across restarts.
             let mut eligible: Vec<_> = occurrences
                 .iter()
@@ -675,8 +620,7 @@ pub(super) fn dispatch(
                 let state = if within { "pending" } else { "missed" };
                 db.execute("INSERT OR IGNORE INTO schedule_runs(schedule_id,account_id,planned_at,state,reason) VALUES(?,?,?,?,?)",
                     params![schedule.id,id,at,state,if within{"等待执行"}else{"已错过计划时间"}]).map_err(|_|STORE)?;
-                let pending=db.query_row("SELECT state='pending' FROM schedule_runs WHERE schedule_id=? AND account_id=? AND planned_at=?",
-                    params![schedule.id,id,at],|r|r.get::<_,bool>(0)).map_err(|_|STORE)?;
+                let pending=jobs::scalar::<bool>(db, "SELECT state='pending' FROM schedule_runs WHERE schedule_id=? AND account_id=? AND planned_at=?", params![schedule.id,id,at]).map_err(|_|STORE)?;
                 if !pending {
                     continue;
                 }
@@ -689,12 +633,7 @@ pub(super) fn dispatch(
                 if jobs::is_active(workers, id) && waiting {
                     continue;
                 }
-                let issue: Option<String> = db
-                    .query_row(
-                        "SELECT stage FROM jobs WHERE account_id=? ORDER BY id DESC LIMIT 1",
-                        [id],
-                        |r| r.get(0),
-                    )
+                let issue: Option<String> = jobs::scalar(db, "SELECT stage FROM jobs WHERE account_id=? ORDER BY id DESC LIMIT 1", [id])
                     .optional()
                     .map_err(|_| STORE)?;
                 let blocked = issue.as_ref().is_some_and(|stage| {
@@ -914,13 +853,8 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     let mut accounts = Vec::new();
     while let Some(r) = rows.next().map_err(|_| STORE)? {
-        let id: String = r.get(0).map_err(|_| STORE)?;
-        let platform: String = r.get(1).map_err(|_| STORE)?;
-        let name: Option<String> = r.get(2).map_err(|_| STORE)?;
-        let remark: String = r.get(3).map_err(|_| STORE)?;
-        let cap: u16 = r.get(4).map_err(|_| STORE)?;
-        let verified: i64 = r.get(5).map_err(|_| STORE)?;
-        let removed: bool = r.get(6).map_err(|_| STORE)?;
+        let (id, platform, name, remark, cap, verified, removed):
+            (String, String, Option<String>, String, u16, i64, bool) = r.try_into().map_err(|_| STORE)?;
         let today = today_by_account.get(&id).copied().unwrap_or(0);
         let state = match latest.get(&id) {
             Some((state, _)) if state == "running" => "running",
@@ -943,12 +877,9 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     let mut runs = Vec::new();
     while let Some(r) = rows.next().map_err(|_| STORE)? {
-        let schedule: String = r.get(0).map_err(|_| STORE)?;
-        let account: String = r.get(1).map_err(|_| STORE)?;
-        let at = r.get::<_, i64>(2).map_err(|_| STORE)?.abs();
-        let mut state: String = r.get(3).map_err(|_| STORE)?;
-        let mut reason: String = r.get(4).map_err(|_| STORE)?;
-        let job: Option<i64> = r.get(5).map_err(|_| STORE)?;
+        let (schedule, account, planned, mut state, mut reason, job):
+            (String, String, i64, String, String, Option<i64>) = r.try_into().map_err(|_| STORE)?;
+        let at = planned.abs();
         let mut saved = 0;
         if let Some(job) = job {
             saved = counts_by_job.get(&job).copied().unwrap_or_default();
@@ -1007,6 +938,9 @@ mod tests {
         let raw = json!({"platform":"douyin","mode":"keyword","source":"装修","searchTerms":["装修","宁波装修"],"words":"",
             "target":3,"commentDays":3,"commentRegions":["上海","浙江"],"accounts":["a"],"ai":{"target":"装修意向","profile":profile}});
         let form: Form = serde_json::from_value(raw.clone()).unwrap();
+        let mut unexpected = raw.clone();
+        unexpected["unexpected"] = json!(true);
+        assert!(serde_json::from_value::<Form>(unexpected).is_err());
         let schedule: ScheduleForm = serde_json::from_value(raw).unwrap();
         for value in [
             serde_json::to_value(&form).unwrap(),
@@ -1029,33 +963,33 @@ mod tests {
         }))
         .unwrap();
         assert!(form.draft().is_err());
-        form.source = "杭州装修".into();
+        form.input.source = "杭州装修".into();
         assert!(form.draft().is_ok()); // stored single-term rule
         assert!(form.require_comment_range().is_err());
         for days in 0..=8 {
-            form.comment_days = Some(days);
+            form.input.comment_days = Some(days);
             assert_eq!(form.draft().is_ok(), matches!(days, 1 | 3 | 7));
         }
-        form.comment_days = Some(7);
-        form.comment_regions = vec!["上海".into()];
+        form.input.comment_days = Some(7);
+        form.input.comment_regions = vec!["上海".into()];
         assert!(form.draft().is_err()); // Kuaishou
-        form.platform = Platform::Douyin;
+        form.input.platform = Platform::Douyin;
         assert!(form.draft().is_ok());
-        form.comment_regions.push("上海".into());
+        form.input.comment_regions.push("上海".into());
         assert!(form.draft().is_err());
-        form.comment_regions = vec!["浦东".into()];
+        form.input.comment_regions = vec!["浦东".into()];
         assert!(form.draft().is_err());
-        form.comment_regions.clear();
+        form.input.comment_regions.clear();
         for terms in [
             vec!["宁波装修"],
             vec!["杭州装修", ""],
             vec!["杭州装修", "杭州装修"],
             vec!["杭州装修", "a", "b", "c", "d", "e"],
         ] {
-            form.search_terms = terms.into_iter().map(String::from).collect();
+            form.input.search_terms = terms.into_iter().map(String::from).collect();
             assert!(form.draft().is_err());
         }
-        form.search_terms = vec!["杭州装修".into(), "宁波装修".into()];
+        form.input.search_terms = vec!["杭州装修".into(), "宁波装修".into()];
         assert!(form.draft().is_ok());
     }
 
