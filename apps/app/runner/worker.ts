@@ -177,8 +177,8 @@ function report(stage: string, count = 0) {
   search?.checkpoint();
   let label = stage;
   if (search) {
-    const {round, index, terms} = search.state;
-    label += ` · 第 ${round} 轮 · 搜索词 ${index+1}/${terms.length}`;
+    const {round, index, terms, order} = search.state;
+    label += ` · 第 ${round} 轮 · 搜索词 ${order.indexOf(index)+1}/${terms.length}`;
   } else if (round && round.count > 1) {
     label += ` · 搜索词 ${round.index+1}/${round.count}`;
   }

@@ -39,7 +39,8 @@ function inspect(db) {
   // skip() updates the in-memory counters. Report the original persisted totals.
   const saved = JSON.parse(row.search_progress);
   console.log(JSON.stringify({
-    job, lastStartedRound:Math.max(...saved.terms.map(t => t.turns)),
+    job, order:progress.state.order.map(i=>i+1), suggestReview:progress.state.suggestReview,
+    lastStartedRound:Math.max(...saved.terms.map(t => t.turns)),
     reads:row.reads, completed:done.length, skippedOnReload:skipped,
     unfinished:unfinished.length, observed:observed?.size ?? null,
     completedAndObserved:observed ? done.filter(([id]) => observed.has(id)).length : null,
@@ -52,8 +53,8 @@ function inspect(db) {
     repeatedAttempts:videos.every(([,v]) => Number.isSafeInteger(v.opens))
       ? videos.filter(([,v]) => v.opens > 1).length : null,
     leads:leads.n, customers:leads.customers,
-    terms:saved.terms.map(({turns,videos,duplicates,reads,analyzed,saved}) =>
-      ({turns,videos,duplicates,reads,analyzed,saved})), errors,
+    terms:saved.terms.map(({turns,videos,duplicates,reads,eligible,analyzed,matches,saved,ms}) =>
+      ({turns,videos,duplicates,reads,eligible,analyzed,matches,saved,ms})), errors,
   }, null, 2));
   if (errors.length) process.exitCode = 1;
 }

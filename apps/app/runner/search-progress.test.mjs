@@ -61,6 +61,58 @@ test('D2/D5 重读断点不累加过滤数，补全证据时更新分类，AI �
   for(const key of ['id','subject','text','item']) assert.equal(resumed.decision({...c,[key]:'other'}),undefined);
 });
 
+test('E1 仅在完整轮次后重排，保留原词编号和断点，低产词也获得下一轮机会',()=>{
+  const restore=job(['A','B','C']);
+  const t=restore();
+  t.start();
+  finish(t,'a');
+  assert.equal(t.advance(),'B');
+  t.start();
+  t.begin('b');
+  const c={item:'b',id:'1',subject:'buyer',text:'b'};
+  t.observe(c);
+  t.eligible(c);
+  t.finish('b','已处理');
+  assert.equal(t.advance(),'C');
+  t.start();
+  t.begin('c');
+  t.added('c');
+  t.finish('c','已处理');
+  assert.equal(t.advance(),'C');
+  assert.deepEqual(t.state.order,[2,1,0]);
+  assert.deepEqual(t.state.terms.map(x=>x.term),['A','B','C']);
+  assert.equal(t.advance(),'B');
+  const resume=restore();
+  assert.equal(resume.current.term,'B');
+  assert.equal(resume.skip('a'),true);
+  assert.equal(resume.advance(),'A');
+  assert.equal(resume.advance(),'C');
+  assert.equal(resume.state.round,3);
+  assert.equal(resume.state.suggestReview,false);
+});
+test('E1 两轮低产只提示补词，不自动更改搜索范围，坏顺序不能恢复',()=>{
+  const restore=job(['A','B']);
+  const t=restore();
+  for (let i=0;i<4;i++) {
+    finish(t,String(i));
+    t.advance();
+  }
+  const n=restore();
+  assert.ok(n.state.suggestReview);
+  assert.deepEqual(n.state.terms.map(x=>x.term),['A','B']);
+  assert.equal(n.skip('0'),true);
+  n.advance();
+  finish(n,'new');
+  assert.equal(n.advance(),'B');
+  assert.deepEqual(n.state.order,[1,0]);
+  n.added('new');
+  assert.equal(n.state.suggestReview,false);
+  for(const order of [[0,0],[0,2],[0],['0',1]]) {
+    const state=JSON.stringify({...n.state,order});
+    assert.throws(()=>new SearchProgress(['A','B'],state,null,()=>{}),/INVALID_JOB/);
+  }
+});
+
 test('两条没有可送审评论的视频即换词，零入库进度可恢复',()=>{
   const restore=job();
   const t=restore();

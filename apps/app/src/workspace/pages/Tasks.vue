@@ -26,7 +26,7 @@ const filteredTasks = computed(() => data.tasks.filter(task =>
 function sourceLabel(task: Task) {
 	const search = task.searchProgress;
 	if (search && task.state === 'running' && !search.ended) {
-		return `第 ${search.round} 轮 · ${search.index + 1}/${search.terms.length} · ${search.terms[search.index].term}`;
+		return `第 ${search.round} 轮 · ${(search.order?.indexOf(search.index) ?? search.index) + 1}/${search.terms.length} · ${search.terms[search.index].term}`;
 	}
 	const terms = task.searchTerms;
 	return terms && terms.length > 1 ? `${terms[0]} 等 ${terms.length} 词` : task.source || '未记录来源';

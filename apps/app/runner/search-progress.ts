@@ -11,6 +11,7 @@ type Visit = {
 };
 type Progress = ReturnType<typeof initial>;
 const initial = (terms:string[]) => ({
+  order:terms.map((_,i)=>i), lowYieldRounds:0, suggestReview:false,
   filters:filterCounts(), partialHistory:false, verifiedLists:0, returns:0, postOpenSkips:0,
   recoveries:0, lastSuccess:'', lastFailure:'', nextAction:'', currentWork:0,
   round:1, index:0, previousReads:0, turnVideos:0, turnMs:0, emptyVideos:0, noNewRounds:0,
@@ -42,6 +43,12 @@ export class SearchProgress {
     private readonly write:(progress:string,cache:string)=>void) {
     this.state = progress ? JSON.parse(progress) : initial(terms);
     const p = this.state;
+    p.order ??= terms.map((_,i)=>i);
+    p.lowYieldRounds ??= 0;
+    p.suggestReview ??= false;
+    if (!Array.isArray(p.order) || p.order.length!==terms.length ||
+        p.order.some(i=>!count(i) || i>=terms.length) || new Set(p.order).size!==terms.length ||
+        !count(p.lowYieldRounds) || typeof p.suggestReview!=='boolean') throw Error('INVALID_JOB');
     p.partialHistory ??= !!progress;
     p.filters ??= filterCounts();
     p.verifiedLists ??= 0;
@@ -320,6 +327,7 @@ export class SearchProgress {
   added(id:string) {
     this.current.saved++;
     this.state.roundSaved++;
+    this.state.suggestReview=false;
     const video = this.videos.get(id);
     if (video) video.saved++;
     this.save();
@@ -347,6 +355,21 @@ export class SearchProgress {
     if (this.active?.id===id) this.active = undefined;
     this.save();
   }
+  // Rotate a permutation of original indices. Cache bits, pending drafts and
+  // per-term statistics always refer to the original user-confirmed order.
+  private nextOrder() {
+    const p=this.state;
+    return [...p.order].sort((i,j)=>{
+      const a=p.terms[i], b=p.terms[j];
+      const perMinute=(n:number,ms:number)=>n*60000/Math.max(ms,1000);
+      // Stable ties keep the existing order. Empty lists have no new cards.
+      const cardsA=a.videos+a.duplicates, cardsB=b.videos+b.duplicates;
+      return perMinute(b.saved,b.ms)-perMinute(a.saved,a.ms) ||
+        perMinute(b.matches,b.ms)-perMinute(a.matches,a.ms) ||
+        b.eligible/Math.max(1,b.reads)-a.eligible/Math.max(1,a.reads) ||
+        b.videos/Math.max(1,cardsB)-a.videos/Math.max(1,cardsA);
+    });
+  }
   advance() {
     if (this.pendingVideo) throw Error('WORKFLOW_REVIEW_REQUIRED');
     this.pause();
@@ -361,7 +384,8 @@ export class SearchProgress {
     p.turnVideos = p.turnMs = p.emptyVideos = 0;
     this.recent = [];
     this.duplicates.clear();
-    if (++p.index===p.terms.length) {
+    const next=p.order.indexOf(p.index)+1;
+    if (next===p.terms.length) {
       // Zero leads is not exhaustion. Only count complete passes with
       // no newly seen or newly completed video and no failed source.
       const progressed = p.roundVideos > 0 || p.roundCompleted > 0;
@@ -374,13 +398,21 @@ export class SearchProgress {
         else if (p.noNewRounds>=2) p.ended = '连续两轮没有新视频';
       }
       p.roundFailed = p.roundEmpty = p.roundCompleted = 0;
-      p.roundSaved = p.roundVideos = p.index = 0;
+      if (!failed) {
+        p.lowYieldRounds=p.roundSaved ? 0 : p.lowYieldRounds+1;
+        p.suggestReview=!!p.ended || p.lowYieldRounds>=2;
+      }
+      if (!blocked && !unresolved && !p.ended) p.order=this.nextOrder();
+      p.index=p.order[0];
+      p.roundSaved = p.roundVideos = 0;
       p.round++;
       if (blocked || unresolved) {
         p.noNewRounds = 0;
         this.save();
         throw Error(unresolved ? 'PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED' : 'PLATFORM_COLLECTION_LIST_UNCONFIRMED');
       }
+    } else {
+      p.index=p.order[next];
     }
     this.save();
     return p.ended ? undefined : this.current.term;

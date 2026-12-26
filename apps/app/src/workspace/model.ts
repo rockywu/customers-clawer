@@ -78,6 +78,7 @@ export interface Task {
 	videos?: number | null;
 	searchProgress?: {
 		index: number; round: number; action?: string; ended: string; events: string[];
+		order?: number[]; suggestReview?: boolean; lowYieldRounds?: number;
 		lastSuccess?: string; lastFailure?: string; nextAction?: string; recoveries?: number;
 		verifiedLists?: number; returns?: number; postOpenSkips?: number; partialHistory?: boolean;
 		filters?: {expired:number; unknown:number; outsideRegion:number; unknownRegion:number};
