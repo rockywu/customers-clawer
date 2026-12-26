@@ -11,7 +11,7 @@ type Visit = {
 };
 type Progress = ReturnType<typeof initial>;
 const initial = (terms:string[]) => ({
-  order:terms.map((_,i)=>i), lowYieldRounds:0, suggestReview:false,
+  order:terms.map((_,i)=>i), lowYieldRounds:0, suggestReview:false, orderReason:'',
   filters:filterCounts(), partialHistory:false, verifiedLists:0, returns:0, postOpenSkips:0,
   recoveries:0, lastSuccess:'', lastFailure:'', nextAction:'', currentWork:0,
   round:1, index:0, previousReads:0, turnVideos:0, turnMs:0, emptyVideos:0, noNewRounds:0,
@@ -44,6 +44,8 @@ export class SearchProgress {
     this.state = progress ? JSON.parse(progress) : initial(terms);
     const p = this.state;
     p.order ??= terms.map((_,i)=>i);
+    p.orderReason ??= '';
+    if (typeof p.orderReason!=='string') throw Error('INVALID_JOB');
     p.lowYieldRounds ??= 0;
     p.suggestReview ??= false;
     if (!Array.isArray(p.order) || p.order.length!==terms.length ||
@@ -357,18 +359,28 @@ export class SearchProgress {
   }
   // Rotate a permutation of original indices. Cache bits, pending drafts and
   // per-term statistics always refer to the original user-confirmed order.
-  private nextOrder() {
+  private reorder() {
     const p=this.state;
-    return [...p.order].sort((i,j)=>{
-      const a=p.terms[i], b=p.terms[j];
-      const perMinute=(n:number,ms:number)=>n*60000/Math.max(ms,1000);
-      // Stable ties keep the existing order. Empty lists have no new cards.
-      const cardsA=a.videos+a.duplicates, cardsB=b.videos+b.duplicates;
-      return perMinute(b.saved,b.ms)-perMinute(a.saved,a.ms) ||
-        perMinute(b.matches,b.ms)-perMinute(a.matches,a.ms) ||
-        b.eligible/Math.max(1,b.reads)-a.eligible/Math.max(1,a.reads) ||
-        b.videos/Math.max(1,cardsB)-a.videos/Math.max(1,cardsA);
+    const previous=p.order;
+    const ranks=p.terms.map(t=>[
+      t.saved*60000/Math.max(t.ms,1000),
+      t.matches*60000/Math.max(t.ms,1000),
+      t.eligible/Math.max(1,t.reads),
+      t.videos/Math.max(1,t.videos+t.duplicates),
+    ]);
+    const firstDifference=(i:number,j:number)=>ranks[i].findIndex((n,k)=>n!==ranks[j][k]);
+    p.order=[...previous].sort((i,j)=>{
+      const k=firstDifference(i,j);
+      return k<0 ? 0 : ranks[j][k]-ranks[i][k];
     });
+    const moved=p.order.findIndex((i,pos)=>i!==previous[pos]);
+    if (moved<0) {
+      p.orderReason='本轮沿用上轮顺序';
+      return;
+    }
+    const why=['单位时间获客较多','单位时间命中较多','可送审比例较高','新视频比例较高'];
+    const k=firstDifference(p.order[moved],previous[moved]);
+    p.orderReason='原第 '+(p.order[moved]+1)+' 个词因'+why[k]+'，本轮移至第 '+(moved+1)+' 位';
   }
   advance() {
     if (this.pendingVideo) throw Error('WORKFLOW_REVIEW_REQUIRED');
@@ -402,7 +414,7 @@ export class SearchProgress {
         p.lowYieldRounds=p.roundSaved ? 0 : p.lowYieldRounds+1;
         p.suggestReview=!!p.ended || p.lowYieldRounds>=2;
       }
-      if (!blocked && !unresolved && !p.ended) p.order=this.nextOrder();
+      if (!blocked && !unresolved && !p.ended && p.order.length>1) this.reorder();
       p.index=p.order[0];
       p.roundSaved = p.roundVideos = 0;
       p.round++;

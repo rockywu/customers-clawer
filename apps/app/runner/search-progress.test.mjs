@@ -80,6 +80,7 @@ test('E1 仅在完整轮次后重排，保留原词编号和断点，低产词�
   t.finish('c','已处理');
   assert.equal(t.advance(),'C');
   assert.deepEqual(t.state.order,[2,1,0]);
+  assert.match(t.state.orderReason,/原第 3 个词因单位时间获客较多/);
   assert.deepEqual(t.state.terms.map(x=>x.term),['A','B','C']);
   assert.equal(t.advance(),'B');
   const resume=restore();
