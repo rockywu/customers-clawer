@@ -490,6 +490,30 @@ fn finish_local_draft(db: &Connection, id: i64) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(unix)]
+fn process_gone(pid: u32) -> bool {
+    pid > 0 && Command::new("/bin/ps").args(["-p",&pid.to_string(),"-o","pid="])
+        .output().is_ok_and(|out| out.status.code()==Some(1) &&
+            out.stdout.iter().all(u8::is_ascii_whitespace) && out.stderr.is_empty())
+}
+
+// macOS Chrome can leave a dangling <hostname>-<pid> link after a crash.
+// Only Chrome may reclaim it. Never unlink the profile's singleton files.
+#[cfg(target_os = "macos")]
+fn stale_chrome_lock(lock: &std::path::Path) -> bool {
+    let Ok(target) = fs::read_link(lock) else { return false };
+    let Some((host, raw)) = target.to_str().and_then(|s| s.rsplit_once('-')) else { return false };
+    let Ok(pid) = raw.parse::<u32>() else { return false };
+    if host.is_empty() || raw != pid.to_string() || !(1..=99999).contains(&pid) {
+        return false;
+    }
+    let Ok(local) = Command::new("/bin/hostname").output() else { return false };
+    local.status.success() && local.stderr.is_empty()
+        && local.stdout == format!("{host}\n").as_bytes()
+        && process_gone(pid)
+        && fs::read_link(lock).is_ok_and(|current| current == target)
+}
+
 // The account file lock belongs to the desktop process. After a crash the
 // worker may outlive it. Do not release a profile while Chrome still owns it.
 fn profile_released(store: &DraftStore, platform: &str, account: &str, pid: Option<u32>) -> bool {
@@ -499,16 +523,17 @@ fn profile_released(store: &DraftStore, platform: &str, account: &str, pid: Opti
         if account.len()!=32 || !account.bytes().all(|c| c.is_ascii_hexdigit()) { return false; }
         path.push(account);
     }
-    // symlink_metadata also sees Chrome's intentionally dangling lock.
-    if !matches!(fs::symlink_metadata(path.join("SingletonLock")), Err(e) if e.kind()==std::io::ErrorKind::NotFound) {
-        return false;
+    let lock = path.join("SingletonLock");
+    match fs::symlink_metadata(&lock) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        #[cfg(target_os = "macos")]
+        Ok(meta) if meta.is_symlink() && stale_chrome_lock(&lock) => {}
+        _ => return false,
     }
     let Some(pid) = pid else { return true; };
     #[cfg(unix)]
     {
-        Command::new("/bin/ps").args(["-p",&pid.to_string(),"-o","pid="])
-            .output().is_ok_and(|out| out.status.code()==Some(1) &&
-                out.stdout.iter().all(u8::is_ascii_whitespace) && out.stderr.is_empty())
+        process_gone(pid)
     }
     #[cfg(not(unix))]
     {
@@ -551,7 +576,8 @@ pub(super) fn sync_exit(current:&Connected, workers:&Workers) -> Result<(),Strin
         .map_err(|_|STORAGE)?!=1 { return Ok(()); }
     let profile=account.strip_prefix("legacy-").filter(|v|*v==platform).unwrap_or(&account);
     let Ok(_guard)=exclusive(&current.store,profile) else { return Ok(()); };
-    if !profile_released(&current.store,&platform,&account,if exited {None} else {pid}) {
+    if (!exited && pid.is_none()) ||
+        !profile_released(&current.store,&platform,&account,if exited {None} else {pid}) {
         return Ok(());
     }
     if !exited {
@@ -1289,6 +1315,33 @@ mod tests {
             env.get(OsStr::new("NODE_DISABLE_COMPILE_CACHE")),
             Some(&Some(OsStr::new("1")))
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn exit_check_requires_dead_local_chrome_owner() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&root).unwrap();
+        let lock = root.join("SingletonLock");
+        let name = Command::new("/bin/hostname").output().unwrap();
+        let host = std::str::from_utf8(&name.stdout).unwrap().trim_end();
+        let child = Command::new("/usr/bin/true").spawn().unwrap();
+        let pid = child.id();
+        child.wait_with_output().unwrap();
+        for (owner, stale) in [
+            (format!("{host}-{}", std::process::id()), false),
+            (format!("other-{host}-{pid}"), false),
+            (format!("{host}-0"), false),
+            (format!("{host}-unknown"), false),
+            (format!("{host}-{pid}"), true),
+        ] {
+            symlink(&owner, &lock).unwrap();
+            assert_eq!(stale_chrome_lock(&lock), stale);
+            assert_eq!(fs::read_link(&lock).unwrap(), PathBuf::from(owner));
+            fs::remove_file(&lock).unwrap();
+        }
+        fs::remove_dir(root).unwrap();
     }
 
     #[test]

@@ -81,7 +81,7 @@ const accounts = computed(() => props.accounts.filter(account => account.platfor
 const canPick = (account?: Account): account is Account => pickableAccount(account) && (!!props.scheduleTitle || account.state === 'ok' || account.state === 'running' || account.state === 'captcha');
 const selected = computed(() => props.scheduleTitle ? form.value.accounts : form.value.accounts.filter(id => canPick(accounts.value.find(account => account.id === id))));
 function accountDescription(account: Account) {
-	if (account.state === 'running') return '运行中 · 新任务会排队';
+	if (account.state === 'running') return '运行中 · 请等当前任务结束后再手动启动';
 	if (account.state !== 'ok') return ACCOUNT_STATES[account.state][0];
 	const handle = account.handle?.trim();
 	if (handle) return handle.startsWith('@') ? handle : `@${handle}`;

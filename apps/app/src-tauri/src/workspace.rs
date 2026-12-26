@@ -603,6 +603,11 @@ fn start_tasks(
                 }
             }
             Err(error) => {
+                // The UI matches known errors exactly. A nickname prefix masks
+                // an account lock as an unknown launch outcome.
+                if form.accounts.len() == 1 {
+                    return Err(error);
+                }
                 let name: Option<String> = db
                     .query_row(
                         "SELECT nickname FROM platform_accounts WHERE id=?",

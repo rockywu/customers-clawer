@@ -70,7 +70,7 @@ test('新建任务：六个入口共用筛选流程', { timeout: 40000 }, async 
       assert.equal(await account.getAttribute('aria-checked'), 'true');
       await account.getByText('@home_design', { exact: true }).waitFor();
       const running = dialog.getByRole('checkbox', { name: /备用账号/ });
-      await running.getByText('运行中 · 新任务会排队', { exact: true }).waitFor();
+      await running.getByText('运行中 · 请等当前任务结束后再手动启动', { exact: true }).waitFor();
       await running.press('Space');
       assert.equal(await running.getAttribute('aria-checked'), 'true');
       await running.press('Space');
