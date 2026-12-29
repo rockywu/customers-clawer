@@ -149,12 +149,26 @@
 				<section class="panel">
 					<div class="tools">
 						<h2 id="title"></h2>
+						<div id="keyword-tools" hidden>
+							<select id="keyword-kind" aria-label="关键词类型">
+								<option value="search">搜索词库</option>
+								<option value="stop">停用词</option>
+								<option value="forbidden">回复禁用词</option>
+								<option value="stats">效果统计</option>
+							</select>
+							<select id="keyword-range" aria-label="统计范围（北京时间）" hidden>
+								<option value="7">近 7 天</option>
+								<option value="30">近 30 天</option>
+							</select>
+						</div>
 						<div class="field">
 							<svg class="icon" aria-hidden="true"><use href="#search" /></svg
 							><input type="search" id="query" aria-label="搜索" placeholder="搜索账号" />
 						</div>
 						<button id="create" class="primary">＋ 新建账号</button>
+						<button id="keyword-create" class="primary" hidden>批量新增</button>
 					</div>
+					<p id="keyword-result" role="status" hidden></p>
 					<div class="scroll">
 						<table aria-labelledby="title">
 							<thead></thead>
@@ -191,6 +205,12 @@
 					<label>两次发送至少间隔（秒）<input id="limit-intervalMin" type="number" min="50" max="3600" required /></label>
 					<label>两次发送最多间隔（秒）<input id="limit-intervalMax" type="number" min="50" max="7200" required /></label>
 				</fieldset>
+				<fieldset id="keyword-add" hidden disabled>
+					<label>关键词（每行一个）<textarea id="keyword-texts" rows="5" required></textarea></label>
+					<label>软件账号<select id="keyword-user"></select></label>
+					<label>平台<select id="keyword-platform"></select></label>
+				</fieldset>
+				<label id="keyword-note-label" hidden>备注<input id="keyword-note" maxlength="160" disabled /></label>
 				<label
 					>操作原因<input id="reason" maxlength="160" required placeholder="将写入操作审计"
 				/></label>

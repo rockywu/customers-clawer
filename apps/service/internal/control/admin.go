@@ -36,16 +36,19 @@ func (s *Server) configureAdmin(path string) error {
 }
 
 type audit struct {
-	Time     int64    `json:"time"`
-	Actor    string   `json:"actor"`
-	Action   string   `json:"action"`
-	User     string   `json:"userId"`
-	Session  string   `json:"sessionId,omitempty"`
-	Account  string   `json:"account,omitempty"`
-	Reason   string   `json:"reason"`
-	Before   int      `json:"before"`
-	After    int      `json:"after"`
-	Affected []string `json:"affectedTasks,omitempty"`
+	Time       int64    `json:"time"`
+	Actor      string   `json:"actor"`
+	Action     string   `json:"action"`
+	User       string   `json:"userId"`
+	Session    string   `json:"sessionId,omitempty"`
+	Account    string   `json:"account,omitempty"`
+	Reason     string   `json:"reason"`
+	Before     int      `json:"before"`
+	After      int      `json:"after"`
+	Affected   []string `json:"affectedTasks,omitempty"`
+	KeywordIDs []string `json:"keywordIds,omitempty"`
+	Added      *int     `json:"added,omitempty"`
+	Skipped    *int     `json:"skipped,omitempty"`
 }
 
 func writeAudit(b *bolt.Bucket, a audit) error {
@@ -124,6 +127,16 @@ func (s *Server) adminRoute(w http.ResponseWriter, r *http.Request) {
 	switch r.Pattern {
 	case "GET " + adminPlatformAccountsPath, "PUT " + adminPlatformAccountsPath + "/{id}":
 		s.adminPlatformAccounts(w, r, actor)
+		return
+	case "GET " + adminKeywordsPath, "POST " + adminKeywordsPath, "PUT " + adminKeywordsPath + "/{id}":
+		s.adminKeywords(w, r, actor)
+		return
+	case "GET " + adminKeywordStatsPath:
+		if !readRequest(w, r, nil) {
+			return
+		}
+		value, err := s.update(listKeywordStats)
+		respond(w, value, err)
 		return
 	case "GET " + v2 + "/admin/programs/{hash}":
 		if !readRequest(w, r, nil) {

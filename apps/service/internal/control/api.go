@@ -116,6 +116,12 @@ func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server,
 		}
 		s.mux.HandleFunc("GET "+adminPlatformAccountsPath, s.adminRoute)
 		s.mux.HandleFunc("PUT "+adminPlatformAccountsPath+"/{id}", s.adminRoute)
+		s.mux.HandleFunc("GET "+adminKeywordsPath, s.adminRoute)
+		s.mux.HandleFunc("POST "+adminKeywordsPath, s.adminRoute)
+		s.mux.HandleFunc("PUT "+adminKeywordsPath+"/{id}", s.adminRoute)
+		s.mux.HandleFunc("GET "+adminKeywordStatsPath, s.adminRoute)
+		s.mux.HandleFunc("GET "+v2+"/keywords", s.syncKeywords)
+		s.mux.HandleFunc("POST "+routes+"/{id}/keywords", s.reportKeywords)
 		s.mux.HandleFunc("POST "+routes+"/{id}/stop-ack", s.stopAck)
 		s.mux.HandleFunc("POST "+routes+"/{id}/delete", s.deleteAcquisition)
 		s.mux.HandleFunc("POST "+routes+"/{id}/interruptions", s.reportInterruption)

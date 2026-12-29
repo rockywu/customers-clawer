@@ -7,6 +7,7 @@ const tabs = {
 		['平台账号', '所属软件账号', '状态', '今日用量（北京时间）', '每日限额', '最近同步', '操作'],
 		'昵称、平台编号、软件账号或平台',
 	],
+	keywords: ['关键词', ['词条', '软件账号', '平台', '状态', '备注', '最近修改', '操作'], '词条、备注、账号或平台'],
 	sessions: [
 		'设备与会话',
 		['账号 / 设备', '软件会话', '获客授权', '最近联系', '登录 / 续期', '操作'],
@@ -47,7 +48,16 @@ const actions = {
 	accountEnable: '启用',
 	accountLimits: '修改限额',
 	platform_account_update: '修改平台账号设置',
+	keywordAdd: '批量新增',
+	keywordPause: '停用',
+	keywordEnable: '启用',
+	keywordNote: '改备注',
+	keyword_add: '批量新增关键词',
+	keyword_update: '修改关键词',
 }
+const keywordKinds = { search: '搜索词库', stop: '停用词', forbidden: '回复禁用词', stats: '效果统计' }
+const keywordStatColumns = ['搜索词', '软件账号', '平台', '视频数', '已读评论', '命中', '保存客户', '每百条评论保存人数']
+let keywordKind = 'search', keywordRange = 7
 const accountHealth = { ok: '正常', verify: '需本人验证', relogin: '需重新登录' }
 const limitFields = ['lead', 'comment', 'message', 'intervalMin', 'intervalMax']
 const passwordLogin = Boolean($('#admin-username'))
@@ -59,6 +69,7 @@ const labels = {
 	try_later: '请求频繁，请稍后重试。',
 	not_found: '记录不存在，请刷新后重试。',
 	state_conflict: '这条记录已被修改。请关闭弹窗并刷新后重试。',
+	keyword_limit: '词条最多保存 5000 条。本次未新增任何词条。',
 }
 const sessionKey = 'clawer.admin.session'
 let token = passwordLogin ? sessionStorage.getItem(sessionKey) || '' : '',
@@ -190,7 +201,7 @@ function details(title, ...fields) {
 	return el
 }
 function action(kind, item) {
-	const el = node('button', actions[kind], ['disable', 'revoke', 'accountPause'].includes(kind) ? 'danger' : '')
+	const el = node('button', actions[kind], ['disable', 'revoke', 'accountPause', 'keywordPause'].includes(kind) ? 'danger' : '')
 	el.onclick = () => edit(kind, item)
 	return el
 }
@@ -253,9 +264,16 @@ interruptionDetail.onclose = () => {
     $('#interruption-request').onclick=null
     for (const id of ['meta','reason','evidence','steps','ids']) $('#interruption-'+id).replaceChildren()
 }
+function hashTab() {
+	return location.hash.slice(1).split('/')[0]
+}
+function rememberTab() {
+	const suffix = tab === 'keywords' ? '/' + keywordKind + (keywordKind === 'stats' ? '/' + keywordRange : '') : ''
+	history.replaceState(null, '', '#' + tab + suffix)
+}
 function select(key, reload = true) {
 	tab = key
-	history.replaceState(null, '', '#' + key)
+	rememberTab()
 	page = 1
 	$('#query').value = ''
 	for (const btn of $('nav').children) {
@@ -263,23 +281,63 @@ function select(key, reload = true) {
 		else btn.removeAttribute('aria-current')
 	}
 	$('#title').textContent = tabs[tab][0]
-	$('#query').placeholder = '搜索' + tabs[tab][2]
+	const isKeyword = tab === 'keywords'
+	const isStats = isKeyword && keywordKind === 'stats'
+	$('#query').placeholder = '搜索' + (isStats ? '搜索词、账号或平台' : tabs[tab][2])
 	$('#create').hidden = tab !== 'users'
+	$('#keyword-tools').hidden = !isKeyword
+	$('#keyword-kind').value = keywordKind
+	$('#keyword-range').hidden = !isStats
+	$('#keyword-range').value = keywordRange
+	$('#keyword-create').hidden = !isKeyword || isStats
+	$('#keyword-result').hidden = true
+	$('#keyword-result').textContent = ''
 	const head = node('tr')
-	head.append(...tabs[tab][1].map((text) => node('th', text)))
+	head.append(...(isStats ? keywordStatColumns : tabs[tab][1]).map((text) => node('th', text)))
 	$('thead').replaceChildren(head)
 	render()
-	if (reload && tab === 'platform-accounts') void refresh()
+	if (reload && (tab === 'platform-accounts' || isKeyword)) void refresh()
 }
+$('#keyword-kind').onchange = (event) => {
+	keywordKind = event.target.value
+	select('keywords')
+}
+$('#keyword-range').onchange = (event) => {
+	keywordRange = Number(event.target.value)
+	rememberTab()
+	page = 1
+	render()
+}
+$('#keyword-create').onclick = () => edit('keywordAdd', { kind: keywordKind })
 for (const [key, [name]] of Object.entries(tabs)) {
 	const btn = node('button', name)
-	btn.prepend(icon(key === 'platform-accounts' ? 'key' : key))
+	btn.prepend(icon(key === 'platform-accounts' ? 'key' : key === 'keywords' ? 'search' : key))
 	btn.dataset.tab = key
 	btn.onclick = () => select(key)
 	$('nav').append(btn)
 }
 const valid = (s) => !s.revokedAt && s.sessionUntil > snapshot.serverTime
 const online = (s) => valid(s) && s.lastSeenAt >= snapshot.serverTime - 60
+const normalizeKeywordQuery = (text) => text.trim().toLowerCase().replace(/\s+/g, ' ')
+function keywordMatches(row, query, names) {
+	return [row.text || row.term, row.note, names.get(row.userId) || row.userId || '全部软件账号',
+		platformNames[row.platform] || '全部平台'].some((value) => value != null && normalizeKeywordQuery(value).includes(query))
+}
+function keywordStatsForRange(report) {
+	if (!report) return []
+	const first = new Date(report.serverDay + 'T00:00:00Z')
+	first.setUTCDate(first.getUTCDate() - keywordRange + 1)
+	const start = first.toISOString().slice(0, 10)
+	const totals = new Map()
+	for (const row of report.stats) {
+		if (row.date < start) continue
+		const key = JSON.stringify([row.userId, row.platform, row.term])
+		const total = totals.get(key)
+		if (!total) totals.set(key, { ...row })
+		else for (const field of ['videos', 'reads', 'matches', 'saved']) total[field] += row[field]
+	}
+	return [...totals.values()].sort((a, b) => b.saved - a.saved || a.term.localeCompare(b.term, 'zh-CN'))
+}
 function render() {
 	if (workflowPanel.hidden && tab === 'programs') void workflowAction(async ()=>'')
 	workflowPanel.hidden = tab !== 'programs'
@@ -305,7 +363,12 @@ function render() {
 	)
 	$('#refresh span').textContent = '更新于 ' + time(serverTime).slice(-8)
 	const query = $('#query').value.trim().toLowerCase()
-	const rows = (snapshot[tab] ?? []).filter((x) =>
+	const isStats = tab === 'keywords' && keywordKind === 'stats'
+	const keywordQuery = normalizeKeywordQuery(query)
+	const rows = tab === 'keywords'
+		? (isStats ? keywordStatsForRange(snapshot.keywordStats) : snapshot.keywords ?? [])
+			.filter((row) => (isStats || row.kind === keywordKind) && keywordMatches(row, keywordQuery, names))
+		: (snapshot[tab] ?? []).filter((x) =>
 		[
 			names.get(x.userId),
 			x.deviceId,
@@ -339,6 +402,7 @@ function render() {
 	)
 	if (tab === 'sessions') rows.sort((a, b) => b.lastSeenAt - a.lastSeenAt)
 	if (tab === 'users') rows.sort((a, b) => a.username.localeCompare(b.username, 'zh-CN'))
+	if (tab === 'keywords' && !isStats) rows.sort((a, b) => a.text.localeCompare(b.text, 'zh-CN'))
 	const pages = Math.max(1, Math.ceil(rows.length / size))
 	page = Math.min(page, pages)
 	const body = $('tbody')
@@ -368,6 +432,16 @@ function render() {
 					node('small', '私信 ' + x.limits.message + ' 条'), node('small', '发送间隔 ' + x.limits.intervalMin + '–' + x.limits.intervalMax + ' 秒')),
 				time(x.syncedAt, true),
 				stack(action(x.paused ? 'accountEnable' : 'accountPause', x), action('accountLimits', x)),
+			]
+		} else if (tab === 'keywords') {
+			cells = isStats ? [
+				node('b', x.term, 'keyword-text'), names.get(x.userId) || x.userId, platformNames[x.platform],
+				x.videos, x.reads, x.matches, x.saved,
+				x.reads ? (100 * x.saved / x.reads).toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : '—',
+			] : [
+				node('b', x.text, 'keyword-text'), x.userId ? x.username || x.userId : '全部软件账号', platformNames[x.platform] || '全部平台',
+				badge(x.enabled ? '已启用' : '已停用', x.enabled ? 'good' : 'off'), node('span', x.note || '—', 'keyword-text'),
+				time(x.updatedAt, true), stack(action(x.enabled ? 'keywordPause' : 'keywordEnable', x), action('keywordNote', x)),
 			]
 		} else if (tab === 'sessions') {
 			const state = x.revokedAt ? '已撤销' : !valid(x) ? '已过期' : online(x) ? '最近在线' : '未见心跳'
@@ -455,20 +529,23 @@ function render() {
 			cells = [
 				time(x.time, true),
 				x.actor,
-				x.account ? details('平台账号', x.account) : name,
+				x.action === 'keyword_add' || x.action === 'keyword_update'
+					? (x.keywordIds?.length ? details('关键词', ...x.keywordIds) : '关键词')
+					: x.account ? details('平台账号', x.account) : name,
 				actions[x.action],
-				x.before + ' → ' + x.after,
+				x.action.startsWith('keyword_') ? '—' : x.before + ' → ' + x.after,
 				stack(
 					node('span', x.reason),
 					x.sessionId && details('会话', x.sessionId),
 					x.affectedTasks?.length && details(x.affectedTasks.length + ' 个任务', ...x.affectedTasks),
+					x.action === 'keyword_add' && node('small', '新增 ' + x.added + ' 条，跳过 ' + x.skipped + ' 条'),
 				),
 			]
 		}
 		const row = node('tr')
 		for (const [index, val] of cells.entries()) {
 			const cell = node('td')
-			cell.dataset.label = tabs[tab][1][index]
+			cell.dataset.label = (isStats ? keywordStatColumns : tabs[tab][1])[index]
 			cell.append(val)
 			row.append(cell)
 		}
@@ -481,6 +558,8 @@ function render() {
 			: {
 					users: '暂无软件账号',
 					'platform-accounts': snapshot['platform-accounts'] ? '暂无已登记的平台账号' : '尚未读取平台账号',
+					keywords: isStats ? (snapshot.keywordStats ? '所选日期内暂无统计' : '尚未读取效果统计')
+						: snapshot.keywords ? '暂无词条' : '尚未读取词条',
 					sessions: '暂无设备会话',
 					tasks: '暂无运行中或待确认停止的任务',
 					interruptions: '暂无获客中断日志',
@@ -586,6 +665,7 @@ function logout(message = '') {
 	programDetail.close()
 	$('#edit').reset()
 	$('#query').value = ''
+	$('#keyword-result').textContent = ''
 	$('#signin').reset()
 	$('#console').hidden = true
 	$('tbody').replaceChildren()
@@ -601,12 +681,18 @@ async function refresh() {
 		const result = await api('users')
 		if (version !== n) return
 		const first = !snapshot
-		snapshot = { ...result, 'platform-accounts': snapshot?.['platform-accounts'], accountServerDay: snapshot?.accountServerDay }
+		snapshot = { ...result, 'platform-accounts': snapshot?.['platform-accounts'], accountServerDay: snapshot?.accountServerDay,
+			keywords: snapshot?.keywords, keywordStats: snapshot?.keywordStats }
 		$('#notice').textContent = ''
 		$('#entry').hidden = true
 		$('#console').hidden = false
 		if (first) {
-			const key = location.hash.slice(1)
+			const key = hashTab()
+			if (key === 'keywords') {
+				const [, kind, range] = location.hash.slice(1).split('/')
+				if (Object.hasOwn(keywordKinds, kind)) keywordKind = kind
+				keywordRange = range === '30' ? 30 : 7
+			}
 			select(Object.hasOwn(tabs, key) ? key : 'users', false)
 		} else render()
 		if (tab === 'platform-accounts') {
@@ -614,6 +700,13 @@ async function refresh() {
 			if (version !== n) return
 			snapshot['platform-accounts'] = accounts
 			snapshot.accountServerDay = serverDay
+			render()
+		} else if (tab === 'keywords') {
+			const isStats = keywordKind === 'stats'
+			const data = await api(isStats ? 'keyword-stats' : 'keywords')
+			if (version !== n) return
+			if (isStats) snapshot.keywordStats = data
+			else snapshot.keywords = data.keywords
 			render()
 		}
 	} catch (err) {
@@ -624,6 +717,8 @@ async function refresh() {
 			$('#error').textContent = '无法连接管理服务，请刷新重试。'
 		} else if (tab === 'platform-accounts' && !snapshot['platform-accounts']) {
 			$('#notice').textContent = '未能读取平台账号，请刷新重试。'
+		} else if (tab === 'keywords' && !(keywordKind === 'stats' ? snapshot.keywordStats : snapshot.keywords)) {
+			$('#notice').textContent = '未能读取关键词数据，请刷新重试。'
 		} else $('#notice').textContent = '未能刷新，当前显示上次读取的数据。'
 	} finally {
 		if (n === version || !token) $('#refresh').disabled = false
@@ -636,7 +731,10 @@ function edit(kind, item = {}) {
 	pending = { kind, item }
 	$('#edit').reset()
 	$('#problem').textContent = ''
-	const label = (kind.startsWith('account') && (item.nickname || platformNames[item.platform])) ||
+	const keywordAdd = kind === 'keywordAdd'
+	const keywordEdit = kind.startsWith('keyword')
+	const label = (keywordEdit && (item.text || keywordKinds[item.kind])) ||
+		(kind.startsWith('account') && (item.nickname || platformNames[item.platform])) ||
 		item.username || snapshot.users.find((u) => u.userId === item.userId)?.username
 	$('#dialogTitle').textContent = actions[kind] + (label ? ' · ' + label : '')
 	$('#summary').textContent = {
@@ -648,6 +746,10 @@ function edit(kind, item = {}) {
 		accountPause: '停用后不能用这个平台账号创建或领取任务，正在运行的任务将请求停止。',
 		accountEnable: '允许使用这个平台账号创建和领取任务。已停止的任务不会自动启动。',
 		accountLimits: '每日限额设为 0 表示不允许该动作。两次发送的最短间隔不能大于最长间隔。',
+		keywordAdd: '每批最多 100 条，每行最多 40 个字。同类、同范围的重复词会跳过。',
+		keywordPause: '停用后，桌面端下次同步时不再收到这条词。',
+		keywordEnable: '启用后，桌面端下次同步时会按适用范围收到这条词。',
+		keywordNote: '备注只在后台显示，不影响桌面端收到的词。',
 	}[kind]
 	for (const [id, show] of Object.entries({
 		username: kind === 'create',
@@ -659,12 +761,21 @@ function edit(kind, item = {}) {
 		input.parentNode.hidden = !show
 	}
 	$('#account-limits').hidden = $('#account-limits').disabled = kind !== 'accountLimits'
-	$('#reason').placeholder = kind.startsWith('account') ? '将写入审计，请勿填写平台编号或昵称' : '将写入操作审计'
+	$('#keyword-add').hidden = $('#keyword-add').disabled = !keywordAdd
+	$('#keyword-note-label').hidden = $('#keyword-note').disabled = !keywordAdd && kind !== 'keywordNote'
+	$('#keyword-note').value = item.note || ''
+	if (keywordAdd) {
+		const options = (first, values) => [['', first], ...values].map(([value, label]) => new Option(label, value))
+		$('#keyword-user').replaceChildren(...options('全部软件账号', snapshot.users.map((user) => [user.userId, user.username])))
+		$('#keyword-platform').replaceChildren(...options('全部平台', Object.entries(platformNames)))
+	}
+	$('#reason').placeholder = keywordEdit ? '将写入审计，请勿填写词条内容'
+		: kind.startsWith('account') ? '将写入审计，请勿填写平台编号或昵称' : '将写入操作审计'
 	if (kind === 'accountLimits') {
 		for (const field of limitFields) $('#limit-' + field).value = item.limits[field]
 	}
 	$('#confirm').textContent = actions[kind]
-	$('#confirm').classList.toggle('danger', ['revoke', 'disable', 'reset', 'accountPause'].includes(kind))
+	$('#confirm').classList.toggle('danger', ['revoke', 'disable', 'reset', 'accountPause', 'keywordPause'].includes(kind))
 	dialog.showModal()
 }
 $('#edit').onsubmit = async (e) => {
@@ -675,6 +786,7 @@ $('#edit').onsubmit = async (e) => {
 	const reason = $('#reason').value.trim()
 	const password = $('#password').value
 	const accountEdit = kind.startsWith('account')
+	const keywordEdit = kind.startsWith('keyword')
 	const [url, method, data] = accountEdit ? ['platform-accounts/' + item.id, 'PUT', {
 		revision: item.revision,
 		paused: kind === 'accountLimits' ? item.paused : kind === 'accountPause',
@@ -682,7 +794,13 @@ $('#edit').onsubmit = async (e) => {
 			? Object.fromEntries(limitFields.map((field) => [field, $('#limit-' + field).valueAsNumber]))
 			: item.limits,
 		reason,
-	}] : {
+	}] : keywordEdit ? (kind === 'keywordAdd' ? ['keywords', 'POST', {
+		kind: item.kind, userId: $('#keyword-user').value, platform: $('#keyword-platform').value,
+		texts: $('#keyword-texts').value.split('\n').filter((line) => line.trim()), note: $('#keyword-note').value, reason,
+	}] : ['keywords/' + item.id, 'PUT', {
+		revision: item.revision, enabled: kind === 'keywordNote' ? item.enabled : kind === 'keywordEnable',
+		note: kind === 'keywordNote' ? $('#keyword-note').value : item.note, reason,
+	}]) : {
 		create: ['users', 'POST', { username: $('#username').value.trim(), password }],
 		reset: [path + '/reset-password', 'POST', { password, reason }],
 		disable: [path + '/acquisition-access', 'PUT', { enabled: false, reason }],
@@ -693,21 +811,27 @@ $('#edit').onsubmit = async (e) => {
 	busy = true
 	$('#confirm').disabled = $('#dismiss').disabled = true
 	try {
-		await api(url, method, data)
+		const result = await api(url, method, data)
 		if (n !== version) return
 		dialog.close()
 		if (kind === 'create') $('#query').value = data.username
 		page = 1
 		await refresh()
+		if (keywordEdit && snapshot && tab === 'keywords') {
+			$('#keyword-result').hidden = false
+			$('#keyword-result').textContent = kind === 'keywordAdd' ? `新增 ${result.added} 条，跳过 ${result.skipped} 条重复词。` : '词条已更新。'
+		}
 	} catch (err) {
 		if (n !== version) return
 		if (err.code === 'admin_required') logout(err.message)
-		else if (err.code) $('#problem').textContent = accountEdit && err.code === 'invalid_request'
-			? '请核对每日限额、两次发送间隔和操作原因。' : err.message
+		else if (err.code) $('#problem').textContent = err.code !== 'invalid_request' ? err.message
+			: keywordEdit ? '请核对词条数量和长度、备注及操作原因，不要填写控制字符。'
+			: accountEdit ? '请核对每日限额、两次发送间隔和操作原因。' : err.message
 		else {
 			dialog.close()
 			await refresh()
-			$('#notice').textContent = '未收到操作结果，请核对账号状态和操作审计后再决定是否重试。'
+			$('#notice').textContent = keywordEdit ? '未收到操作结果，请核对词条和操作审计后再决定是否重试。'
+				: '未收到操作结果，请核对账号状态和操作审计后再决定是否重试。'
 		}
 	} finally {
 		busy = false
@@ -794,7 +918,7 @@ setInterval(() => {
 // The local macOS console authenticates against its pinned development service.
 const localAdmin = window.webkit?.messageHandlers?.clawerLocalAdmin
 if (localAdmin && !passwordLogin) {
-	const hasTab = Object.hasOwn(tabs, location.hash.slice(1))
+	const hasTab = Object.hasOwn(tabs, hashTab())
 	localAdmin
 		.postMessage(null)
 		.then(async (credential) => {
