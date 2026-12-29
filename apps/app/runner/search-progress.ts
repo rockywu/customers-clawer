@@ -25,6 +25,26 @@ const initial = (terms:string[]) => ({
 });
 const count = (value:number) => Number.isSafeInteger(value) && value >= 0;
 
+export function legacyKeywordProgress(terms: string[]) {
+  const state = initial(terms);
+  const observed = terms.map(() => ({ videos: new Set<string>(), eligible: new Set<string>(), matches: new Set<string>() }));
+  return {
+    snapshot: () => JSON.stringify(state),
+    update(index: number, reads: number) {
+      state.index = index;
+      const term = state.terms[index];
+      term.turns = 1;
+      term.reads = Math.max(term.reads, reads);
+    },
+    observe(index: number, kind: 'videos' | 'eligible' | 'matches', key: string) {
+      const seen = observed[index][kind];
+      seen.add(key);
+      state.terms[index][kind] = seen.size;
+    },
+    saved(index: number) { state.terms[index].saved++; },
+  };
+}
+
 // The small progress record is displayed in the workspace. Only the worker
 // reads the video index and unfinished comments. Never retain comment text.
 export class SearchProgress {

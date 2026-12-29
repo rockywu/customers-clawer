@@ -5,8 +5,40 @@ import { deliveryLedger, dayKey } from './dist/delivery-ledger.js';
 
 function createPolicies(db) {
   db.exec(`CREATE TABLE platform_account_policies(account_id TEXT PRIMARY KEY, server_id TEXT, paused INTEGER, reason TEXT,
-    lead INTEGER, comment INTEGER, message INTEGER, interval_min INTEGER, interval_max INTEGER, revision INTEGER);`);
+    lead INTEGER, comment INTEGER, message INTEGER, interval_min INTEGER, interval_max INTEGER, revision INTEGER);
+    CREATE TABLE keyword_entries(kind TEXT,platform TEXT,text TEXT);`);
 }
+
+test('current platform words block saving drafts and a word added while reserving blocks sending', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    createPolicies(db);
+    db.exec(`CREATE TABLE workspace_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+      CREATE TABLE deliveries(platform TEXT,owner TEXT,subject TEXT,job INTEGER,PRIMARY KEY(platform,owner,subject));
+      CREATE TABLE leads(job INTEGER,subject TEXT,comment_id TEXT,comment TEXT,detail TEXT,workflow_pending INTEGER);
+      INSERT INTO platform_account_policies VALUES('local','server',0,'',200,50,50,50,100,1);
+      INSERT INTO leads VALUES(1,'s','c','question','{"contentId":"work"}',1);
+      INSERT INTO keyword_entries VALUES('forbidden','douyin','not allowed'),('forbidden','xhs','ok reply');`);
+    const candidate = { subject: 's', id: 'c', text: 'question', item: 'work' };
+    let reserving = false;
+    const ledger = deliveryLedger(db, '1', 'douyin',
+      { channel: 'comment_reply', mode: 'keyword', ai: { send: true, strict: false, forbidden: 'private offer' } },
+      true, async () => {
+        if (reserving) db.exec("INSERT INTO keyword_entries VALUES('forbidden','','ok reply')");
+        return 'owner';
+      }, 'local');
+    await assert.rejects(ledger.draft(candidate, 'NOT   Allowed today'), /REPLY_BLOCKED/);
+    await assert.rejects(ledger.draft(candidate, 'PRIVATE   OFFER today'), /REPLY_BLOCKED/);
+    await ledger.draft(candidate, 'ok   reply');
+    reserving = true;
+    await assert.rejects(ledger.reserve(candidate, 'ok   reply'), /REPLY_BLOCKED/);
+    assert.equal(db.prepare('SELECT count(*) AS total FROM deliveries').get().total, 0);
+    assert.equal(db.prepare("SELECT json_extract(detail,'$.delivery') AS state FROM leads").get().state, 'blocked');
+    assert.equal(db.prepare("SELECT json_extract(detail,'$.draft') AS draft FROM leads").get().draft, null);
+  } finally {
+    db.close();
+  }
+});
 
 test('daily budget switches at midnight in Shanghai', () => {
   assert.equal(dayKey(Date.parse('2026-12-31T15:59:59Z')), 'delivery-day:2026-12-31');

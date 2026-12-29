@@ -11,6 +11,7 @@ import ReplyRules from './ReplyRules.vue';
 import { ACCOUNT_STATES, MODES, PLATFORMS, modeOptions, SOURCE_LABELS, pickableAccount, taskSourceError, taskSourcePlaceholder, type Account,
 	type Draft, type Mode, type Platform, type TaskFields } from './model';
 import { profileDimensions, profileLevels, requestProfile, validProfile } from './taskProfile';
+import { containsKeyword, normalizeKeyword, trimKeyword } from '../../runner/keyword-text';
 
 const props = defineProps<{
 	initial: Draft;
@@ -27,7 +28,7 @@ const props = defineProps<{
 	scheduleTitle?: string;
 }>();
 const emit = defineEmits<{ close: []; start: [Draft]; draft: [Draft]; schedule: [Draft]; saveSchedule: [TaskFields]; entry: [[Platform, Mode]] }>();
-const { availablePlatforms } = useWorkspace();
+const { availablePlatforms, data } = useWorkspace();
 const baseEntry = { platform: props.initial.platform, mode: props.initial.mode };
 const form = ref<Draft>(props.initial);
 const commentDays = ref(props.initial.commentDays ?? 7);
@@ -39,9 +40,34 @@ const chooseEntry = ref(false);
 const entryButton = ref<HTMLButtonElement>();
 const terms = ref(form.value.searchTerms?.length ? [...form.value.searchTerms] : [form.value.source]);
 const manualTerms = ref(false);
-const suggestedTerms = ref<string[]>([]);
-const cleaned = computed(() => terms.value.map(word => word.trim()));
+const aiTerms = ref<string[]>([]);
+const stopWords = computed(() => (data.keywordLibrary?.stop ?? [])
+	.filter(word => !word.platform || word.platform === form.value.platform).map(word => normalizeKeyword(word.text)));
+const suggestedTerms = computed(() => aiTerms.value.filter(word => !containsKeyword(word, stopWords.value)));
+const libraryFilter = ref('');
+const library = computed(() => {
+	const seen = new Set<string>();
+	return (data.keywordLibrary?.search ?? []).filter(({ text, platform }) => {
+		if ((platform && platform !== form.value.platform) || containsKeyword(text, stopWords.value)) return false;
+		const normalized = normalizeKeyword(text);
+		if (seen.has(normalized)) return false;
+		seen.add(normalized);
+		return true;
+	});
+});
+const filteredLibrary = computed(() => {
+	const query = normalizeKeyword(libraryFilter.value);
+	return library.value.filter(word => normalizeKeyword(word.text).includes(query));
+});
+const cleaned = computed(() => terms.value.map(trimKeyword));
 const termCount = computed(() => cleaned.value.filter(Boolean).length);
+const selectedWords = computed(() => new Set(cleaned.value.map(normalizeKeyword)));
+const blockedTerm = computed(() => cleaned.value.find(word => containsKeyword(word, stopWords.value)));
+const stopWarning = computed(() => {
+	if (!blockedTerm.value) return '';
+	const label = Array.from(blockedTerm.value);
+	return `搜索词「${label.slice(0, 60).join('')}${label.length > 60 ? '…' : ''}」不能使用，请换一个。`;
+});
 const touchedSource = ref(false);
 const error = ref('');
 const link = computed(() => form.value.mode !== 'keyword');
@@ -51,9 +77,10 @@ const sourcePlaceholder = computed(() => taskSourcePlaceholder(form.value.platfo
 const sourceError = computed(() => {
 	const { platform, mode } = form.value;
 	if (link.value) return taskSourceError(platform, mode, source.value);
+	if (stopWarning.value) return stopWarning.value;
 	if (cleaned.value.some(word => !word)) return '请填写搜索词或移除空行。';
 	if (cleaned.value.some(word => taskSourceError(platform, mode, word) || /\p{Cc}/u.test(word))) return '每行只填写一个搜索词，最多 2048 字。';
-	const keys = cleaned.value.map(word => word.toLowerCase().replace(/\s+/g, ' '));
+	const keys = cleaned.value.map(normalizeKeyword);
 	return new Set(keys).size === keys.length ? '' : '搜索词重复，请修改或移除。';
 });
 function changeTerms(next: string[], manual = true) {
@@ -69,6 +96,14 @@ function changeTerms(next: string[], manual = true) {
 function updateTerm(index: number, text: string) {
 	const next = terms.value.slice();
 	next[index] = text;
+	changeTerms(next);
+}
+function pickLibraryWord(text: string) {
+	if (termCount.value >= 5 || selectedWords.value.has(normalizeKeyword(text)) || containsKeyword(text, stopWords.value)) return;
+	const next = terms.value.slice();
+	const empty = cleaned.value.findIndex(word => !word);
+	if (empty === -1) next.push(text);
+	else next[empty] = text;
 	changeTerms(next);
 }
 function searchFields() {
@@ -109,6 +144,7 @@ function switchEntry(platform: Platform, mode: Mode) {
 	form.value.platform = platform;
 	form.value.mode = mode;
 	form.value.source = '';
+	libraryFilter.value = '';
 	changeTerms([''], false);
 	resetPreview();
 	queuePreview();
@@ -145,7 +181,7 @@ function queuePreview() {
 }
 function resetPreview() {
 	clearTimeout(timer);
-	suggestedTerms.value = [];
+	aiTerms.value = [];
 	voided.value ||= !!(standard.value || scanning.value || raw.value);
 	delete ai.value.profile;
 	suggestion.value = undefined;
@@ -183,8 +219,8 @@ async function analyze(force = false) {
 		const result = await requestProfile(sessionId, ai.value.target.trim(), current, link.value ? undefined : form.value.platform);
 		if (!result || !current()) return;
 		if (!link.value && result.searchTerms?.length) {
-			suggestedTerms.value = result.searchTerms;
-			if (!manualTerms.value) changeTerms([...result.searchTerms], false);
+			aiTerms.value = result.searchTerms;
+			if (!manualTerms.value && suggestedTerms.value.length) changeTerms([...suggestedTerms.value], false);
 		}
 		if (force || (!standard.value && !raw.value)) {
 			suggestion.value = result;
@@ -246,6 +282,7 @@ const scheduleLabel = computed(() => scanning.value ? '正在整理筛选标准�
 
 async function confirmOrSaveSchedule() {
 	if (props.busy || edit.value || scanning.value || composing.value) return;
+	if (!link.value && stopWarning.value) return;
 	if (needsPreview.value) {
 		await analyze(true);
 		return;
@@ -270,6 +307,7 @@ async function confirmOrSaveSchedule() {
 
 function submit(kind: 'start' | 'draft' | 'schedule') {
 	if (props.busy || edit.value || scanning.value || composing.value) return;
+	if (!link.value && stopWarning.value) return;
 	if ((kind === 'start' || !link.value) && needsPreview.value) {
 		void analyze(true);
 		return;
@@ -495,8 +533,19 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 					<button v-if="terms.length > 1" type="button" class="text-action" :aria-label="'移除搜索词 ' + (index + 1)"
 						@click="changeTerms(terms.filter((_, i) => i !== index))">移除</button>
 				</div>
-				<p v-if="sourceError && touchedSource" class="small warn-text" role="alert">{{ sourceError }}</p>
+				<p v-if="sourceError && (touchedSource || stopWarning)" class="small warn-text" role="alert">{{ sourceError }}</p>
+				<details v-if="library.length" class="nt-keyword-library">
+					<summary class="small">从搜索词库选择 <span class="muted">· {{ library.length }} 个</span></summary>
+					<input v-model="libraryFilter" class="input" aria-label="筛选词库" placeholder="筛选词库" />
+					<div class="nt-library-words">
+						<button v-for="word in filteredLibrary.slice(0, 30)" :key="word.text" class="btn sm" type="button"
+							:disabled="termCount >= 5 || selectedWords.has(normalizeKeyword(word.text))" @click="pickLibraryWord(word.text)">{{ word.text }}</button>
+					</div>
+					<p v-if="!filteredLibrary.length" class="small muted">没有匹配的搜索词。</p>
+					<p v-else-if="filteredLibrary.length > 30" class="small muted">仅显示前 30 个，可继续筛选。</p>
+				</details>
 				<p v-if="scanning" class="small muted" role="status">正在分析{{ PLATFORMS[form.platform] }}搜索词…</p>
+				<p v-else-if="aiTerms.length && !suggestedTerms.length" class="small warn-text" role="status">AI 建议的搜索词都不能使用，请手动填写其他搜索词。</p>
 				<p v-else-if="suggestedTerms.length && manualTerms" class="small muted">AI 建议 · {{ suggestedTerms.join('、') }}
 					<button class="text-action" type="button" @click="changeTerms([...suggestedTerms], false)">采用建议</button>
 				</p>
@@ -629,6 +678,11 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 .nt-search p { overflow-wrap: anywhere; line-height: 1.6; }
 .nt-submit-error { padding: 8px 26px; background: var(--bad-soft); }
 :slotted(.workspace-feedback) { padding: 8px 26px; }
+.nt-keyword-library { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.nt-keyword-library summary { cursor: pointer; }
+.nt-keyword-library .input { width: 100%; margin-top: 8px; }
+.nt-library-words { display: flex; flex-wrap: wrap; gap: 6px; max-height: 112px; overflow: auto; margin-top: 8px; }
+.nt-library-words button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .nt-footer { flex-wrap: wrap; justify-content: flex-end; padding-block: 16px; border-top: 1px solid var(--line); }
 .nt-footer-summary { display: flex; flex: 1 1 270px; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 auto 0 0; padding: 0; list-style: none; }
 .nt-send { border-color: var(--warn); background: var(--warn-soft); color: var(--warn-text); }

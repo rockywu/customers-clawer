@@ -44,6 +44,30 @@ fn counts(db: &Connection, id: i64) -> Result<(i64, bool), String> {
         .map_err(|_| STORAGE)?;
     Ok((saved, verified))
 }
+
+const LOST_STAGE: &str = "任务续期未获确认，已停止";
+
+pub(super) fn confirm_renewal_stop(db: &Connection, account: &str, paused: bool) -> rusqlite::Result<()> {
+    db.execute("UPDATE jobs SET renewal_stop=CASE WHEN ?2 THEN 2 ELSE 0 END,
+        stage=CASE WHEN ?2 AND state='stopped' AND stage=?3 THEN ?4 ELSE stage END
+        WHERE account_id=?1 AND renewal_stop=1", params![account,paused,LOST_STAGE,platform_accounts::PAUSED])?;
+    Ok(())
+}
+
+fn record_renewal_stop(db: &Connection, id: i64, account: &str) -> Result<(), String> {
+    let tx = db.unchecked_transaction().map_err(|_| STORAGE)?;
+    tx.execute("UPDATE jobs SET renewal_stop=1 WHERE id=? AND renewal_stop=0
+        AND (state='running' OR (state='stopped' AND stage=?))", params![id,LOST_STAGE]).map_err(|_| STORAGE)?;
+    if platform_accounts::read(&tx, account)?.is_some_and(|policy| policy.paused) {
+        confirm_renewal_stop(&tx, account, true).map_err(|_| STORAGE)?;
+    }
+    tx.commit().map_err(|_| STORAGE.into())
+}
+
+fn apply_renewal_stop_stage(db: &Connection, id: i64) -> rusqlite::Result<usize> {
+    db.execute("UPDATE jobs SET stage=?1 WHERE id=?2 AND state='stopped' AND stage=?3 AND renewal_stop=2",
+        params![platform_accounts::PAUSED,id,LOST_STAGE])
+}
 impl Workers {
     pub fn idle(&self) -> bool {
         self.0.lock().is_ok_and(|active| active.is_empty())
@@ -68,10 +92,16 @@ impl Workers {
                     db.ok_or_else(|| STORAGE.to_owned())
                     .and_then(|db| counts(db,*id))
                     .and_then(|(saved,verified)|session::send(&current.pipe,json!({"op":"progress","job":id.to_string(),"platform":run.platform,"saved":saved,"verified":verified})))
-                }
-                    .and_then(|reply| write_lease(&mut run.input, &reply, sent));
-                if result.is_err() {
+                };
+                let stop_pending = result.as_ref().is_ok_and(|reply| reply["stopPending"].as_bool() == Some(true));
+                if stop_pending || result.and_then(|reply| write_lease(&mut run.input, &reply, sent)).is_err() {
                     let _ = run.input.write_all(b"lease-lost\n");
+                    if stop_pending {
+                        run.stopping = true;
+                        if let Some(db) = db {
+                            let _ = record_renewal_stop(db, *id, &run.profile);
+                        }
+                    }
                 }
             }
         }
@@ -173,6 +203,7 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
     )
     .map_err(|_| STORAGE)?;
     super::archive::migrate(&db)?;
+    super::keywords::migrate(&db)?;
     platform_accounts::migrate(&db)?;
     add_columns(&db, "jobs", &[
         ("diagnostic", "TEXT"),
@@ -190,6 +221,10 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
         ("worker_pid", "INTEGER"),
         ("exit_clean", "INTEGER"),
         ("exit_sync", "TEXT"),
+        ("renewal_stop", "INTEGER NOT NULL DEFAULT 0"),
+        ("keyword_stats_ack", "TEXT"),
+        ("keyword_stats_final", "INTEGER NOT NULL DEFAULT 1"),
+        ("keyword_stats_retry", "INTEGER NOT NULL DEFAULT 0"),
         ("exit_retry", "INTEGER NOT NULL DEFAULT 0"),
         ("root_job", "INTEGER"),
         ("claim_request", "TEXT"),
@@ -895,6 +930,13 @@ fn launch(
         .map(|d| serde_json::to_string(&d.comment_regions))
         .transpose().map_err(|_| STORAGE)?;
     let config = config(platform, draft)?;
+    if let Some(raw) = &config {
+        let task: Draft = serde_json::from_str(raw).map_err(|_| STORAGE)?;
+        super::keywords::require_for_task(&current.pipe, &db, &task)?;
+        if restart.is_none() {
+            super::keywords::check_reply_rules(&db, &task)?;
+        }
+    }
     let dir = runner(app)?;
     let mut active = workers.0.lock().map_err(|_| LOCK)?;
     if active.values().any(|run| run.profile == account_id) {
@@ -989,8 +1031,9 @@ fn launch(
         let tx = db.unchecked_transaction().map_err(|_| STORAGE)?;
         tx.execute(
             "UPDATE jobs SET acquisition_id=?,attempt_id=?,script_version=?,workflow_sha=?,workflow_revision=?,
-             worker_exited=0,worker_pid=NULL,exit_clean=NULL,exit_retry=0,
+             worker_exited=0,worker_pid=NULL,exit_clean=NULL,exit_retry=0,renewal_stop=0,
              exit_sync=CASE WHEN config IS NOT NULL THEN 'pending' END,
+             keyword_stats_ack=NULL,keyword_stats_final=0,keyword_stats_retry=0,
              claim_nonce=NULL,log_uploaded=0,log_retry=0 WHERE id=?",
             params![
                 reply["acquisitionId"].as_str(),
@@ -1115,10 +1158,11 @@ fn launch(
                 "UPDATE jobs SET ai_wait=NULL,worker_exited=?,exit_clean=? WHERE id=? AND attempt_id IS ?",
                 params![exited, exited.then_some(clean), id, attempt],
             );
-            if result.is_err() || !matches!(recorded,Ok(1)) {
+            if result.is_err() || !matches!(recorded,Ok(1)) || apply_renewal_stop_stage(&db,id).is_err() {
                 eprintln!("job {id}: could not finalize status");
             }
             if collecting {
+                super::keyword_stats::sync(&transport, &db, Some(id));
                 let cancelled = active.get(&id).is_some_and(|a| a.cancelled);
                 let state: Result<String, _> =
                     scalar(&db, "SELECT state FROM jobs WHERE id=?", [id]);
@@ -1175,6 +1219,20 @@ pub(super) fn is_active(workers: &Workers, account_id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paused_policy_before_renewal_loss_keeps_the_worker_stop_state() {
+        let db = Connection::open_in_memory().unwrap();
+        platform_accounts::migrate(&db).unwrap();
+        db.execute_batch("CREATE TABLE jobs(id INTEGER PRIMARY KEY, account_id TEXT, state TEXT, stage TEXT, renewal_stop INTEGER);
+            INSERT INTO platform_account_policies VALUES('local','server',1,'',200,50,50,50,100,2);
+            INSERT INTO jobs VALUES(1,'local','running','正在读取评论',0);").unwrap();
+        record_renewal_stop(&db, 1, "local").unwrap();
+        db.execute("UPDATE jobs SET state='stopped',stage=? WHERE id=1", [LOST_STAGE]).unwrap();
+        assert_eq!(apply_renewal_stop_stage(&db, 1).unwrap(), 1);
+        let stage: String = scalar(&db, "SELECT stage FROM jobs WHERE id=1 AND state='stopped'", []).unwrap();
+        assert_eq!(stage, platform_accounts::PAUSED);
+    }
     use crate::Mode;
 
     #[cfg(unix)]

@@ -1,8 +1,8 @@
-import { SearchProgress } from './search-progress.js';
+import { legacyKeywordProgress, SearchProgress } from './search-progress.js';
 import { searchRounds, drainedSource } from './search-rounds.js';
 import { browse, pickerBridge, type Destination } from './browse.js';
 import { taskPreview } from './preview.js';
-import { deliveryLedger } from './delivery-ledger.js';
+import { deliveryLedger, ReplyBlocked } from './delivery-ledger.js';
 import type { AISettings, Selection } from './semantic.js';
 import { CommentWindow, commentRegion, selectedRegions } from './comment-window.js';
 import { JobTrace } from './diagnostics.js';
@@ -172,6 +172,8 @@ const status = db.prepare(
 let lastStage = '领取脚本';
 let commentWindow: CommentWindow | undefined;
 let search:SearchProgress|undefined;
+let legacySearch: ReturnType<typeof legacyKeywordProgress> | undefined;
+let replyBlocked = false;
 let previousReads = 0;
 let currentReads = 0;
 let round: ReturnType<typeof searchRounds> | undefined;
@@ -188,6 +190,10 @@ function report(stage: string, count = 0) {
   trace.stage(stage);
   currentReads = Math.max(currentReads,count);
   search?.checkpoint();
+  if (legacySearch && round) {
+    legacySearch.update(round.index,currentReads);
+    db.prepare("UPDATE jobs SET search_progress=? WHERE id=? AND state='running'").run(legacySearch.snapshot(),job);
+  }
   let label = stage;
   if (search) {
     const {round, index, terms, order} = search.state;
@@ -361,6 +367,8 @@ async function run() {
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(job,subject) DO NOTHING`);
   let saved = plan ? Number(db.prepare('SELECT count(*) AS n FROM leads WHERE job=?').get(job)?.n) : 0;
+  if (!plan && task?.mode === 'keyword' && task.source)
+    legacySearch = legacyKeywordProgress(task.searchTerms?.length ? task.searchTerms : [task.source]);
   if (plan && task?.mode==='keyword') {
     const checkpoint = db.prepare("UPDATE jobs SET search_progress=?,search_cache=? WHERE id=? AND state='running'");
     const terms = task.searchTerms?.length ? task.searchTerms : [task.source];
@@ -428,6 +436,7 @@ async function run() {
   function candidateAllowed(c: Candidate, analyzing=false) {
     // Signed v5 scripts expose candidates but no empty-page callback.
     if (!plan) collectedVideo(c.item);
+    if (legacySearch && round) legacySearch.observe(round.index,'videos',c.item);
     if (priorRecipients.has(c.subject)) {
       excluded.add(c.subject);
       if (trace.commentStats) trace.commentStats.priorRecipients = excluded.size;
@@ -441,6 +450,7 @@ async function run() {
     if (saved >= task.target) return false;
     const accepted = !commentWindow || commentWindow.accept(c,Date.now(),analyzing);
     if (commentWindow) search?.filter(c,commentWindow.exclusion(c));
+    if (accepted && analyzing && legacySearch && round) legacySearch.observe(round.index,'eligible',JSON.stringify([c.item,c.id]));
     return accepted;
   }
   async function recheck(beforeGuard = false) {
@@ -488,7 +498,9 @@ async function run() {
           throw Error('PLATFORM_SOURCE_MISMATCH');
       }
     };
-    const payload = op === 'analyze' ? analysisInput(input,task.ai.profile) : input;
+    let payload = op === 'analyze' ? analysisInput(input,task.ai.profile) : input;
+    if (op === 'reply' && 'persona' in input && input.persona && typeof input.persona === 'object')
+      payload = {...input, persona:{...input.persona, forbidden:task.ai.forbidden}};
     const running = search?.running;
     search?.pause();
     try {
@@ -501,11 +513,22 @@ async function run() {
       if (running) search?.resume();
     }
   }
-  const { draft, blockDraft, reserve, verify, remainingDelay } = deliveryLedger(db, job, platform, task, manualStart, async () => {
+  const ledger = deliveryLedger(db, job, platform, task, manualStart, async () => {
     await recheck();
     if (!verified) throw Error('CHANGED');
     return verified.identity.web_id;
   }, account);
+  const { blockDraft, reserve, verify, remainingDelay } = ledger;
+  async function draft(candidate: Candidate, text: string) {
+    try {
+      await ledger.draft(candidate,text);
+    } catch (error) {
+      if (!(error instanceof ReplyBlocked)) throw error;
+      authorized();
+      ledger.rejectDraft(candidate);
+      replyBlocked = true;
+    }
+  }
   async function submit(candidate: Candidate, source: Source, decision?: Selection, confirmSource?: () => void) {
     if (
       !task || !decision ||
@@ -538,6 +561,7 @@ async function run() {
     if (pending) return {event:randomUUID(),added:true};
     if (legacyRegions) candidate.commentRegion = legacyRegions.label(candidate);
     if (commentWindow && !commentWindow.accept(candidate)) return {event:randomUUID(),added:false};
+    if (legacySearch && round) legacySearch.observe(round.index,'matches',JSON.stringify([candidate.item,candidate.id]));
     db.exec('BEGIN IMMEDIATE');
     try {
       report('正在保存线索');
@@ -579,7 +603,10 @@ async function run() {
         ).changes > 0;
       if (added) search?.added(candidate.item);
       db.exec('COMMIT');
-      if (added) saved++;
+      if (added) {
+        saved++;
+        if (legacySearch && round) legacySearch.saved(round.index);
+      }
       return { event: randomUUID(), added };
     } catch (error) {
       // The final interruption checkpoint must never overwrite the last
@@ -602,6 +629,8 @@ async function run() {
     }
   }
   let lastReceipt = 0;
+  const scriptTask = task && structuredClone(task);
+  if (scriptTask) scriptTask.ai.forbidden = '';
   const host = Object.freeze({
       waitForDelivery,
       platform,
@@ -611,7 +640,7 @@ async function run() {
       commitIdentity,
       // The signed script gets its own copy. In particular, changing nested
       // AI settings must never turn a draft into permission to send.
-      task: task && Object.freeze({...structuredClone(task), source:search?.current.term ?? round!.term}),
+      task: scriptTask && Object.freeze({...scriptTask, source:search?.current.term ?? round!.term}),
       turn:search,
       manualStart,
       previousVerification,
@@ -685,6 +714,17 @@ async function run() {
   if (plan) {
     const { browserWorkflow } = await import(runtime);
     const adapter = browserWorkflow(verificationHost);
+    for (const name of ['comment.reply','message.send']) {
+      const operation = adapter.operations[name];
+      adapter.operations[name] = async (...args: Parameters<typeof operation>) => {
+        try { return await operation(...args); }
+        catch (error) {
+          if (!(error instanceof ReplyBlocked)) throw error;
+          replyBlocked = true;
+          return {port:'ok'};
+        }
+      };
+    }
     try {
       const budget = db.prepare('SELECT workflow_steps,workflow_ms FROM jobs WHERE id=?').get(job)!;
       const usedMs = Number(budget.workflow_ms);
@@ -765,6 +805,10 @@ async function run() {
           }));
           if (saved !== round!.limit) throw Error('INSUFFICIENT');
         } catch (error) {
+          if (error instanceof ReplyBlocked && saved === task.target) {
+            replyBlocked = true;
+            break;
+          }
           if (!pause || task.ai.send || !drainedSource(error) || round!.index + 1 === round!.count) throw error;
         }
         if (saved >= task.target) break;
@@ -881,6 +925,7 @@ let state = 'done',
 try {
   await run();
   signal.throwIfAborted();
+  if (replyBlocked) message = task?.ai.send ? '采集已完成，部分回复被拦截，剩余草稿未发送' : '已完成，部分回复被拦截';
   if (browsing) message = lastStage.startsWith('链接已回填') ? '链接已回填' : '浏览已结束';
 } catch (err) {
   const reason = signal.reason ?? err;
@@ -915,10 +960,13 @@ try {
     // Persist the actual interruption even if browser cleanup fails afterwards.
     if ((task || browsing) && state !== 'done') {
       // The filter can finish a page before the next progress callback.
-      const [progress,cache] = search?.snapshot() ?? [null,null];
+      const [progress,cache] = search?.snapshot() ?? [legacySearch?.snapshot() ?? null,null];
       db.prepare(`UPDATE jobs SET diagnostic=?,reads=max(reads,?),search_progress=coalesce(?,search_progress),
         search_cache=coalesce(?,search_cache) WHERE id=? AND state IN ('running','stopping')`)
         .run(trace.encode(), readCount(), progress, cache, job);
+    } else if (search || legacySearch) {
+      db.prepare("UPDATE jobs SET search_progress=? WHERE id=? AND state IN ('running','stopping')")
+        .run(search?.snapshot()[0] ?? legacySearch!.snapshot(),job);
     }
   } finally {
     try {

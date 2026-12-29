@@ -182,7 +182,11 @@ fn connect(app: &AppHandle, input: Login) -> Result<Identity, String> {
         remaining: remaining(&reply)?,
         release_checked: Instant::now(),
     };
-    if jobs::open(&current.store).and_then(|db| platform_accounts::sync_all(&current, &db)).is_err() {
+    if jobs::open(&current.store).and_then(|db| {
+        let policies = platform_accounts::sync_all(&current, &db);
+        let _ = super::keywords::sync(&current.pipe, &db);
+        policies
+    }).is_err() {
         eprintln!("平台账号暂未同步，稍后重试。");
     }
     *state = Some(current);
@@ -237,8 +241,11 @@ pub fn start(app: AppHandle) {
                 }
             }
         }
+        let cadence = Duration::from_secs(5);
+        let mut next = Instant::now() + cadence;
         loop {
-            std::thread::sleep(Duration::from_secs(5));
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+            next = Instant::now() + cadence;
             let account = app.state::<Account>();
             let Ok(mut state) = account.lock() else {
                 return;
@@ -265,6 +272,8 @@ pub fn start(app: AppHandle) {
                     if super::archive::sync(current, &db).is_err() {
                         eprintln!("线索尚未归档，稍后重试。");
                     }
+                    let _ = super::keywords::sync(&current.pipe, &db);
+                    super::keyword_stats::sync(&current.pipe, &db, None);
                     if jobs::upload_interruption(current, &db).is_err() {
                         eprintln!("中断日志尚未确认，稍后重试。");
                     }

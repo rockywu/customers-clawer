@@ -236,7 +236,7 @@ export interface Lead {
 	confirmedAt?: number | null;
 	canConfirm?: boolean;
 	canEditReply?: boolean;
-	localReply?: { text: string; channel: 'private_message' | 'comment_reply'; revision: string; at: number } | null;
+	localReply?: { text: string; channel: 'private_message' | 'comment_reply'; revision: string; at: number; blocked?: boolean } | null;
 	parentCommentId?: string | null;
 	rootCommentId?: string | null;
 	source?: string;
@@ -280,6 +280,7 @@ export interface WorkspaceData {
 	xhsPeer?: boolean;
 	deliveryUsed?: number;
 	previewOpen?: boolean;
+	keywordLibrary?: { search: KeywordEntry[]; stop: KeywordEntry[] };
 	accounts: Account[];
 	tasks: Task[];
 	schedules: Schedule[];
@@ -288,6 +289,8 @@ export interface WorkspaceData {
 	settings: Settings;
 	draft?: SavedDraft | null;
 }
+
+export type KeywordEntry = { text: string; platform: Platform | '' };
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export function hm(date: number | Date) {
