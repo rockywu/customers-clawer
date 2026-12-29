@@ -3,6 +3,8 @@
 mod ai;
 mod archive;
 mod jobs;
+mod keyword_stats;
+mod keywords;
 mod platform_accounts;
 mod session;
 mod workspace;
@@ -140,12 +142,7 @@ impl Draft {
                         || term.trim() != term
                         || term.chars().any(char::is_control)
                         || term.chars().count() > 2048
-                        || !seen.insert(
-                            term.split_whitespace()
-                                .collect::<Vec<_>>()
-                                .join(" ")
-                                .to_lowercase(),
-                        )
+                        || !seen.insert(keywords::normalize(term))
                 })
             {
                 return Err("请确认 1 到 5 个不同的搜索词，首个词应与任务来源一致。".into());

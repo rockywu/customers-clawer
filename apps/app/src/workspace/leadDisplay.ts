@@ -135,6 +135,7 @@ export const CONTACT_STATES = {
 
 export function contactState(lead: Lead) {
 	const state = lead.detail?.delivery;
+	if (lead.localReply?.blocked && (!state || state === 'draft')) return 'blocked';
 	if (lead.localReply && (!state || state === 'draft')) return 'local';
 	return state === 'unknown' && lead.confirmedAt ? 'confirmed' : state ?? 'untouched';
 }

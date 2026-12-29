@@ -203,6 +203,7 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
     )
     .map_err(|_| STORAGE)?;
     super::archive::migrate(&db)?;
+    super::keywords::migrate(&db)?;
     platform_accounts::migrate(&db)?;
     add_columns(&db, "jobs", &[
         ("diagnostic", "TEXT"),
@@ -221,6 +222,9 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
         ("exit_clean", "INTEGER"),
         ("exit_sync", "TEXT"),
         ("renewal_stop", "INTEGER NOT NULL DEFAULT 0"),
+        ("keyword_stats_ack", "TEXT"),
+        ("keyword_stats_final", "INTEGER NOT NULL DEFAULT 1"),
+        ("keyword_stats_retry", "INTEGER NOT NULL DEFAULT 0"),
         ("exit_retry", "INTEGER NOT NULL DEFAULT 0"),
         ("root_job", "INTEGER"),
         ("claim_request", "TEXT"),
@@ -926,6 +930,13 @@ fn launch(
         .map(|d| serde_json::to_string(&d.comment_regions))
         .transpose().map_err(|_| STORAGE)?;
     let config = config(platform, draft)?;
+    if let Some(raw) = &config {
+        let task: Draft = serde_json::from_str(raw).map_err(|_| STORAGE)?;
+        super::keywords::require_for_task(&current.pipe, &db, &task)?;
+        if restart.is_none() {
+            super::keywords::check_reply_rules(&db, &task)?;
+        }
+    }
     let dir = runner(app)?;
     let mut active = workers.0.lock().map_err(|_| LOCK)?;
     if active.values().any(|run| run.profile == account_id) {
@@ -1022,6 +1033,7 @@ fn launch(
             "UPDATE jobs SET acquisition_id=?,attempt_id=?,script_version=?,workflow_sha=?,workflow_revision=?,
              worker_exited=0,worker_pid=NULL,exit_clean=NULL,exit_retry=0,renewal_stop=0,
              exit_sync=CASE WHEN config IS NOT NULL THEN 'pending' END,
+             keyword_stats_ack=NULL,keyword_stats_final=0,keyword_stats_retry=0,
              claim_nonce=NULL,log_uploaded=0,log_retry=0 WHERE id=?",
             params![
                 reply["acquisitionId"].as_str(),
@@ -1150,6 +1162,7 @@ fn launch(
                 eprintln!("job {id}: could not finalize status");
             }
             if collecting {
+                super::keyword_stats::sync(&transport, &db, Some(id));
                 let cancelled = active.get(&id).is_some_and(|a| a.cancelled);
                 let state: Result<String, _> =
                     scalar(&db, "SELECT state FROM jobs WHERE id=?", [id]);

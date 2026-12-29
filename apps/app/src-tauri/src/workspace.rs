@@ -459,7 +459,7 @@ fn perform(
             if let Some(ai) = &mut form.input.ai {
                 ai.send = false;
             }
-            form.draft()?;
+            super::keywords::check_reply_rules(&db, &form.draft()?)?;
             store_meta(&db, "draft", &form)?;
         }
         Action::Settings { settings } => {
@@ -860,17 +860,13 @@ struct LocalReply {
     text: String,
 }
 
-fn valid_local_reply(reply: &LocalReply, mode: Mode, forbidden: &str) -> bool {
-    let text = reply.text.trim().to_lowercase();
+fn valid_local_reply(reply: &LocalReply, mode: Mode, forbidden: &[String]) -> bool {
     reply.channel != Channel::Manual
         && (mode != Mode::Live || reply.channel == Channel::PrivateMessage)
-        && !text.is_empty()
+        && !reply.text.trim().is_empty()
         && reply.text.chars().count() <= 100
         && !reply.text.chars().any(char::is_control)
-        && !forbidden
-            .split([',', '，', '、', '\n'])
-            .map(str::trim)
-            .any(|word| !word.is_empty() && text.contains(&word.to_lowercase()))
+        && !super::keywords::reply_blocked(&reply.text, forbidden)
 }
 
 // This operation has no dispatcher. Only the original job may write a receipt.
@@ -898,7 +894,9 @@ fn save_local_replies(db: &mut Connection, rows: Vec<LocalReplyEdit>) -> Result<
                 return Err("同一客户请只选择一条来源。".into());
             }
             let forbidden = job.ai.as_ref().map_or("", |ai| ai.forbidden.as_str());
-            if !valid_local_reply(&reply, job.mode, forbidden) {
+            super::keywords::ensure_snapshot(&tx)?;
+            let words = super::keywords::reply_words(&tx, job.platform, forbidden)?;
+            if !valid_local_reply(&reply, job.mode, &words) {
                 return Err("请检查回复长度、禁用词和触达方式。".into());
             }
             Some(json!({"text":reply.text.trim(),"channel":reply.channel,
@@ -1097,6 +1095,7 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                     draft.source,
                     draft.platform,
                     exited && matches!(state, "done" | "stopped" | "failed"),
+                    draft.ai.map(|ai| super::keywords::own_reply_words(&ai.forbidden).collect::<Vec<_>>()).unwrap_or_default(),
                 ),
             );
         }
@@ -1112,9 +1111,10 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
         .prepare("SELECT rowid,job,name,comment,profile,source,comment_id,published,detail,archive,subject,local_reply,workflow_pending,json_extract(local_path,'$.parent'),json_extract(local_path,'$.root') FROM leads ORDER BY rowid DESC")
         .map_err(|_| STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
+    let mut reply_words = HashMap::new();
     while let Some(r) = rows.next().map_err(|_| STORE)? {
         let job: i64 = r.get(1).map_err(|_| STORE)?;
-        let Some((account, created, index, mode, source, platform, finished)) =
+        let Some((account, created, index, mode, source, platform, finished, own_words)) =
             jobs_by_id.get(&job)
         else {
             continue;
@@ -1146,12 +1146,22 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
         } else {
             None
         };
-        let reply: Option<Value> = r
+        let mut reply: Option<Value> = r
             .get::<_, Option<String>>(11)
             .map_err(|_| STORE)?
             .map(|s| serde_json::from_str(&s))
             .transpose()
             .map_err(|_| STORE)?;
+        if let Some(local) = reply.as_mut() {
+            if let std::collections::hash_map::Entry::Vacant(slot) = reply_words.entry(*platform) {
+                slot.insert(super::keywords::reply_words(&db, *platform, "")?);
+            }
+            if local["text"].as_str().is_some_and(|text| super::keywords::reply_blocked(text, own_words)
+                || super::keywords::reply_blocked(text, &reply_words[platform])) {
+                local["text"] = json!("");
+                local["blocked"] = json!(true);
+            }
+        }
         let editable = *finished
             && !r.get::<_, bool>(12).map_err(|_| STORE)?
             && detail.as_ref().is_none_or(|d| {
@@ -1228,7 +1238,8 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
     let used = metadata::<u32>(&db, &format!("delivery-day:{day}"))?.unwrap_or(0);
     let draft = metadata::<Form>(&db, "draft")?;
     Ok(
-        json!({"deliveryUsed":used,"accounts":accounts,"tasks":tasks,"leads":leads,"schedules":schedules,"runs":runs,"settings":settings,"draft":draft}),
+        json!({"deliveryUsed":used,"accounts":accounts,"tasks":tasks,"leads":leads,"schedules":schedules,"runs":runs,"settings":settings,"draft":draft,
+            "keywordLibrary":super::keywords::view(&db)?}),
     )
 }
 
@@ -1284,15 +1295,40 @@ mod tests {
             channel: Channel::PrivateMessage,
             text: "请问需要什么帮助".into(),
         };
-        assert!(valid_local_reply(&reply, Mode::Live, ""));
+        assert!(valid_local_reply(&reply, Mode::Live, &[]));
         reply.channel = Channel::CommentReply;
-        assert!(!valid_local_reply(&reply, Mode::Live, ""));
-        assert!(valid_local_reply(&reply, Mode::Peer, ""));
-        assert!(!valid_local_reply(&reply, Mode::Peer, "优惠，帮助"));
+        assert!(!valid_local_reply(&reply, Mode::Live, &[]));
+        assert!(valid_local_reply(&reply, Mode::Peer, &[]));
+        assert!(!valid_local_reply(&reply, Mode::Peer, &["优惠".into(), "帮助".into()]));
+        reply.text = "Special   OFFER".into();
+        assert!(!valid_local_reply(&reply, Mode::Peer, &["special offer".into()]));
         for value in [" ".to_string(), "一".repeat(101), "多\n行".into()] {
             reply.text = value;
-            assert!(!valid_local_reply(&reply, Mode::Keyword, ""));
+            assert!(!valid_local_reply(&reply, Mode::Keyword, &[]));
         }
+    }
+
+    #[test]
+    fn local_replies_merge_current_platform_words_with_task_words_before_writing() {
+        let mut db = Connection::open_in_memory().unwrap();
+        super::super::keywords::migrate(&db).unwrap();
+        db.execute_batch("CREATE TABLE workspace_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+            INSERT INTO workspace_meta VALUES('keyword-digest','test');
+            CREATE TABLE jobs(id INTEGER, config TEXT, worker_exited INTEGER, state TEXT);
+            CREATE TABLE leads(job INTEGER, subject TEXT, local_reply TEXT, detail TEXT, workflow_pending INTEGER);
+            INSERT INTO leads VALUES(1,'s',NULL,'{}',0);
+            INSERT INTO keyword_entries VALUES('forbidden','douyin','online offer'),('forbidden','xhs','fine reply');").unwrap();
+        let config = json!({"platform":"douyin","mode":"keyword","source":"课程","keywords":[],
+            "target":1,"channel":"comment_reply","perVideo":1,"ai":{"forbidden":"private offer"}});
+        db.execute("INSERT INTO jobs VALUES(1,?,1,'stopped')",[config.to_string()]).unwrap();
+        let edit = |text: &str| vec![LocalReplyEdit { job:1, subject:"s".into(), revision:None,
+            reply:Some(LocalReply {channel:Channel::CommentReply,text:text.into()}) }];
+        assert!(save_local_replies(&mut db, edit("PRIVATE   OFFER")).is_err());
+        assert!(save_local_replies(&mut db, edit("ONLINE   OFFER")).is_err());
+        assert!(jobs::scalar::<bool>(&db, "SELECT local_reply IS NULL FROM leads", []).unwrap());
+        save_local_replies(&mut db, edit("Fine   Reply")).unwrap();
+        let saved: String = jobs::scalar(&db, "SELECT json_extract(local_reply,'$.text') FROM leads", []).unwrap();
+        assert_eq!(saved,"Fine   Reply");
     }
 
     #[test]

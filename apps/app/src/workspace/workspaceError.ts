@@ -19,6 +19,9 @@ export function accountControlMessage(message?: string) {
 }
 
 const actionMessages = new Map([
+	['关键词设置未更新，请检查连接后重试。', '关键词设置未更新，请检查连接后重试。'],
+	['无法读取或保存关键词设置，请稍后重试。', '无法读取或保存关键词设置，请稍后重试。'],
+	['回复规则的参考短语中有不能使用的词，请修改后重试。', '回复规则的参考短语中有不能使用的词，请修改后重试。'],
 	['来源页面已变化，请重新选择。', '来源页面已变化，请重新选择。'],
 	['补跑已启动，记录保存失败，请查看任务列表。', '补跑已启动，记录保存失败，请查看任务列表。'],
 	['定时规则或运行记录已变化，请刷新后重试。', '定时规则或运行记录已变化，请刷新后重试。'],
@@ -43,6 +46,8 @@ const actionMessages = new Map([
 ]);
 
 const profileMessages = new Map([
+	['AI 建议的搜索词都不能使用，请手动填写其他搜索词。', 'AI 建议的搜索词都不能使用，请手动填写其他搜索词。'],
+	['关键词设置未更新，请检查连接后重试。', '关键词设置未更新，请检查连接后重试。'],
 	['AI 服务鉴权失败，请检查令牌和模型密钥。', 'AI 服务未通过身份验证，请联系管理员检查配置后重试。'],
 	['模型余额不足，请检查额度。', 'AI 额度不足，请核对用量，补足额度后重试。'],
 	['无法连接 AI 服务，请检查本地服务和网络。', '暂时连不上 AI 服务，请检查网络后重试。'],
@@ -78,5 +83,6 @@ export function workspaceError(error: unknown, context: 'refresh' | 'action' | '
 		? '读取数据超时。应用还没有响应，恢复后会自动刷新；如果一直未恢复，请重新打开应用。'
 		: '暂时读不到最新数据，可以重试刷新。';
 	if (context === 'profile') return profileMessages.get(message) ?? '未取得 AI 分析结果，原描述已保留。本次可能已计费，请核对用量后再试。';
+	if (/^搜索词「[^\p{Cc}]{1,61}」不能使用，请换一个。$/u.test(message)) return message;
 	return accountControlMessage(message) ?? actionMessages.get(message) ?? `无法确认是否已${action}。请先刷新并检查结果，不要重复操作。`;
 }

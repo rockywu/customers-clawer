@@ -21,6 +21,13 @@ pub struct Rule {
     fixed: bool,
 }
 impl Settings {
+    pub(super) fn check_reply_rules(&self, words: &[String]) -> Result<(), String> {
+        if self.rules.iter().any(|rule| rule.examples.lines().any(|line| super::keywords::reply_blocked(line, words))) {
+            return Err("回复规则的参考短语中有不能使用的词，请修改后重试。".into());
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         let valid = |text: &str, n| !text.contains('\0') && text.chars().count() <= n;
         if self.target.trim().is_empty()
@@ -169,9 +176,17 @@ pub async fn preview_profile(
     if target.trim().is_empty() || target.contains('\0') || target.chars().count() > 1000 {
         return Err("请填写目标客户描述，最多 1000 字。".into());
     }
-    account.access(&session_id, |_| Ok(()))?;
+    account.access(&session_id, |current| {
+        if search_platform.is_some() {
+            let db = super::jobs::open(&current.store)?;
+            if super::keywords::ensure_snapshot(&db).is_err() {
+                super::keywords::sync(&current.pipe, &db)?;
+            }
+        }
+        Ok(())
+    })?;
     let dir = super::jobs::runner(&app)?;
-    let out = tauri::async_runtime::spawn_blocking(move || {
+    let mut out = tauri::async_runtime::spawn_blocking(move || {
         let _guard = PREVIEW
             .try_lock()
             .map_err(|_| "正在分析画像，请等待本次分析结束。")?;
@@ -179,7 +194,13 @@ pub async fn preview_profile(
     })
     .await
     .map_err(|_| UNKNOWN)??;
-    account.access(&session_id, |_| Ok(out))
+    account.access(&session_id, |current| {
+        if let Some(platform) = search_platform {
+            let db = super::jobs::open(&current.store)?;
+            super::keywords::filter_suggestions(&db, platform, &mut out.search_terms)?;
+        }
+        Ok(out)
+    })
 }
 
 #[cfg(test)]

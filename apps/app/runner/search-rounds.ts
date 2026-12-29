@@ -1,16 +1,18 @@
+import { normalizeKeyword, trimKeyword } from './keyword-text.js';
+
 // One job, one target. Carry unused places forward to the next confirmed query.
 export function searchRounds(task: {mode:string; source:string; searchTerms?:string[]; target:number}) {
   const {mode, source, searchTerms, target} = task;
-  if (!source?.trim() || !Number.isInteger(target) || target < 1 || target > 10000 ||
+  if (!source || !trimKeyword(source) || !Number.isInteger(target) || target < 1 || target > 10000 ||
       (searchTerms !== undefined && !Array.isArray(searchTerms))) throw Error('INVALID_JOB');
   const terms = searchTerms?.length ? searchTerms : [source];
   const keys = new Set<string>();
   if (terms[0] !== source || terms.length > 5 || (terms.length > 1 && mode !== 'keyword'))
     throw Error('INVALID_JOB');
   for (const term of terms) {
-    if (typeof term !== 'string' || !term || term.trim() !== term ||
+    if (typeof term !== 'string' || !term || trimKeyword(term) !== term ||
         /\p{Cc}/u.test(term) || Array.from(term).length > 2048) throw Error('INVALID_JOB');
-    const key = term.toLowerCase().replace(/\s+/g,' ');
+    const key = normalizeKeyword(term);
     if (keys.has(key)) throw Error('INVALID_JOB');
     keys.add(key);
   }

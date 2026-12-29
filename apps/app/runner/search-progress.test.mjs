@@ -1,8 +1,21 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {SearchProgress} from './dist/search-progress.js';
+import {legacyKeywordProgress, SearchProgress} from './dist/search-progress.js';
 
 const terms = ['早教中心','幼儿托育','亲子早教'];
+test('legacy keyword counters include a single term and do not add repeated observations', () => {
+  const progress = legacyKeywordProgress(['早教中心']);
+  progress.update(0, 5);
+  progress.update(0, 3);
+  for (let repeat = 0; repeat < 2; repeat++) {
+    progress.observe(0, 'videos', 'one');
+    progress.observe(0, 'eligible', 'one:comment');
+    progress.observe(0, 'matches', 'one:comment');
+  }
+  progress.saved(0);
+  const [{term,videos,reads,eligible,matches,saved}] = JSON.parse(progress.snapshot()).terms;
+  assert.deepEqual([term,videos,reads,eligible,matches,saved], ['早教中心',1,5,1,1,1]);
+});
 function job(words=terms) {
   let snapshot = [null,null];
   return () => new SearchProgress(words,...snapshot,(state,cache)=>{snapshot=[state,cache]});

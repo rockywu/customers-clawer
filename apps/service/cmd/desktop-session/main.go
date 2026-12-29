@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"customers-clawer/service/internal/control"
@@ -29,6 +30,7 @@ import (
 )
 
 const base = "https://127.0.0.1:17837/api/v2"
+const maxHTTPResponse = 4 << 20
 
 var unavailable = errors.New("无法连接本地授权服务，请检查服务状态。")
 var revoked = errors.New("软件会话已失效，请重新登录。")
@@ -151,8 +153,11 @@ func (c *client) request(path string, body, out any) error {
 		return unavailable
 	}
 	defer res.Body.Close()
-	dec := json.NewDecoder(io.LimitReader(res.Body, 4*1024*1024))
+	dec := json.NewDecoder(io.LimitReader(res.Body, maxHTTPResponse))
 	if res.StatusCode != 200 {
+		if res.StatusCode == http.StatusConflict && method == "POST" && strings.HasSuffix(path, "/keywords") {
+			return keywordConflict
+		}
 		var reason struct{ Error string }
 		if dec.Decode(&reason) != nil {
 			return unavailable
@@ -548,6 +553,7 @@ func (c *client) event(in command, reply fields) error {
 }
 
 type command struct {
+	Terms                                                              []json.RawMessage
 	PreviousSaved                                                      int
 	RequestID, Nonce, WorkflowSHA, Replaces                            string
 	AllowWorkflow, AllowKeywordWorkflow                                bool
@@ -581,6 +587,8 @@ func (c *client) handle(in command, reply fields) error {
 	switch in.Op {
 	case "check":
 		return c.check()
+	case "sync_keywords", "keyword_stats":
+		return c.keywords(in, reply)
 	case "sync_accounts":
 		if len(in.Accounts) == 0 || len(in.Accounts) > 50 {
 			return invalid
