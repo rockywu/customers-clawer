@@ -184,6 +184,13 @@
 						maxlength="256"
 						placeholder="至少 12 个字符"
 				/></label>
+				<fieldset id="account-limits" hidden disabled>
+					<label>每日线索上限<input id="limit-lead" type="number" min="0" max="10000" required /></label>
+					<label>每日评论回复上限<input id="limit-comment" type="number" min="0" max="200" required /></label>
+					<label>每日私信上限<input id="limit-message" type="number" min="0" max="200" required /></label>
+					<label>两次发送至少间隔（秒）<input id="limit-intervalMin" type="number" min="50" max="3600" required /></label>
+					<label>两次发送最多间隔（秒）<input id="limit-intervalMax" type="number" min="50" max="7200" required /></label>
+				</fieldset>
 				<label
 					>操作原因<input id="reason" maxlength="160" required placeholder="将写入操作审计"
 				/></label>

@@ -65,10 +65,12 @@ func beginClientRequest(r *http.Request, body any, d device, now int64) *clientR
 		if !in.valid() {
 			body = nil
 		}
-	case *Input:
+	case *createRequest:
 		kind, path = "acquisition_create", v2+"/acquisitions"
 		if !in.valid() {
 			body = nil
+		} else {
+			body = in.Input
 		}
 	case *claimRequest:
 		id := r.PathValue("id")

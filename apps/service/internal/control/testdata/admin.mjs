@@ -6,7 +6,10 @@ const { chromium } = createRequire(new URL('../../../../app/package.json', impor
 	'playwright',
 )
 const { url, token, output } = JSON.parse(readFileSync(0, 'utf8'))
-const browser = await chromium.launch({ channel: 'chrome', timeout: 10000 })
+const browser = await chromium.launch({
+	channel: 'chrome', timeout: 10000,
+	args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost', '--disable-component-update'],
+})
 const timer = setTimeout(() => browser.close(), 45000)
 try {
 	const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } })
@@ -19,6 +22,10 @@ try {
 	const screenshot = async (name) => {
 		if (output) await page.screenshot({ path: output + '/' + name + '.png', fullPage: true })
 	}
+	async function signIn() {
+		await page.fill('#token', token)
+		await click('#signin button')
+	}
 	async function submit() {
 		const read = page.waitForResponse(
 			(r) => r.url().endsWith('/admin/users') && r.request().method() === 'GET',
@@ -29,8 +36,7 @@ try {
 	}
 	await page.goto(url + '/admin/')
 	await screenshot('login')
-	await page.fill('#token', token)
-	await click('#signin button')
+	await signIn()
 	await text('设备测试')
 	await screenshot('admin')
 	await button('客户端请求')
@@ -45,6 +51,54 @@ try {
 	assert.match(await detail.locator('#encryption-json').innerText(), /EdDSA/)
 	await screenshot('client-request')
 	await detail.getByRole('button', { name: '关闭' }).click()
+	await button('平台账号')
+	const nickname = '<img src=x onerror="window.injected=true">'
+	await text(nickname)
+	assert.equal(await page.locator('tbody img').count(), 0)
+	await page.fill('#query', '不匹配的平台编号')
+	await text('没有匹配的记录')
+	await page.fill('#query', 'platform-owner-private')
+	await text(nickname)
+	await page.reload()
+	await signIn()
+	await text(nickname)
+	assert.equal(await page.locator('nav [aria-current="page"]').innerText(), '平台账号')
+	await button('停用')
+	await click('#confirm')
+	assert(await page.locator('#reason').evaluate((input) => input.validity.valueMissing))
+	await page.fill('#reason', '账号核验')
+	await submit()
+	await text('已停用')
+	await button('修改限额')
+	const adminAPI = url + '/api/v2/admin/platform-accounts'
+	const headers = { Authorization: 'Bearer ' + token }
+	const listed = await page.request.get(adminAPI, { headers })
+	assert.equal(listed.status(), 200)
+	const [current] = (await listed.json()).accounts
+	const changed = await page.request.put(adminAPI + '/' + current.id, {
+		headers,
+		data: { revision: current.revision, paused: current.paused, limits: current.limits, reason: '另一管理员已保存' },
+	})
+	assert.equal(changed.status(), 200)
+	await page.getByLabel('每日私信上限').fill('12')
+	await page.fill('#reason', '降低每日私信上限')
+	await click('#confirm')
+	await text('这条记录已被修改。请关闭弹窗并刷新后重试。')
+	await button('取消')
+	const refreshed = page.waitForResponse((r) => r.url() === adminAPI && r.request().method() === 'GET')
+	await click('#refresh')
+	assert.equal((await refreshed).status(), 200)
+	await page.locator('#refresh:enabled').waitFor()
+	await button('修改限额')
+	await page.getByLabel('每日私信上限').fill('12')
+	await page.fill('#reason', '降低每日私信上限')
+	await submit()
+	await text('私信 12 条')
+	await button('启用')
+	await page.fill('#reason', '核验通过')
+	await submit()
+	await text('已启用')
+	await screenshot('platform-accounts')
 	await button('设备与会话')
 	await button('强制退出')
 	await page.fill('#reason', '设备更换')
@@ -52,6 +106,7 @@ try {
 	await text('已撤销')
 	await button('任务监控')
 	await page.locator('tbody').getByText('待确认停止').waitFor()
+	await text('未登记账号')
 	await button('账号管理')
 	await click('#create')
 	await page.fill('#username', '新账号')

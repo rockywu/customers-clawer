@@ -22,6 +22,9 @@ func TestAdminBrowser(t *testing.T) {
 	a, _, _ := da.login("设备测试", tmp, secret())
 	a.claim(a.post("/acquisitions", input(), 200).ID, 0, 200)
 	a.post("/platform-accounts/claim", platformLoginRequest{"douyin", "add", newID(), 2}, 200)
+	row := accountSample(c.clock)
+	row["nickname"] = `<img src=x onerror="window.injected=true">`
+	a.post(syncAccountsPath, accountBatch(row), 200)
 	ctx, cancel := context.WithTimeout(context.Background(), 65*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", "testdata/admin.mjs")
@@ -32,7 +35,7 @@ func TestAdminBrowser(t *testing.T) {
 	must(t, cmd.Run())
 	a.get("/me", 401)
 	state := admin.get("/admin/users", 200)
-	if len(state.Tasks) != 1 || state.Tasks[0].State != "stopping" || len(state.Users) != 2 || len(state.Audit) != 6 || state.Audit[0].Action != "reset" || state.Audit[0].After != 4 {
+	if len(state.Tasks) != 1 || state.Tasks[0].State != "stopping" || len(state.Users) != 2 || len(state.Audit) != 10 || state.Audit[0].Action != "reset" || state.Audit[0].After != 4 {
 		t.Fatal("UI changes not persisted")
 	}
 }
