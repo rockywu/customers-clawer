@@ -544,10 +544,10 @@ pub(crate) fn confirm_enabled(db: &Connection, server: &str) -> Result<(), Strin
 fn retry_delay(outcome: Status, failures: u32) -> Option<Duration> {
     Some(Duration::from_secs(match outcome {
         Status::InboxInUse => 90,
-        Status::AccountPaused
-        | Status::VerificationRequired
-        | Status::IdentityChanged
-        | Status::AuthorizationLost => return None,
+        Status::AuthorizationLost => 60,
+        Status::AccountPaused | Status::VerificationRequired | Status::IdentityChanged => {
+            return None
+        }
         Status::LeaseExpired
         | Status::Interrupted
         | Status::NetworkInterrupted
@@ -589,26 +589,13 @@ fn can_start(local: &str, foreground: &[String], listeners: usize, windows: usiz
 }
 
 fn flag_verification(db: &Connection, server: &str, blocked: bool) -> Result<(), String> {
-    let defaults = serde_json::to_string(&Settings::default()).map_err(|_| STORAGE)?;
-    db.execute("INSERT INTO inbox_settings(account,settings,activation,activated_at,verification_required)
-        VALUES(?1,?2,'first',0,?3) ON CONFLICT(account) DO UPDATE SET verification_required=excluded.verification_required,
+    db.execute("UPDATE inbox_settings SET verification_required=?2,
         status=CASE WHEN json_extract(settings,'$.mode')='off' THEN 'off'
-                    WHEN excluded.verification_required THEN 'verification_required'
-                    WHEN status IN ('verification_required','identity_changed') THEN 'waiting' ELSE status END",
-        params![server,defaults,blocked]).map_err(|_| STORAGE)?;
+                    WHEN ?2 THEN 'verification_required'
+                    WHEN status IN ('verification_required','identity_changed') THEN 'waiting' ELSE status END
+        WHERE account=?1",
+        params![server,blocked]).map_err(|_| STORAGE)?;
     Ok(())
-}
-
-pub(crate) fn verification_blocked(db: &Connection, local: &str) -> Result<bool, String> {
-    let Some(policy) = platform_accounts::read(db, local)? else {
-        return Ok(false);
-    };
-    scalar(
-        db,
-        "SELECT EXISTS(SELECT 1 FROM inbox_settings WHERE account=? AND verification_required=1)",
-        [&policy.id],
-    )
-    .map_err(|_| STORAGE.into())
 }
 
 pub(super) fn foreground_result(
@@ -633,7 +620,7 @@ pub(super) fn foreground_result(
     if verify && clean && state == "done" && verified {
         flag_verification(db, server, false)?;
         listeners.book()?.retry.remove(local);
-    } else if challenge {
+    } else if state != "done" && challenge {
         flag_verification(db, server, true)?;
     }
     Ok(())

@@ -16,13 +16,18 @@ use std::{
 
 const POLL: Duration = Duration::from_millis(100);
 const RENEW: Duration = Duration::from_secs(5);
+const CONTROL_WAIT: Duration = Duration::from_secs(3);
+const STOP_GRACE: Duration = Duration::from_secs(4);
+const SHUTDOWN_PROFILE_WAIT: Duration = Duration::from_secs(3);
 
 fn transport_status(error: &str) -> Status {
     match error {
         "account_paused" | platform_accounts::PAUSED => Status::AccountPaused,
         "inbox_in_use" => Status::InboxInUse,
-        "network_interrupted" | session::UNAVAILABLE | session::LINK => Status::NetworkInterrupted,
-        _ => Status::AuthorizationLost,
+        "network_interrupted" | session::UNAVAILABLE => Status::NetworkInterrupted,
+        "authorization_lost" | session::LOCKED => Status::AuthorizationLost,
+        "lease_expired" => Status::LeaseExpired,
+        _ => Status::Interrupted,
     }
 }
 
@@ -33,13 +38,16 @@ fn grant(current: &Connected, request: Value) -> Result<(Value, Instant), Status
 }
 
 fn lease(current: &Connected, reply: &Value, sent: Instant) -> Result<Instant, Status> {
-    if !current.matches_reply(reply) {
+    if !current.matches_session(reply) {
         return Err(Status::AuthorizationLost);
+    }
+    if !current.matches_reply(reply) {
+        return Err(Status::Interrupted);
     }
     let millis = reply["leaseMs"]
         .as_u64()
         .filter(|ms| (1..=90_000).contains(ms))
-        .ok_or(Status::AuthorizationLost)?;
+        .ok_or(Status::Interrupted)?;
     let deadline = sent + Duration::from_millis(millis);
     if deadline <= Instant::now() {
         return Err(Status::LeaseExpired);
@@ -47,8 +55,29 @@ fn lease(current: &Connected, reply: &Value, sent: Instant) -> Result<Instant, S
     Ok(deadline)
 }
 
+struct ControlFrame {
+    bytes: Vec<u8>,
+    written: Option<mpsc::Sender<bool>>,
+}
+
+fn control_writer(mut input: ChildStdin) -> mpsc::SyncSender<ControlFrame> {
+    let (control, frames) = mpsc::sync_channel::<ControlFrame>(1);
+    thread::spawn(move || {
+        while let Ok(frame) = frames.recv() {
+            let ok = input.write_all(&frame.bytes).is_ok();
+            if let Some(written) = frame.written {
+                let _ = written.send(ok);
+            }
+            if !ok {
+                break;
+            }
+        }
+    });
+    control
+}
+
 fn frame(
-    input: &mut ChildStdin,
+    input: &mpsc::SyncSender<ControlFrame>,
     op: &str,
     deadline: Instant,
     script: Option<Value>,
@@ -67,12 +96,23 @@ fn frame(
         }
         None => json!({"op":op,"leaseMs":lease_ms}),
     };
-    let mut bytes = serde_json::to_vec(&data).map_err(|_| Status::AuthorizationLost)?;
+    let mut bytes = serde_json::to_vec(&data).map_err(|_| Status::Interrupted)?;
     if bytes.len() >= 2 * 1024 * 1024 {
-        return Err(Status::AuthorizationLost);
+        return Err(Status::Interrupted);
     }
     bytes.push(b'\n');
-    input.write_all(&bytes).map_err(|_| Status::Interrupted)
+    let (written, result) = mpsc::channel();
+    input
+        .try_send(ControlFrame {
+            bytes,
+            written: Some(written),
+        })
+        .map_err(|_| Status::Interrupted)?;
+    match result.recv_timeout(CONTROL_WAIT.min(deadline.saturating_duration_since(Instant::now()))) {
+        Ok(true) if Instant::now() < deadline => Ok(()),
+        _ if Instant::now() >= deadline => Err(Status::LeaseExpired),
+        _ => Err(Status::Interrupted),
+    }
 }
 
 pub(super) fn release_frame(ticket: &str) -> Value {
@@ -80,10 +120,10 @@ pub(super) fn release_frame(ticket: &str) -> Value {
 }
 
 fn release(current: &Connected, ticket: &str) {
-    if !session::send(&current.pipe, release_frame(ticket))
-        .is_ok_and(|reply| current.matches_session(&reply) && reply["ok"] == true)
-    {
-        eprintln!("inbox: authorization_lost");
+    match session::send(&current.pipe, release_frame(ticket)) {
+        Ok(reply) if current.matches_session(&reply) && reply["ok"] == true => {}
+        Ok(_) => eprintln!("inbox: interrupted"),
+        Err(error) => eprintln!("inbox: {}", transport_status(&error).code()),
     }
 }
 
@@ -120,17 +160,17 @@ pub(super) fn supervise(
     let account_ticket = verify["ticket"]
         .as_str()
         .filter(|id| hex(id, 32))
-        .ok_or(Status::AuthorizationLost)?
+        .ok_or(Status::Interrupted)?
         .to_owned();
     let sha = verify["scripts"]["sha256"]
         .as_str()
         .filter(|id| hex(id, 64))
-        .ok_or(Status::AuthorizationLost)?
+        .ok_or(Status::VerifyFailed)?
         .to_owned();
     let version = verify["scriptVersion"]
         .as_i64()
         .filter(|value| *value > 0)
-        .ok_or(Status::AuthorizationLost)?;
+        .ok_or(Status::VerifyFailed)?;
     stop_requested(current, slot)?;
     let mut command = worker_command(dir.join(if cfg!(windows) { "node.exe" } else { "node" }));
     for key in [
@@ -174,10 +214,10 @@ pub(super) fn supervise(
             }
         });
     }
-    let mut input = child.stdin.take();
+    let input = child.stdin.take().map(control_writer);
     let mut ticket = None;
     let verify_request = json!({"op":"account_lease","ticket":account_ticket,"sha256":sha});
-    let result = input.as_mut().ok_or(Status::Interrupted).and_then(|input| {
+    let result = input.as_ref().ok_or(Status::Interrupted).and_then(|input| {
         stop_requested(current, slot)?;
         if started.elapsed() >= Duration::from_secs(15) {
             return Err(Status::VerifyFailed);
@@ -202,35 +242,46 @@ pub(super) fn supervise(
             listened,
         )
     });
-    if let (Err(reason), Some(input)) = (result, input.as_mut()) {
-        let _ = writeln!(input, "{}", reason.control());
+    if let (Err(reason), Some(input)) = (result, input.as_ref()) {
+        let _ = input.try_send(ControlFrame {
+            bytes: format!("{}\n", reason.control()).into_bytes(),
+            written: None,
+        });
     }
     drop(input);
-    let (exit_clean, terminal) = reap(&mut child, &output);
+    let (exit_code, terminal) = reap(&mut child, &output);
     if let Some(ticket) = ticket {
         release(current, &ticket);
     }
     let provisional = terminal
         .filter(|status| status.requires_verification() || *status == Status::AccountPaused)
         .unwrap_or_else(|| result.unwrap_or_else(|status| status));
+    let cleanup_status = if provisional.requires_verification() || provisional == Status::AccountPaused {
+        provisional
+    } else {
+        Status::CleanupFailed
+    };
     let mut waiting = false;
+    let mut shutdown_deadline = None;
     while !profile_released(&current.store, "douyin", &target.local, None) {
         if !waiting {
             waiting = true;
-            let status =
-                if provisional.requires_verification() || provisional == Status::AccountPaused {
-                    provisional
-                } else {
-                    Status::CleanupFailed
-                };
-            if set_status(db, target, status).is_err() {
+            if set_status(db, target, cleanup_status).is_err() {
                 eprintln!("inbox: interrupted");
+            }
+        }
+        if current.closing() {
+            let deadline = shutdown_deadline
+                .get_or_insert_with(|| Instant::now() + SHUTDOWN_PROFILE_WAIT);
+            if Instant::now() >= *deadline {
+                eprintln!("inbox: cleanup_failed");
+                return Ok(cleanup_status);
             }
         }
         thread::sleep(POLL);
     }
     drop(guard);
-    if exit_clean == Some(2) {
+    if exit_code == Some(2) {
         eprintln!("inbox: cleanup_failed");
     }
     Ok(provisional)
@@ -241,7 +292,7 @@ fn listen(
     current: &Connected,
     target: &Target,
     slot: &Slot,
-    input: &mut ChildStdin,
+    input: &mpsc::SyncSender<ControlFrame>,
     output: &mpsc::Receiver<Option<Status>>,
     started: Instant,
     mut deadline: Instant,
@@ -270,7 +321,7 @@ fn listen(
                     .filter(|id| hex(id, 32))
                     .map(str::to_owned);
                 if ticket.is_none() {
-                    return Err(Status::AuthorizationLost);
+                    return Err(Status::Interrupted);
                 }
                 if Instant::now() >= deadline {
                     return Err(Status::LeaseExpired);
@@ -326,19 +377,69 @@ fn reap(
     output: &mpsc::Receiver<Option<Status>>,
 ) -> (Option<i32>, Option<Status>) {
     let mut terminal_status = None;
+    let mut kill_at = Instant::now() + STOP_GRACE;
     loop {
         if let Ok(Some(status)) = child.try_wait() {
-            while let Ok(line) = output.recv_timeout(POLL) {
+            let deadline = Instant::now() + POLL;
+            while Instant::now() < deadline {
+                let Ok(line) =
+                    output.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                else {
+                    break;
+                };
                 if let Some(state) = line.filter(|state| terminal(*state)) {
                     terminal_status = Some(state);
                 }
             }
             return (status.code(), terminal_status);
         }
+        if Instant::now() >= kill_at {
+            if child.kill().is_ok() {
+                eprintln!("inbox: forced_stop");
+            }
+            kill_at = Instant::now() + POLL;
+        }
         match output.recv_timeout(POLL) {
             Ok(Some(status)) if terminal(status) => terminal_status = Some(status),
             Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(POLL),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a3_review_unknown_transport_error_is_not_authorization_loss() {
+        assert_eq!(
+            transport_status("authorization_lost"),
+            Status::AuthorizationLost
+        );
+        assert_eq!(transport_status("inbox_in_use"), Status::InboxInUse);
+        assert_eq!(transport_status("account_paused"), Status::AccountPaused);
+        assert_eq!(
+            transport_status("network_interrupted"),
+            Status::NetworkInterrupted
+        );
+        assert_eq!(
+            transport_status("unexpected service reply"),
+            Status::Interrupted
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a3_review_unresponsive_child_is_terminated_and_reaped() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("7")
+            .spawn()
+            .unwrap();
+        let (sender, output) = mpsc::channel();
+        drop(sender);
+        let (code, _) = reap(&mut child, &output);
+        assert!(child.try_wait().unwrap().is_some());
+        assert_eq!(code, None, "the child should be killed, not exit on its own");
     }
 }

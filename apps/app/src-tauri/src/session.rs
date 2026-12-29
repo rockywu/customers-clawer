@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager, State};
 
 pub(crate) const LINK: &str = "无法连接桌面授权组件，请检查设备配置。";
 pub(crate) const UNAVAILABLE: &str = "无法连接本地授权服务，请检查服务状态。";
-const LOCKED: &str = "软件会话已失效，请重新登录。";
+pub(crate) const LOCKED: &str = "软件会话已失效，请重新登录。";
 
 pub struct Pipe {
     child: Child,
@@ -254,12 +254,12 @@ fn disconnect(app: &AppHandle, id: Option<&str>) -> Result<(), String> {
     jobs::preview::close(app);
     let workers = app.state::<jobs::Workers>();
     workers.interrupt();
-    workers.1.stop_all(jobs::inbox::STOP_WAIT)?;
+    let stopped = workers.1.stop_all(jobs::inbox::STOP_WAIT);
     if send(&connected.pipe, json!({"op":"logout"})).is_err() {
         eprintln!("Session ended locally; remote logout could not be confirmed.");
     }
     account.lock()?.take();
-    Ok(())
+    stopped
 }
 #[tauri::command]
 pub async fn software_logout(
@@ -277,13 +277,11 @@ pub(crate) fn exit_requested(app: &AppHandle, code: Option<i32>, api: &tauri::Ex
     if account.1.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_err() { return; }
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if disconnect(&app, None).is_ok() {
-            app.state::<Account>().1.store(2, Ordering::Release);
-            app.exit(code.unwrap_or(0));
-        } else {
-            app.state::<Account>().1.store(0, Ordering::Release);
+        if disconnect(&app, None).is_err() {
             eprintln!("{}", jobs::inbox::HANDOFF_TIMEOUT);
         }
+        app.state::<Account>().1.store(2, Ordering::Release);
+        app.exit(code.unwrap_or(0));
     });
 }
 pub fn start(app: AppHandle) {

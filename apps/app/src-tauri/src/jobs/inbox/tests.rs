@@ -235,8 +235,10 @@ fn inbox_paused_policy_requests_stop_and_only_a_new_enabled_revision_recovers() 
 #[test]
 fn inbox_foreground_challenge_stays_blocked_until_explicit_verification_succeeds() {
     let db = inbox_db();
+    save_settings(&db, SERVER, &Settings::default(), 100).unwrap();
     db.execute_batch("CREATE TABLE jobs(id INTEGER PRIMARY KEY,state TEXT,verified INTEGER,stage TEXT,verification_seen INTEGER);
-        INSERT INTO jobs VALUES(1,'done',1,'采集完成',1),(2,'failed',0,'核验失败',0),(3,'done',1,'授权成功',0)").unwrap();
+        INSERT INTO jobs VALUES(1,'failed',0,'平台要求验证',1),(2,'failed',0,'核验失败',0),
+        (3,'done',1,'授权成功',0),(4,'done',1,'采集完成',1)").unwrap();
     let listeners = Listeners::default();
     let blocked = || {
         scalar::<bool>(
@@ -250,7 +252,7 @@ fn inbox_foreground_challenge_stays_blocked_until_explicit_verification_succeeds
     assert!(blocked());
     foreground_result(&db, &listeners, LOCAL, SERVER, 2, true, true).unwrap();
     assert!(blocked());
-    foreground_result(&db, &listeners, LOCAL, SERVER, 3, false, true).unwrap();
+    foreground_result(&db, &listeners, LOCAL, SERVER, 4, false, true).unwrap();
     assert!(blocked());
     foreground_result(&db, &listeners, LOCAL, SERVER, 3, true, false).unwrap();
     assert!(blocked());
@@ -275,4 +277,44 @@ fn inbox_shutdown_waits_for_release_attempt_and_profile_cleanup() {
     assert!(!listeners.idle());
     listeners.complete(LOCAL);
     assert_eq!(listeners.stop_all(Duration::ZERO), Ok(()));
+}
+
+#[test]
+fn a3_review_completed_collection_does_not_block_listener() {
+    let db = inbox_db();
+    let settings = Settings {
+        mode: "draft".into(),
+        requirements: "业务介绍".into(),
+        ..Settings::default()
+    };
+    save_settings(&db, SERVER, &settings, 100).unwrap();
+    db.execute_batch("CREATE TABLE jobs(id INTEGER PRIMARY KEY,state TEXT,verified INTEGER,stage TEXT,verification_seen INTEGER);
+        INSERT INTO jobs VALUES(1,'done',1,'采集完成',1)").unwrap();
+    foreground_result(&db, &Listeners::default(), LOCAL, SERVER, 1, false, true).unwrap();
+    assert!(!scalar::<bool>(
+        &db,
+        "SELECT verification_required FROM inbox_settings WHERE account=?",
+        [SERVER]
+    )
+    .unwrap());
+}
+
+#[test]
+fn a3_review_foreground_does_not_create_unsaved_settings() {
+    let db = inbox_db();
+    db.execute_batch("CREATE TABLE jobs(id INTEGER PRIMARY KEY,state TEXT,verified INTEGER,stage TEXT,verification_seen INTEGER);
+        INSERT INTO jobs VALUES(1,'failed',0,'平台要求验证',1),(2,'done',1,'授权成功',0)").unwrap();
+    let listeners = Listeners::default();
+    let count = || scalar::<i64>(&db, "SELECT count(*) FROM inbox_settings", []).unwrap();
+    foreground_result(&db, &listeners, LOCAL, SERVER, 2, true, true).unwrap();
+    assert_eq!(count(), 0, "verification success must not create settings");
+    foreground_result(&db, &listeners, LOCAL, SERVER, 1, false, false).unwrap();
+    assert_eq!(count(), 0, "verification failure must not create settings");
+}
+
+#[test]
+fn a3_review_authorization_loss_can_retry_without_a_new_login() {
+    let delay = retry_delay(Status::AuthorizationLost, 0).expect("authorization loss must retry");
+    assert!(delay >= Duration::from_secs(30));
+    assert!(delay > retry_delay(Status::NetworkInterrupted, 0).unwrap());
 }

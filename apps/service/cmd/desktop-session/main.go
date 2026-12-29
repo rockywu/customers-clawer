@@ -191,7 +191,7 @@ func (c *client) request(path string, body, out any) error {
 	}
 	if err := dec.Decode(out); err != nil {
 		if strings.HasPrefix(path, "/inbox/") {
-			return errors.New("network_interrupted")
+			return errors.New("interrupted")
 		}
 		return unavailable
 	}

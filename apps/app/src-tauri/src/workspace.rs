@@ -748,6 +748,9 @@ pub(super) fn dispatch(
             eligible.sort_unstable_by_key(|(_, due)| *due);
             let latest = eligible.last().map(|(at, _)| *at);
             for (at, due) in eligible {
+                if current.closing() {
+                    return Ok(());
+                }
                 let late = clock - due;
                 let within = late < 60
                     || (schedule.missed == "catch_up"
@@ -778,8 +781,7 @@ pub(super) fn dispatch(
                     continue;
                 }
                 let issue = latest_account_stage(db, id)?;
-                let blocked = matches!(account_state(issue.as_ref(), 1), "captcha" | "relogin") ||
-                    jobs::inbox::verification_blocked(db, id)?;
+                let blocked = matches!(account_state(issue.as_ref(), 1), "captcha" | "relogin");
                 if blocked || jobs::is_active(workers, id) {
                     db.execute("UPDATE schedule_runs SET state='skipped',reason=? WHERE schedule_id=? AND account_id=? AND planned_at=?",
                         params![if blocked{"平台账号需要处理"}else{"账号正忙"},schedule.id,id,at]).map_err(|_|STORE)?;
@@ -1255,6 +1257,15 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
 mod tests {
     use super::*;
 
+    #[test]
+    fn a3_review_dispatch_does_not_consult_listener_verification() {
+        let source = include_str!("workspace.rs")
+            .split("pub(super) fn dispatch(")
+            .nth(1)
+            .unwrap();
+        let dispatch = source.split("\n}").next().unwrap();
+        assert!(!dispatch.contains("inbox::verification_blocked"));
+    }
     #[test]
     fn inbox_snapshot_only_exposes_state_and_counts() {
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().simple().to_string());

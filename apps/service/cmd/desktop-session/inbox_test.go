@@ -14,6 +14,9 @@ func TestInboxLeaseErrors(t *testing.T) {
 		{403, "invalid_grant", "authorization_lost"},
 		{404, "not_found", "authorization_lost"},
 		{503, "unavailable", "network_interrupted"},
+		{400, "invalid_request", "interrupted"},
+		{409, "unexpected_conflict", "interrupted"},
+		{500, "internal_error", "interrupted"},
 	} {
 		if got := inboxErrorCode(test.status, test.code); got != test.want {
 			t.Errorf("status %d: got %q, want %q", test.status, got, test.want)
