@@ -41,6 +41,18 @@ func must(t *testing.T, err error) {
 }
 func setup(t *testing.T) *client { return fixture(t, false) }
 func fixture(t *testing.T, controlled bool) *client {
+	c := prepareFixture(t, controlled)
+	c.start()
+	t.Cleanup(c.close)
+	return c
+}
+func inProcessControlFixture(t *testing.T) *client {
+	c := prepareFixture(t, true)
+	c.open()
+	t.Cleanup(func() { must(t, c.api.Close()) })
+	return c
+}
+func prepareFixture(t *testing.T, controlled bool) *client {
 	c := &client{T: t, path: t.TempDir(), token: newID() + newID(), otherToken: newID() + newID(), id: newID(), clock: time.Now()}
 	c.dir = filepath.Join(c.path, "scripts")
 	must(t, os.CopyFS(c.dir+"/releases/1", os.DirFS("../../scripts/releases/1")))
@@ -69,11 +81,17 @@ func fixture(t *testing.T, controlled bool) *client {
 		must(t, err)
 		must(t, os.WriteFile(c.path+"/admin", data, 0600))
 	}
-	c.start()
-	t.Cleanup(c.close)
 	return c
 }
 func (c *client) start() {
+	c.open()
+	if c.admin == "" {
+		c.http = httptest.NewServer(c.api)
+	} else {
+		c.http = httptest.NewTLSServer(c.api)
+	}
+}
+func (c *client) open() {
 	var err error
 	if c.admin == "" {
 		c.api, err = OpenLegacy(c.dir, c.path+"/db", c.path+"/key", c.path+"/devices")
@@ -82,11 +100,6 @@ func (c *client) start() {
 	}
 	must(c.T, err)
 	c.api.now = func() time.Time { return c.clock }
-	if c.admin == "" {
-		c.http = httptest.NewServer(c.api)
-	} else {
-		c.http = httptest.NewTLSServer(c.api)
-	}
 }
 func (c *client) close() {
 	c.http.Close()

@@ -12,7 +12,7 @@ import (
 )
 
 func TestCompletePrograms(t *testing.T) {
-	c := fixture(t, true)
+	c := inProcessControlFixture(t)
 	current, err := policy("../../scripts")
 	must(t, err)
 	folder := "/releases/" + strconv.Itoa(current.Version)
@@ -51,6 +51,9 @@ func TestCompletePrograms(t *testing.T) {
 				renewal := fields{"ticket": m.Ticket, "sha256": program.SHA256}
 				second.post("/platform-accounts/renew", renewal, 401)
 				a.post("/platform-accounts/renew", renewal, 200)
+				if platform == "douyin" && op == "verify" {
+					a.post("/inbox/renew", fields{"ticket": m.Ticket}, 401)
+				}
 				if op == "verify" && platform == "kuaishou" {
 					c.clock = c.clock.Add(91 * time.Second)
 					a.post("/platform-accounts/renew", renewal, 401)

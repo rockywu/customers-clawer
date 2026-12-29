@@ -5,11 +5,13 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"sync"
 	"testing"
@@ -42,7 +44,11 @@ func (a actor) send(method, path string, body any) (int, []byte, error) {
 			return 0, nil, err
 		}
 	}
-	req, err := http.NewRequest(method, a.http.URL+v2+path, bytes.NewReader(raw))
+	baseURL := "https://control.test"
+	if a.http != nil {
+		baseURL = a.http.URL
+	}
+	req, err := http.NewRequest(method, baseURL+v2+path, bytes.NewReader(raw))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -55,6 +61,12 @@ func (a actor) send(method, path string, body any) (int, []byte, error) {
 	}
 	if a.grant != "" {
 		req.Header.Set("X-Grant-Id", a.grant)
+	}
+	if a.http == nil {
+		req.TLS = &tls.ConnectionState{}
+		recorder := httptest.NewRecorder()
+		a.api.ServeHTTP(recorder, req)
+		return recorder.Code, recorder.Body.Bytes(), nil
 	}
 	res, err := a.http.Client().Do(req)
 	if err != nil {

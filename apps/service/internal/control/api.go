@@ -130,6 +130,9 @@ func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server,
 		s.mux.HandleFunc("POST "+platformLoginPath, s.platformLogin)
 		s.mux.HandleFunc("POST "+v2+"/platform-accounts/renew", s.renewLogin)
 		s.mux.HandleFunc("POST "+v2+"/platform-accounts/sync", s.syncPlatformAccounts)
+		s.mux.HandleFunc("POST "+inboxPath+"/claim", s.claimInbox)
+		s.mux.HandleFunc("POST "+inboxPath+"/renew", s.changeInboxLease)
+		s.mux.HandleFunc("POST "+inboxPath+"/release", s.changeInboxLease)
 		for _, path := range []string{"GET " + v2 + "/admin/workflows", "POST " + v2 + "/admin/workflows", "POST " + v2 + "/admin/workflows/activate", "POST " + v2 + "/admin/workflows/revoke"} {
 			s.mux.HandleFunc(path, s.adminWorkflow)
 		}
