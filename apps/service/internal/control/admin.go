@@ -41,6 +41,7 @@ type audit struct {
 	Action   string   `json:"action"`
 	User     string   `json:"userId"`
 	Session  string   `json:"sessionId,omitempty"`
+	Account  string   `json:"account,omitempty"`
 	Reason   string   `json:"reason"`
 	Before   int      `json:"before"`
 	After    int      `json:"after"`
@@ -70,13 +71,16 @@ func list[T any](b *bolt.Bucket, prefix string) ([]T, error) {
 	return out, nil
 }
 func interrupt(b *bolt.Bucket, userID, sessionID string) ([]string, error) {
+	return interruptMatching(b, userID, func(rec record) bool { return sessionID == "" || rec.Binding.Session == sessionID })
+}
+func interruptMatching(b *bolt.Bucket, userID string, matches func(record) bool) ([]string, error) {
 	var affected []string
 	jobs, err := list[record](b, "job/")
 	if err != nil {
 		return nil, err
 	}
 	for _, rec := range jobs {
-		if rec.User == userID && rec.Binding != nil && (sessionID == "" || rec.Binding.Session == sessionID) && rec.State == "running" {
+		if rec.User == userID && rec.Binding != nil && rec.State == "running" && matches(rec) {
 			rec.pending()
 			affected = append(affected, rec.ID)
 			if err := put(b, rec); err != nil {
@@ -118,6 +122,9 @@ func (s *Server) adminRoute(w http.ResponseWriter, r *http.Request) {
 	var body any
 	var action, reason string
 	switch r.Pattern {
+	case "GET " + adminPlatformAccountsPath, "PUT " + adminPlatformAccountsPath + "/{id}":
+		s.adminPlatformAccounts(w, r, actor)
+		return
 	case "GET " + v2 + "/admin/programs/{hash}":
 		if !readRequest(w, r, nil) {
 			return
@@ -277,6 +284,7 @@ type taskInfo struct {
 	Device    string `json:"deviceId"`
 	Session   string `json:"sessionId,omitempty"`
 	Platform  string `json:"platform"`
+	Account   string `json:"account,omitempty"`
 	Target    int    `json:"target"`
 	LastEvent int64  `json:"lastEventAt"`
 }
@@ -312,7 +320,7 @@ func (s *Server) dashboard(b *bolt.Bucket, now int64) (any, error) {
 		if job.State != "running" && job.State != "stopping" {
 			continue
 		}
-		tasks = append(tasks, taskInfo{Status: job.Status, User: job.User, Device: job.Owner, Session: job.Binding.Session, Platform: job.Input.Platform, Target: job.Input.Target, LastEvent: job.LastEvent, Verified: job.Last.Verified})
+		tasks = append(tasks, taskInfo{Status: job.Status, User: job.User, Device: job.Owner, Session: job.Binding.Session, Platform: job.Input.Platform, Account: job.Account, Target: job.Input.Target, LastEvent: job.LastEvent, Verified: job.Last.Verified})
 	}
 	history := []audit{}
 	c := b.Cursor()

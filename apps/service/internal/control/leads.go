@@ -150,7 +150,7 @@ func (s *Server) leads(w http.ResponseWriter, r *http.Request) {
 		if _, e := s.authorize(b, r, &d, now, true); e != nil {
 			return nil, e
 		}
-		rec, e := s.get(b, d, id, now, true)
+		rec, e := s.get(b, d, id, now, readJobForStop)
 		if e != nil {
 			return nil, e
 		}

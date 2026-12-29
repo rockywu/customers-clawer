@@ -2,6 +2,11 @@
 const $ = (selector) => document.querySelector(selector)
 const tabs = {
 	users: ['账号管理', ['软件账号', '获客权限', '有效会话', '运行中', '待确认停止', '操作'], '账号'],
+	'platform-accounts': [
+		'平台账号',
+		['平台账号', '所属软件账号', '状态', '今日用量（北京时间）', '每日限额', '最近同步', '操作'],
+		'昵称、平台编号、软件账号或平台',
+	],
 	sessions: [
 		'设备与会话',
 		['账号 / 设备', '软件会话', '获客授权', '最近联系', '登录 / 续期', '操作'],
@@ -25,7 +30,7 @@ const tabs = {
 	programs: ['脚本库', ['平台', '行为 / 入口', '版本', '代码大小', '依赖模块', '代码 SHA-256', '操作'], '平台、行为、入口或摘要'],
 	audit: [
 		'操作审计',
-		['操作时间', '管理员', '软件账号', '操作', '权限版本', '原因 / 关联任务'],
+		['操作时间', '管理员', '操作对象', '操作', '版本', '原因 / 关联任务'],
 		'账号、操作或原因',
 	],
 }
@@ -38,7 +43,13 @@ const actions = {
 	enable: '启用获客',
 	disable: '停用获客',
 	revoke: '强制退出',
+	accountPause: '停用',
+	accountEnable: '启用',
+	accountLimits: '修改限额',
+	platform_account_update: '修改平台账号设置',
 }
+const accountHealth = { ok: '正常', verify: '需本人验证', relogin: '需重新登录' }
+const limitFields = ['lead', 'comment', 'message', 'intervalMin', 'intervalMax']
 const passwordLogin = Boolean($('#admin-username'))
 const labels = {
 	invalid_admin_login: '账号或密码错误，请重新输入。',
@@ -47,6 +58,7 @@ const labels = {
 	invalid_request: '请核对账号、初始密码长度和操作原因。',
 	try_later: '请求频繁，请稍后重试。',
 	not_found: '记录不存在，请刷新后重试。',
+	state_conflict: '这条记录已被修改。请关闭弹窗并刷新后重试。',
 }
 const sessionKey = 'clawer.admin.session'
 let token = passwordLogin ? sessionStorage.getItem(sessionKey) || '' : '',
@@ -178,7 +190,7 @@ function details(title, ...fields) {
 	return el
 }
 function action(kind, item) {
-	const el = node('button', actions[kind], ['disable', 'revoke'].includes(kind) ? 'danger' : '')
+	const el = node('button', actions[kind], ['disable', 'revoke', 'accountPause'].includes(kind) ? 'danger' : '')
 	el.onclick = () => edit(kind, item)
 	return el
 }
@@ -241,7 +253,7 @@ interruptionDetail.onclose = () => {
     $('#interruption-request').onclick=null
     for (const id of ['meta','reason','evidence','steps','ids']) $('#interruption-'+id).replaceChildren()
 }
-function select(key) {
+function select(key, reload = true) {
 	tab = key
 	history.replaceState(null, '', '#' + key)
 	page = 1
@@ -257,10 +269,11 @@ function select(key) {
 	head.append(...tabs[tab][1].map((text) => node('th', text)))
 	$('thead').replaceChildren(head)
 	render()
+	if (reload && tab === 'platform-accounts') void refresh()
 }
 for (const [key, [name]] of Object.entries(tabs)) {
 	const btn = node('button', name)
-	btn.prepend(icon(key))
+	btn.prepend(icon(key === 'platform-accounts' ? 'key' : key))
 	btn.dataset.tab = key
 	btn.onclick = () => select(key)
 	$('nav').append(btn)
@@ -300,6 +313,11 @@ function render() {
 			x.sessionId,
 			x.grantId,
 			x.acquisitionId,
+			x.account,
+			x.owner,
+			x.nickname,
+			x.platform,
+			x.platform && platformNames[x.platform],
 			x.attemptId, x.code, reasons[x.code], x.rule,
 			x.reason,
 			x.actor,
@@ -338,6 +356,19 @@ function render() {
 				count(paused),
 				stack(action('reset', x), action(x.enabled ? 'disable' : 'enable', x)),
 			]
+		} else if (tab === 'platform-accounts') {
+			cells = [
+				stack(node('b', x.nickname || '未填写昵称'), details(platformNames[x.platform], '平台编号 ' + x.owner, '账号 ID ' + x.id)),
+				x.username || '—',
+				stack(badge(x.paused ? '已停用' : '已启用', x.paused ? 'off' : 'good'), node('small', accountHealth[x.health]), x.reason && details('操作原因', x.reason)),
+				x.day === snapshot.accountServerDay
+					? stack(node('small', '线索 ' + x.used.lead + ' 条'), node('small', '评论回复 ' + x.used.comment + ' 条'), node('small', '私信 ' + x.used.message + ' 条'))
+					: '今日未上报',
+				stack(node('small', '线索 ' + x.limits.lead + ' 条'), node('small', '评论回复 ' + x.limits.comment + ' 条'),
+					node('small', '私信 ' + x.limits.message + ' 条'), node('small', '发送间隔 ' + x.limits.intervalMin + '–' + x.limits.intervalMax + ' 秒')),
+				time(x.syncedAt, true),
+				stack(action(x.paused ? 'accountEnable' : 'accountPause', x), action('accountLimits', x)),
+			]
 		} else if (tab === 'sessions') {
 			const state = x.revokedAt ? '已撤销' : !valid(x) ? '已过期' : online(x) ? '最近在线' : '未见心跳'
 			cells = [
@@ -370,6 +401,7 @@ function render() {
 				stack(
 					platformNames[x.platform] ?? '未知平台',
 					node('small', x.platformVerified ? '客户端已核验' : '尚未报告核验'),
+					!x.account && node('small', '未登记账号'),
 				),
 				x.state === 'running' ? badge('运行中', 'good') : badge('待确认停止', 'warn'),
 				x.saved + ' / ' + x.target,
@@ -380,6 +412,7 @@ function render() {
 					'轮次 ' + x.attemptId,
 					'设备 ' + x.deviceId,
 					'会话 ' + x.sessionId,
+					x.account && '平台账号 ID ' + x.account,
 					'租约截止 ' + time(x.leaseUntil, true),
 				),
 			]
@@ -422,7 +455,7 @@ function render() {
 			cells = [
 				time(x.time, true),
 				x.actor,
-				name,
+				x.account ? details('平台账号', x.account) : name,
 				actions[x.action],
 				x.before + ' → ' + x.after,
 				stack(
@@ -447,6 +480,7 @@ function render() {
 			? '没有匹配的记录'
 			: {
 					users: '暂无软件账号',
+					'platform-accounts': snapshot['platform-accounts'] ? '暂无已登记的平台账号' : '尚未读取平台账号',
 					sessions: '暂无设备会话',
 					tasks: '暂无运行中或待确认停止的任务',
 					interruptions: '暂无获客中断日志',
@@ -567,20 +601,29 @@ async function refresh() {
 		const result = await api('users')
 		if (version !== n) return
 		const first = !snapshot
-		snapshot = result
+		snapshot = { ...result, 'platform-accounts': snapshot?.['platform-accounts'], accountServerDay: snapshot?.accountServerDay }
 		$('#notice').textContent = ''
 		$('#entry').hidden = true
 		$('#console').hidden = false
 		if (first) {
 			const key = location.hash.slice(1)
-			select(Object.hasOwn(tabs, key) ? key : 'users')
+			select(Object.hasOwn(tabs, key) ? key : 'users', false)
 		} else render()
+		if (tab === 'platform-accounts') {
+			const { accounts, serverDay } = await api('platform-accounts')
+			if (version !== n) return
+			snapshot['platform-accounts'] = accounts
+			snapshot.accountServerDay = serverDay
+			render()
+		}
 	} catch (err) {
 		if (n !== version) return
 		if (err.code === 'admin_required') logout(err.message)
 		else if (!snapshot) {
 			$('#entry').hidden = false
 			$('#error').textContent = '无法连接管理服务，请刷新重试。'
+		} else if (tab === 'platform-accounts' && !snapshot['platform-accounts']) {
+			$('#notice').textContent = '未能读取平台账号，请刷新重试。'
 		} else $('#notice').textContent = '未能刷新，当前显示上次读取的数据。'
 	} finally {
 		if (n === version || !token) $('#refresh').disabled = false
@@ -593,7 +636,8 @@ function edit(kind, item = {}) {
 	pending = { kind, item }
 	$('#edit').reset()
 	$('#problem').textContent = ''
-	const label = item.username || snapshot.users.find((u) => u.userId === item.userId)?.username
+	const label = (kind.startsWith('account') && (item.nickname || platformNames[item.platform])) ||
+		item.username || snapshot.users.find((u) => u.userId === item.userId)?.username
 	$('#dialogTitle').textContent = actions[kind] + (label ? ' · ' + label : '')
 	$('#summary').textContent = {
 		create: '请通过安全渠道交付初始密码。首次登录必须修改密码。',
@@ -601,6 +645,9 @@ function edit(kind, item = {}) {
 		disable: '所有设备将退出，运行中任务将请求停止。停用期间无法登录。',
 		enable: '用户需要重新登录，旧授权不会恢复。中断的任务不会自动启动。',
 		revoke: '仅退出设备 ' + item.deviceId + ' 的会话 ' + item.sessionId + '，并请求停止该会话的任务。',
+		accountPause: '停用后不能用这个平台账号创建或领取任务，正在运行的任务将请求停止。',
+		accountEnable: '允许使用这个平台账号创建和领取任务。已停止的任务不会自动启动。',
+		accountLimits: '每日限额设为 0 表示不允许该动作。两次发送的最短间隔不能大于最长间隔。',
 	}[kind]
 	for (const [id, show] of Object.entries({
 		username: kind === 'create',
@@ -611,8 +658,13 @@ function edit(kind, item = {}) {
 		input.disabled = !show
 		input.parentNode.hidden = !show
 	}
+	$('#account-limits').hidden = $('#account-limits').disabled = kind !== 'accountLimits'
+	$('#reason').placeholder = kind.startsWith('account') ? '将写入审计，请勿填写平台编号或昵称' : '将写入操作审计'
+	if (kind === 'accountLimits') {
+		for (const field of limitFields) $('#limit-' + field).value = item.limits[field]
+	}
 	$('#confirm').textContent = actions[kind]
-	$('#confirm').classList.toggle('danger', ['revoke', 'disable', 'reset'].includes(kind))
+	$('#confirm').classList.toggle('danger', ['revoke', 'disable', 'reset', 'accountPause'].includes(kind))
 	dialog.showModal()
 }
 $('#edit').onsubmit = async (e) => {
@@ -622,7 +674,15 @@ $('#edit').onsubmit = async (e) => {
 	const path = 'users/' + item.userId
 	const reason = $('#reason').value.trim()
 	const password = $('#password').value
-	const [url, method, data] = {
+	const accountEdit = kind.startsWith('account')
+	const [url, method, data] = accountEdit ? ['platform-accounts/' + item.id, 'PUT', {
+		revision: item.revision,
+		paused: kind === 'accountLimits' ? item.paused : kind === 'accountPause',
+		limits: kind === 'accountLimits'
+			? Object.fromEntries(limitFields.map((field) => [field, $('#limit-' + field).valueAsNumber]))
+			: item.limits,
+		reason,
+	}] : {
 		create: ['users', 'POST', { username: $('#username').value.trim(), password }],
 		reset: [path + '/reset-password', 'POST', { password, reason }],
 		disable: [path + '/acquisition-access', 'PUT', { enabled: false, reason }],
@@ -642,7 +702,8 @@ $('#edit').onsubmit = async (e) => {
 	} catch (err) {
 		if (n !== version) return
 		if (err.code === 'admin_required') logout(err.message)
-		else if (err.code) $('#problem').textContent = err.message
+		else if (err.code) $('#problem').textContent = accountEdit && err.code === 'invalid_request'
+			? '请核对每日限额、两次发送间隔和操作原因。' : err.message
 		else {
 			dialog.close()
 			await refresh()
@@ -733,12 +794,13 @@ setInterval(() => {
 // The local macOS console authenticates against its pinned development service.
 const localAdmin = window.webkit?.messageHandlers?.clawerLocalAdmin
 if (localAdmin && !passwordLogin) {
+	const hasTab = Object.hasOwn(tabs, location.hash.slice(1))
 	localAdmin
 		.postMessage(null)
 		.then(async (credential) => {
 			token = credential
 			await refresh()
-			if (snapshot) select('sessions')
+			if (snapshot && !hasTab) select('sessions')
 		})
 		.catch(() => logout('请使用管理员令牌登录。'))
 }

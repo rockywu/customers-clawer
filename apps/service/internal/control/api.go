@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"unicode/utf8"
 
 	"time"
 
@@ -53,6 +54,7 @@ type record struct {
 	StopUntil, LastEvent int64
 	Interrupted          bool
 	Input                Input
+	Account              string `json:"account,omitempty"`
 	Owner                string
 	Nonce                string
 	Issued               int64
@@ -112,6 +114,8 @@ func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server,
 		for _, p := range []string{"GET " + v2 + "/admin/programs/{hash}", "GET " + v2 + "/admin/users", "POST " + v2 + "/admin/users", "POST " + v2 + "/admin/users/{id}/reset-password", "PUT " + v2 + "/admin/users/{id}/acquisition-access", "POST " + v2 + "/admin/sessions/{id}/revoke"} {
 			s.mux.HandleFunc(p, s.adminRoute)
 		}
+		s.mux.HandleFunc("GET "+adminPlatformAccountsPath, s.adminRoute)
+		s.mux.HandleFunc("PUT "+adminPlatformAccountsPath+"/{id}", s.adminRoute)
 		s.mux.HandleFunc("POST "+routes+"/{id}/stop-ack", s.stopAck)
 		s.mux.HandleFunc("POST "+routes+"/{id}/delete", s.deleteAcquisition)
 		s.mux.HandleFunc("POST "+routes+"/{id}/interruptions", s.reportInterruption)
@@ -119,6 +123,7 @@ func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server,
 		s.mux.HandleFunc("GET "+routes+"/{id}/leads/{key}", s.leads)
 		s.mux.HandleFunc("POST "+platformLoginPath, s.platformLogin)
 		s.mux.HandleFunc("POST "+v2+"/platform-accounts/renew", s.renewLogin)
+		s.mux.HandleFunc("POST "+v2+"/platform-accounts/sync", s.syncPlatformAccounts)
 		for _, path := range []string{"GET " + v2 + "/admin/workflows", "POST " + v2 + "/admin/workflows", "POST " + v2 + "/admin/workflows/activate", "POST " + v2 + "/admin/workflows/revoke"} {
 			s.mux.HandleFunc(path, s.adminWorkflow)
 		}
@@ -164,7 +169,7 @@ func readLimited(w http.ResponseWriter, r *http.Request, body any, limit int64) 
 			return false
 		}
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-		if err != nil || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) || decode(data, body) != nil {
+		if err != nil || !utf8.Valid(data) || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) || decode(data, body) != nil {
 			respond(w, nil, bad)
 			return false
 		}
@@ -285,11 +290,26 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 		return response, err
 	})
 }
+
+type createRequest struct {
+	Input
+	Account json.RawMessage `json:"account"`
+}
+
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
-	var in Input
+	var in createRequest
 	s.run(w, r, &in, func(b *bolt.Bucket, d device, now int64) (any, error) {
 		if !in.valid() || (in.Schema == 3 && d.auth == nil) {
 			return nil, bad
+		}
+		var accountID string
+		if in.Account != nil {
+			if err := json.Unmarshal(in.Account, &accountID); err != nil {
+				return nil, missing
+			}
+			if err := checkPlatformAccount(b, d.userID(), in.Platform, accountID); err != nil {
+				return nil, err
+			}
 		}
 		owner := d.id
 		if d.auth != nil {
@@ -297,11 +317,11 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		}
 		key := []byte("request/" + owner + "/" + in.RequestID)
 		if id := b.Get(key); id != nil {
-			rec, err := s.get(b, d, string(id), now, false)
+			rec, err := s.get(b, d, string(id), now, readJob)
 			if err != nil {
 				return nil, err
 			}
-			if rec.Input != in {
+			if rec.Input != in.Input || rec.Account != accountID {
 				return nil, problem{409, "request_id_conflict"}
 			}
 			return rec.Status, put(b, rec)
@@ -315,7 +335,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 		}
-		rec := record{Status: Status{ID: newID(), Version: v, State: "ready"}, Input: in, Owner: d.id, User: d.userID()}
+		rec := record{Status: Status{ID: newID(), Version: v, State: "ready"}, Input: in.Input, Account: accountID, Owner: d.id, User: d.userID()}
 		if err = b.Put(key, []byte(rec.ID)); err != nil {
 			return nil, err
 		}
@@ -329,7 +349,16 @@ func put(b *bolt.Bucket, rec record) error {
 	}
 	return b.Put([]byte("job/"+rec.ID), data)
 }
-func (s *Server) get(b *bolt.Bucket, d device, id string, now int64, stopping bool) (record, error) {
+
+type jobReadMode int
+
+const (
+	readJob jobReadMode = iota
+	readJobForStop
+	readJobForClaim
+)
+
+func (s *Server) get(b *bolt.Bucket, d device, id string, now int64, mode jobReadMode) (record, error) {
 	var rec record
 	if !validID(id) {
 		return rec, missing
@@ -344,6 +373,11 @@ func (s *Server) get(b *bolt.Bucket, d device, id string, now int64, stopping bo
 	if rec.Owner != d.id || rec.User != d.userID() {
 		return rec, missing
 	}
+	if mode == readJobForClaim && rec.Account != "" {
+		if err := checkPlatformAccount(b, d.userID(), rec.Input.Platform, rec.Account); err != nil {
+			return rec, err
+		}
+	}
 	if rec.State == "running" && now >= rec.Until {
 		if d.auth == nil {
 			rec.State = "expired"
@@ -351,13 +385,13 @@ func (s *Server) get(b *bolt.Bucket, d device, id string, now int64, stopping bo
 			rec.pending()
 		}
 	}
-	if !stopping && rec.WorkflowSHA != "" && rec.State == "running" {
+	if mode != readJobForStop && rec.WorkflowSHA != "" && rec.State == "running" {
 		var item workflowRelease
 		if err := load(b, "workflow/"+rec.WorkflowSHA, &item); err != nil || item.Revoked {
 			rec.cancel()
 		}
 	}
-	if !stopping && !rec.Deleted && rec.WorkflowSHA == "" && (rec.State == "ready" || rec.State == "running" || rec.State == "expired" || rec.State == "interrupted" || rec.Interrupted) {
+	if mode != readJobForStop && !rec.Deleted && rec.WorkflowSHA == "" && (rec.State == "ready" || rec.State == "running" || rec.State == "expired" || rec.State == "interrupted" || rec.Interrupted) {
 		p, err := policy(s.dir)
 		if err != nil {
 			return rec, unavailable
@@ -413,7 +447,14 @@ func (s *Server) job(w http.ResponseWriter, r *http.Request, body any, fn change
 		_, cancel := body.(*struct{})
 		_, deleting := body.(*deletionRequest)
 		event, isEvent := body.(*Event)
-		rec, err := s.get(b, d, r.PathValue("id"), now, cancel || deleting || (isEvent && event.Type == "stopped"))
+		_, claiming := body.(*claimRequest)
+		mode := readJob
+		if cancel || deleting || (isEvent && event.Type == "stopped") {
+			mode = readJobForStop
+		} else if claiming {
+			mode = readJobForClaim
+		}
+		rec, err := s.get(b, d, r.PathValue("id"), now, mode)
 		if err != nil {
 			return nil, err
 		}
@@ -486,7 +527,7 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if rec.State == "ready" && rec.Input.Replaces != "" {
-				old, err := s.get(b, d, rec.Input.Replaces, now, true)
+				old, err := s.get(b, d, rec.Input.Replaces, now, readJobForStop)
 				if err != nil {
 					return nil, err
 				}

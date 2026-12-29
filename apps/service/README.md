@@ -114,7 +114,7 @@ go build -o target/customers-clawer-control-dev ./cmd/control
 
 ## 软件账号和获客接口
 
-所有路径以 `/api/v2` 开头。不接受查询参数。写请求使用 JSON 对象，除线索归档外上限 4096 字节。时间为服务端 Unix 秒，等于截止时间即失效。常规管理接口接受 `Authorization: Bearer <管理员令牌>`，开发网页登录成功后使用独立的 8 小时 Bearer 会话。设备端请求均须携带 `X-Device-Token`。登录后的请求另带 `Authorization: Bearer <sessionToken>`，任务接口和换钥还须提供 `X-Grant-Id`。
+所有路径以 `/api/v2` 开头。不接受查询参数。写请求使用 JSON 对象，默认上限 4096 字节；线索归档与平台账号同步的上限另见各自说明。时间为服务端 Unix 秒，等于截止时间即失效。常规管理接口接受 `Authorization: Bearer <管理员令牌>`，开发网页登录成功后使用独立的 8 小时 Bearer 会话。设备端请求均须携带 `X-Device-Token`。登录后的请求另带 `Authorization: Bearer <sessionToken>`，任务接口和换钥还须提供 `X-Grant-Id`。
 
 | 请求 | 输入与结果 |
 | --- | --- |
@@ -136,7 +136,7 @@ go build -o target/customers-clawer-control-dev ./cmd/control
 | 请求 | 行为 |
 | --- | --- |
 | GET `/release` | 查看当前整版版本号，不领取脚本 |
-| POST 根路径 | 提交 `schema: 3`、`requestId`、`platform`（douyin 或 kuaishou）、`mode`（keyword、peer 或 live）、`target`（1～10000）、`filter`（none、local_any 或 semantic）。创建时固定版本，返回任务 ID 与状态。同用户、设备和请求号下相同输入取回原任务，冲突返回 409 |
+| POST 根路径 | 提交 `schema: 3`、`requestId`、`platform`（douyin 或 kuaishou）、`mode`（keyword、peer 或 live）、`target`（1～10000）、`filter`（none、local_any 或 semantic）。可选 `account` 为同步返回的平台账号 ID。创建时固定版本，返回任务 ID 与状态。同用户、设备和请求号下相同输入取回原任务，冲突返回 409 |
 | GET `/{id}` | 查看最后确认的状态、序号、保存人数和租约 |
 | POST `/{id}/claim` | 提交 `schema, nonce, saved`，领取任务状态、当前轮次、加密包和停止凭据。请求号和随机值均为 16 字节随机数的 32 位小写十六进制形式 |
 | POST `/{id}/events` | 提交 `attemptId, seq, type, saved`。同一轮次序号从 1 递增，累计保存数不回退，最后一条相同事件可重放。支持 progress、completed、failed、interrupted。completed 要求人数达到目标 |
@@ -148,6 +148,20 @@ go build -o target/customers-clawer-control-dev ./cmd/control
 2. 进度可另报布尔值 `platformVerified`，仅代表客户端报告。进度事件禁止携带平台身份、关键词、链接、评论等内容。服务端仅核对软件账号、设备、轮次与已保存数，平台身份和本地去重由桌面端核验。
 3. 授权中断、租约到期或取消后，轮次处于 `stopping`。退出进程后改用 POST `/acquisitions/{id}/stop-ack` 提交 `attemptId, type: "stopped", stopToken`。使用领取响应中的停止凭据和原设备令牌即可，7 天内有效，仅返回确认结果。凭据遗失或过期须由原用户在原设备重新登录，核实停止后使用会话和授权头，省略停止凭据。权限中断确认后为 `interrupted`，手动继续需新 nonce；取消或发布版撤销为 `cancelled`。
 4. 401 表示凭据失效，403 表示权限、授权或首次改密限制，409 表示状态冲突，429 表示限速。停止本轮执行后先核对服务端和本地状态，不能自动重发外部操作。
+
+## 平台账号登记与限额
+
+| 接口 | 输入与结果 |
+| --- | --- |
+| `POST /api/v2/platform-accounts/sync` | 使用原设备、有效软件会话和获客授权。提交 `accounts`（1～50 条，整批不超过 64 KiB），每条含 `platform, owner, nickname, verifiedAt, health, day, used`。按输入顺序返回 `accounts`，每条含 `id, platform, owner, paused, reason, limits, revision`。 |
+| `GET /api/v2/admin/platform-accounts` | 仅管理员。返回 `accounts` 和当前北京时间日期 `serverDay`。每条在同步响应字段之外另含 `userId, username, nickname, verifiedAt, health, day, used, syncedAt`。`used` 对应最近上报的 `day`；若与 `serverDay` 不同，后台显示「今日未上报」。 |
+| `PUT /api/v2/admin/platform-accounts/{id}` | 仅管理员。提交当前 `revision`、`paused`、完整 `limits` 和 `reason`（1～160 字，无控制字符且不可仅填空白）。版本不符返回 409 `state_conflict`；成功返回单条策略、版本加 1，并记录审计。 |
+
+- `platform` 为 `douyin`、`kuaishou` 或 `xhs`；同批平台与 `owner` 的组合不得重复。`owner` 为 1～128 字且不可仅填空白，`nickname` 为 0～80 字，两者都不能含控制字符。`verifiedAt` 是正整数 Unix 秒；`health` 为 `ok`、`verify` 或 `relogin`。
+- `day` 为 `YYYY-MM-DD`，仅接受北京时间当天或前一天。`used` 的 `lead, comment, message` 均为 0～100000 的整数。同日逐项保留最大值；上报新日期后不再接受旧日期覆盖当前用量。用量仅用于展示，动作限额由桌面端执行。
+- `id` 是按软件用户、平台和平台编号确定的 32 位小写十六进制值。同步不改变启停、操作原因、限额或版本。`limits` 的 `lead, comment, message, intervalMin, intervalMax` 默认分别为 `200, 50, 50, 50, 100`，初始版本为 `1`。线索上限为 0～10000，评论回复和私信各为 0～200（0 表示不允许）；最短间隔为 50～3600 秒，最长间隔不得小于最短间隔，最多 7200 秒。
+- 创建任务时，提供的 `account` 不存在、归属其他软件用户或平台不一致，均返回 404 `not_found`。已停用账号的创建和领取返回 403 `account_paused`；已运行的关联任务进入 `stopping`，仍可按原流程 `stop-ack`。启用不会自动启动任务。旧任务省略 `account`，仍按原规则运行，后台显示「未登记账号」。
+- 同步请求不进入客户端请求记录；平台编号和昵称不进入日志或审计。审计保留平台账号 ID、改动前后的版本及操作原因；原因中直接引用当前平台编号或昵称的文字会被隐去。
 
 ## 线索归档
 
