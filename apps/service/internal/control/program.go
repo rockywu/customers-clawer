@@ -61,13 +61,14 @@ func (p *Program) Valid(version int, entry string) bool {
 func (s *Server) programIndex(b *bolt.Bucket, version int) ([]ProgramInfo, error) {
 	var index []ProgramInfo
 	dir := filepath.Join(s.dir, "releases", strconv.Itoa(version), "programs")
-	if readJSON(filepath.Join(dir, "index.json"), &index) != nil || len(index) != 10 {
+	if readJSON(filepath.Join(dir, "index.json"), &index) != nil || (len(index) != 10 && len(index) != 13) {
 		return nil, unavailable
 	}
 	seen := map[string]bool{}
 	for _, p := range index {
 		platform, op, _ := strings.Cut(p.Entry, ".")
-		if p.Version != version || !p.authentic() || seen[p.Entry] || (platform != "douyin" && platform != "kuaishou") ||
+		xhs := len(index) == 13 && platform == "xhs" && (op == "add" || op == "verify" || op == "peer")
+		if p.Version != version || !p.authentic() || seen[p.Entry] || (!xhs && platform != "douyin" && platform != "kuaishou") ||
 			(op != "add" && op != "verify" && operations[op] == nil) {
 			return nil, unavailable
 		}

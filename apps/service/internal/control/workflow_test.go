@@ -194,3 +194,34 @@ func TestScenarioInputRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestXhsScope(t *testing.T) {
+	if !platformLink("https://www.xiaohongshu.com/explore/123", "xhs") ||
+		platformLink("https://www.xhs.com/explore/123", "xhs") ||
+		platformLink("https://www.xiaohongshu.com/explore/123?xsec_source=test", "xhs") ||
+		platformLink("https://www.xiaohongshu.com/explore/123", "douyin") {
+		t.Fatal("wrong platform archive scope")
+	}
+	in := Input{Schema: 3, Platform: "xhs", Mode: "peer", RequestID: newID(), Target: 1, Filter: "semantic"}
+	if !in.valid() {
+		t.Fatal("signed peer acquisition should be supported")
+	}
+	for _, mode := range []string{"keyword", "live", "verify"} {
+		in.Mode = mode
+		if in.valid() {
+			t.Fatalf("unexpected xhs mode %q", mode)
+		}
+	}
+	in.Mode, in.Filter = "peer", "none"
+	if in.valid() {
+		t.Fatal("unfiltered xhs acquisition")
+	}
+	login := platformLoginRequest{Platform: "xhs", Operation: "verify", Nonce: newID(), Schema: 3}
+	if !login.valid() {
+		t.Fatal("signed login rejected")
+	}
+	login.Schema = 2
+	if login.valid() {
+		t.Fatal("legacy login accepted")
+	}
+}

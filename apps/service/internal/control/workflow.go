@@ -20,7 +20,7 @@ import (
 const WorkflowEngine = 1
 const KeywordWorkflowEngine = 2
 const workflowEntry = "douyin.keyword" // default for pre-routing desktops
-var workflowEntries = [...]string{"douyin.keyword", "douyin.peer", "douyin.live", "kuaishou.keyword", "kuaishou.peer", "kuaishou.live"}
+var workflowEntries = [...]string{"douyin.keyword", "douyin.peer", "douyin.live", "kuaishou.keyword", "kuaishou.peer", "kuaishou.live", "xhs.peer"}
 
 func validWorkflowEntry(entry string) bool {
 	for _, key := range workflowEntries {

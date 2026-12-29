@@ -1,8 +1,10 @@
+export { chooseDouyinTarget } from './douyin-target-picker.js';
+import { xhsPeer } from './xhs-peer.js';
 import { crawlers } from './platforms.mjs';
 import { observeLiveOwner } from './kuaishou-live-owner.js';
 export { verificationWait } from './verification-wait.js';
-import type { Page, Response } from 'playwright';
-import { collectChain, object, readRecoveryBody, type SearchTurn, type ChainDefinition } from 'playwright-tools/runtime';
+import type { Frame, Page, Response } from 'playwright';
+import { collectChain, object, readRecoveryBody, commentRows, originalCommentIndex, type SearchTurn, type ChainDefinition, type OpenVideoComments } from 'playwright-tools/runtime';
 import { authorizationUrls } from './identity.js';
 import { account } from './account.js';
 import { searchTerm } from './search-term.js';
@@ -62,6 +64,8 @@ type WorkflowHost = VerificationHost & {
     analyzed(c:Row['candidate'],d:Decision):void;
     save():void;
   };
+  waitForDelivery(active: AbortSignal): Promise<void>;
+  observedComments?(item: string, rows: readonly Row['candidate'][]): void;
   skippedWork(reason:string):void;
   collectedVideo(id:string):void;
   commentBatch?: {
@@ -120,6 +124,7 @@ function stream(host: WorkflowHost, chain: ChainDefinition, term: string, waits?
       pendingDrafts:host.pendingDrafts,
       skippedWork:host.skippedWork,
       collectedVideo:host.collectedVideo,
+      observedComments:host.observedComments,
       commentBatch:host.commentBatch,
       commentKeywords: [],
       untilTarget:true, actions:0, scans:0, target:host.task!.target,
@@ -164,10 +169,39 @@ export function browserWorkflow(host: WorkflowHost) {
   if (!task || (!host.manualStart && task.channel !== 'manual') || (task.mode === 'live' && task.channel !== 'manual') ||
       !task.ai?.target.trim() || (task.ai.send && task.channel === 'manual'))
     throw Error('INVALID_JOB');
-  const chain = crawlers[host.platform].chain(task.mode);
+  if (host.platform === 'xhs' && (task.mode !== 'peer' || task.ai.send)) throw Error('INVALID_JOB');
+  const chain = host.platform === 'xhs' ? xhsPeer : crawlers[host.platform].chain(task.mode);
   if (chain.platform !== host.platform || chain.mode !== task.mode) throw Error('INVALID_JOB');
   const settings = task.ai;
   const queue = settings.send ? deliveryQueue(task.perVideo) : undefined;
+  // Only reuse a still-open comment panel for the original queue order.
+  // No task input, saved history or other tab may supply these observations.
+  let panel: OpenVideoComments | undefined;
+  const invalidate = (frame: Frame) => {
+    if (frame === host.page.mainFrame()) panel = undefined;
+  };
+  const reusePanel = queue && task.channel === 'comment_reply' && chain.replyList;
+  if (reusePanel) {
+    host.page.on('framenavigated', invalidate);
+    host = {...host, observedComments(item, rows) {
+      if (chain.item(host.page.url()) !== item) return;
+      const previous = panel?.item === item ? panel.facts : [];
+      if (previous.length > 1000) return;
+      panel = { item, facts: [...previous, ...rows.slice(0, 1001 - previous.length)
+        .map(({id,subject,text}) => ({id,subject,text}))] };
+    }};
+  }
+  async function openPanel({candidate}: Row) {
+    const snapshot = panel;
+    if (!snapshot || snapshot.item !== candidate.item || snapshot.facts.length > 1000 ||
+        !chain.replyList || chain.item(host.page.url()) !== snapshot.item) return;
+    const list = host.page.locator(chain.replyList).filter({visible:true});
+    if (await list.count() !== 1) return;
+    const rows = await commentRows(list.locator(chain.replyRow).filter({visible:true}));
+    if (panel !== snapshot || !snapshot.facts.some(f => f.id === candidate.id &&
+        f.subject === candidate.subject && f.text === candidate.text)) return;
+    if (originalCommentIndex(chain, candidate, [...snapshot.facts], rows, true) >= 0) return snapshot;
+  }
   let dispatch: 'draft' | 'comment' | 'message' | undefined;
   let reached = false;
   let needsDraft = false;
@@ -261,9 +295,16 @@ export function browserWorkflow(host: WorkflowHost) {
       active.throwIfAborted();
     }};
     for (const {row,text} of queue.pending) {
+      await host.waitForDelivery(active);
       await sender.check();
       const deliverRow = host.platform === 'douyin' ? deliverDouyin : deliver;
-      await deliverRow(sender, chain, identity, row, text);
+      const current = reusePanel ? await openPanel(row) : undefined;
+      // Never retry through the navigation path after a same-page attempt.
+      await deliverRow(current ? {...sender, openVideoComments:current, async check() {
+        await sender.check();
+        if (panel !== current || chain.item(host.page.url()) !== current.item)
+          throw Error('PLATFORM_SOURCE_IDENTITY_MISMATCH');
+      }} : sender, chain, identity, row, text);
     }
     return ok;
   }
@@ -467,6 +508,7 @@ export function browserWorkflow(host: WorkflowHost) {
   };
   return {operations, inputs: {[chain.mode === 'keyword' ? 'keyword' : 'source']:task.source,targetCount:task.target,ai:settings,channel:task.channel},
     close:async () => {
+      if (reusePanel) host.page.off('framenavigated', invalidate);
       pause?.dispose();
       await feed?.close();
     }};

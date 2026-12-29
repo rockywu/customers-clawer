@@ -14,6 +14,7 @@ const domains: Record<AcquisitionPlatform, string[]> = {
     'bytescm.com',
     'bytetos.com',
   ],
+  xhs: ['xiaohongshu.com', 'xhscdn.com', 'xhsimg.com'],
   kuaishou: ['kuaishou.com', 'gifshow.com', 'kwimgs.com', 'ksapisrv.com'],
 };
 export function permittedPlatformUrl(platform: AcquisitionPlatform, value: string): boolean {

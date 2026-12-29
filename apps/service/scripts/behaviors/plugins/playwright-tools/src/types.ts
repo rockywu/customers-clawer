@@ -1,5 +1,5 @@
 import type { Locator, Page, Request, Response } from 'playwright';
-export type AcquisitionPlatform = 'douyin' | 'kuaishou';
+export type AcquisitionPlatform = 'douyin' | 'kuaishou' | 'xhs';
 import type { Effect, SourceOccurrence } from './outreach-types.js';
 import type { DouyinSearchObservation } from './search-observation.js';
 import type { commentTargetCounts } from './comment-target.js';

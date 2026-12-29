@@ -20,7 +20,7 @@ type platformLoginRequest struct {
 }
 
 func (in platformLoginRequest) valid() bool {
-	return (in.Platform == "douyin" || in.Platform == "kuaishou") &&
+	return (in.Platform == "douyin" || in.Platform == "kuaishou" || (in.Platform == "xhs" && in.Schema == 3)) &&
 		(in.Operation == "add" || in.Operation == "verify") && validID(in.Nonce) && (in.Schema == 2 || in.Schema == 3)
 }
 

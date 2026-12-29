@@ -1,0 +1,7 @@
+{
+  "platform": "xhs",
+  "peer": {
+    "cards": "section.note-item a.cover, section.note-item a.mask",
+    "commentButton": ".note-detail-mask .comments-container"
+  }
+}

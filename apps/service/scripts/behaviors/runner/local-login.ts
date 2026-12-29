@@ -111,6 +111,7 @@ export class LocalPlatformLoginProbe {
   diagnostics() {
     return { ...this.diagnostic };
   }
+  private observedSession?: string;
   private found: Observation | null = null;
   private revision = 0;
   private responseSequence = 0;
@@ -148,7 +149,10 @@ export class LocalPlatformLoginProbe {
     const isSelfEndpoint =
       this.platform === 'douyin'
         ? url.hostname === 'www.douyin.com' && url.pathname === '/aweme/v1/web/user/profile/self/'
-        : url.hostname === 'www.kuaishou.com' && url.pathname === '/rest/v/profile/get';
+        : this.platform === 'xhs'
+          ? ['www.xiaohongshu.com', 'edith.xiaohongshu.com'].includes(url.hostname) &&
+            ['/api/sns/web/v1/user/selfinfo', '/api/sns/web/v2/user/me'].includes(url.pathname)
+          : url.hostname === 'www.kuaishou.com' && url.pathname === '/rest/v/profile/get';
     if (!isSelfEndpoint) return;
     this.diagnostic.self_responses++;
     this.diagnostic.self_http_status = response.status();
@@ -159,6 +163,7 @@ export class LocalPlatformLoginProbe {
       this.diagnostic.self_rejected++;
       return;
     }
+    const observedSession = this.platform === 'xhs' ? await this.xhsSession() : undefined;
     const bytes = await response.body();
     if (bytes.length > 65536) {
       this.diagnostic.self_rejected++;
@@ -217,10 +222,15 @@ export class LocalPlatformLoginProbe {
       return;
     }
     this.check();
+    this.observedSession = observedSession;
     this.found = found;
     this.completedResponseSequence = sequence;
     if (found) this.diagnostic.self_accepted++;
     else this.diagnostic.self_rejected++;
+  }
+  private async xhsSession() {
+    const cookies = await this.page.context().cookies('https://www.xiaohongshu.com/');
+    return liveCookies(cookies, 'xiaohongshu.com').find(c => c.name === 'web_session')?.value;
   }
   async read(): Promise<Observation | null> {
     this.diagnostic.reads++;
@@ -289,6 +299,19 @@ export class LocalPlatformLoginProbe {
       if (this.responseSequence > 0) this.diagnostic.source = 'self-response';
       this.diagnostic.result = 'identity-ready';
       return current;
+    }
+    if (this.platform === 'xhs') {
+      const session = await this.xhsSession();
+      this.check();
+      if (!session) {
+        this.diagnostic.result = 'no-session';
+        return null;
+      }
+      if (session !== this.observedSession || this.closed || this.completedResponseSequence !== this.responseSequence ||
+          new URL(this.page.url()).origin !== 'https://www.xiaohongshu.com') {
+        this.diagnostic.result = 'observation-invalidated';
+        return null;
+      }
     }
     if (this.found) {
       this.diagnostic.source = 'self-response';

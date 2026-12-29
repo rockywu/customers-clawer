@@ -21,8 +21,9 @@ const writeOnce = (path, data) => {
   if (!existsSync(path)) writeFileSync(path, data, {flag:'wx'});
   else if (readFileSync(path, 'utf8') !== data) throw Error('Immutable release, use a new version: ' + path);
 };
-for (const platform of ['douyin','kuaishou']) {
-  for (const operation of ['add','verify','keyword','peer','live']) {
+for (const platform of ['douyin','kuaishou', ...(login.platforms.xhs ? ['xhs'] : [])]) {
+  const operations = platform === 'xhs' ? ['add','verify','peer'] : ['add','verify','keyword','peer','live'];
+  for (const operation of operations) {
     const entry = platform + '.' + operation;
     const { code, modules } = await buildProgram(platform, operation, version, json, folder, login);
     const sha256 = createHash('sha256').update(code).digest('hex');

@@ -50,11 +50,22 @@ type archivedLead struct {
 
 func platformLink(raw, platform string) bool {
 	u, err := url.Parse(raw)
+	if platform == "xhs" {
+		return err == nil && len(raw) <= 8192 && u.Scheme == "https" && u.User == nil &&
+			u.Host == "www.xiaohongshu.com" && !strings.ContainsAny(raw, "?#") &&
+			(strings.HasPrefix(u.Path, "/user/profile/") || strings.HasPrefix(u.Path, "/explore/"))
+	}
 	return err == nil && len(raw) <= 8192 && u.Scheme == "https" && u.User == nil && u.Fragment == "" &&
 		(u.Host == "www."+platform+".com" || u.Host == "live."+platform+".com")
 }
 func (v Lead) valid(platform string) bool {
 	d := v.Detail
+	if platform == "xhs" && (d.ContentID == "" || strings.ContainsAny(v.Subject+d.ContentID, "/%?#\\") ||
+		v.Profile != "https://www.xiaohongshu.com/user/profile/"+v.Subject ||
+		v.Source != "https://www.xiaohongshu.com/explore/"+d.ContentID ||
+		d.Receipt != "" || d.Delivery == "unknown" || d.Delivery == "verified") {
+		return false
+	}
 	if d.Fit != (portrait.Fit{}) && (d.Score == 0 || !d.Fit.Qualifies(v.Comment)) {
 		return false
 	}

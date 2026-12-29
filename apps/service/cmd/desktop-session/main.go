@@ -247,7 +247,7 @@ func (c *client) check() error {
 	return nil
 }
 func (c *client) platformLogin(in command, reply fields) error {
-	if (in.Platform != "douyin" && in.Platform != "kuaishou") || (in.Mode != "add" && in.Mode != "verify") {
+	if (in.Platform != "douyin" && in.Platform != "kuaishou" && in.Platform != "xhs") || (in.Mode != "add" && in.Mode != "verify") {
 		return invalid
 	}
 	nonce := id()
@@ -562,11 +562,15 @@ func (c *client) handle(in command, reply fields) error {
 	case "check":
 		return c.check()
 	case "release":
-		var release struct{ Version int }
+		var release struct {
+			Version int
+			XhsPeer bool
+		}
 		if err := c.request("/acquisitions/release", nil, &release); err != nil {
 			return err
 		}
 		reply["scriptVersion"] = release.Version
+		reply["xhsPeer"] = release.XhsPeer
 		return nil
 	case "archive":
 		if !validID(in.AcquisitionID) || len(in.Batch.Leads) == 0 {

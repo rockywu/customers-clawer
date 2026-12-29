@@ -10,6 +10,7 @@ await build({
   alias: {
     'kuaishou-crawler': './plugins/kuaishou-crawler/src/index.ts',
     'douyin-crawler': './plugins/douyin-crawler/src/index.ts',
+    'playwright-tools/browser-waiting': './plugins/playwright-tools/src/browser-waiting.ts',
     'playwright-tools/runtime': './plugins/playwright-tools/src/runtime.ts',
   },
   external: ['playwright'],

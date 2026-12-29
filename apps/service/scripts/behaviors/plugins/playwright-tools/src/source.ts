@@ -24,7 +24,7 @@ export function liveEntryUrl(chain: ChainDefinition, value: string): URL {
 /** Navigation evidence has a smaller trust domain than CDN/media requests. */
 export function sourceUrl(chain: ChainDefinition, value: string): URL {
   const url = new URL(value);
-  const domain = { douyin: 'douyin.com', kuaishou: 'kuaishou.com' }[
+  const domain = { douyin: 'douyin.com', xhs: 'xiaohongshu.com', kuaishou: 'kuaishou.com' }[
     chain.platform
   ];
   if (

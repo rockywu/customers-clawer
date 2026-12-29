@@ -74,7 +74,7 @@ function requestName(x) {
 }
 const programDetail = $('#program-detail')
 const operationNames = { add: '添加账号', verify: '核验账号', keyword: '关键词获客', peer: '同行获客', live: '直播获客' }
-const platformNames = { douyin: '抖音', kuaishou: '快手' }
+const platformNames = { douyin: '抖音', kuaishou: '快手', xhs: '小红书' }
 let programRequest = 0
 async function showProgram(info) {
 	const id = ++programRequest
@@ -368,7 +368,7 @@ function render() {
 			cells = [
 				stack(name, node('small', x.deviceId.slice(0, 8))),
 				stack(
-					x.platform === 'douyin' ? '抖音' : '快手',
+					platformNames[x.platform] ?? '未知平台',
 					node('small', x.platformVerified ? '客户端已核验' : '尚未报告核验'),
 				),
 				x.state === 'running' ? badge('运行中', 'good') : badge('待确认停止', 'warn'),

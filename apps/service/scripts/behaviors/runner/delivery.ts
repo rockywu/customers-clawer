@@ -52,6 +52,8 @@ export async function deliver(
   };
   const { signal, check, page, remaining } = host;
   const runtime: ChainRuntime = { page, signal, check, remaining };
+  if (task.channel === 'comment_reply' && host.openVideoComments)
+    runtime.openVideoComments = host.openVideoComments;
   if (host.platform === 'douyin' && task.channel === 'private_message') {
     if (!profileMessage) throw Error('INVALID_JOB');
     runtime.profileMessage = profileMessage(runtime, self, c);

@@ -45,7 +45,8 @@ func (in Input) valid() bool {
 	fresh := in.Replaces == "" && in.ExpectedWorkflow == "" && in.PreviousAttempt == "" && in.PreviousSaved == 0
 	replacement := in.Workflow && validID(in.Replaces) && len(in.ExpectedWorkflow) == 64 &&
 		validID(in.PreviousAttempt) && in.PreviousSaved >= 0 && in.PreviousSaved < 10000
-	return (fresh || replacement) && (in.Schema == 0 || in.Schema == 3) && validID(in.RequestID) && (in.Platform == "douyin" || in.Platform == "kuaishou") &&
+	return (fresh || replacement) && (in.Schema == 0 || in.Schema == 3) && validID(in.RequestID) && (in.Platform == "douyin" || in.Platform == "kuaishou" ||
+		(in.Platform == "xhs" && in.Mode == "peer" && in.Schema == 3 && in.Filter == "semantic")) &&
 		operations[in.Mode] != nil && in.Target >= 1 && in.Target <= 10000 && (in.Filter == "none" || in.Filter == "local_any" || (in.Schema == 3 && in.Filter == "semantic"))
 }
 

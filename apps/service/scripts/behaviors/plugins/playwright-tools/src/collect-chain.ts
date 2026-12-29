@@ -120,6 +120,7 @@ async function collectChainAttempt(
     selectBatch?: (rows: {candidate:Candidate;source:SourcePath}[])=>Promise<{candidate:Candidate;source:SourcePath}[]>;
     skippedWork?: (reason: string) => void;
     collectedVideo?: (id: string) => void;
+    observedComments?: (item: string, candidates: readonly Candidate[]) => void;
     commentBatch?: {
       size: number;
       allow: (candidate: Candidate) => boolean;
@@ -556,6 +557,9 @@ async function collectChainAttempt(
             return;
           provenance.counts.valid_lists++;
           let candidates = chain.parse(body, item);
+          // Include even filtered rows so identical text by one author cannot
+          // appear unique simply because a different comment was filtered out.
+          limits.observedComments?.(item, candidates);
           if (limits.videoCommenting && chain.hostedComments) {
             const snapshot = hosted;
             if (!snapshot || snapshot.item !== item) return;

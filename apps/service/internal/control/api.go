@@ -271,7 +271,18 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 		if legacy.Engine == 0 {
 			legacy.Engine = WorkflowEngine
 		}
-		return map[string]any{"version": v, "schema": d.schema(), "workflowEngine": legacy.Engine, "workflowActive": legacy.SHA256, "workflows": routes}, err
+		response := map[string]any{"version": v, "schema": d.schema(), "workflowEngine": legacy.Engine, "workflowActive": legacy.SHA256, "workflows": routes}
+		if err == nil && d.auth != nil && v >= 2 {
+			// An unavailable program catalog disables the optional platform.
+			// Legacy workflow routes do not depend on this catalog.
+			index, _ := s.programIndex(b, v)
+			for _, item := range index {
+				if item.Entry == "xhs.peer" && (routes[item.Entry].SHA256 != "" || b.Get([]byte("workflow-enabled/"+item.Entry)) == nil) {
+					response["xhsPeer"] = true
+				}
+			}
+		}
+		return response, err
 	})
 }
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
@@ -299,7 +310,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		if in.Schema == 3 && !in.Workflow {
+		if in.Schema == 3 && (!in.Workflow || in.Platform == "xhs") {
 			if _, err := s.program(b, v, in.Platform+"."+in.Mode); err != nil {
 				return nil, err
 			}

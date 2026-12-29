@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Page } from 'playwright';
-import type { AcquisitionPlatform, AcquisitionMode, Candidate, SourcePath } from 'playwright-tools/runtime';
+import type { AcquisitionPlatform, AcquisitionMode, Candidate, OpenVideoComments, SourcePath } from 'playwright-tools/runtime';
 import { authorizationUrls, type PlatformIdentity } from './identity.js';
 import { LocalPlatformLoginProbe } from './local-login.js';
 
@@ -21,6 +21,7 @@ export type Host = {
     channel: 'manual' | 'comment_reply' | 'private_message';
   } | null;
   manualStart?: boolean;
+  openVideoComments?: OpenVideoComments;
   previousVerification(): boolean;
   check(): Promise<void>;
   startGuard(): void;
@@ -94,7 +95,7 @@ export async function login(
       if (result !== lastReason) {
         lastReason = result;
         if (result === 'reading') report('请在 Chrome 官方页面确认设备');
-        if (result === 'no-session') report(platform === 'kuaishou' ? '请在 Chrome 的快手页面扫码登录' : '请在 Chrome 的抖音页面扫码登录');
+        if (result === 'no-session') report(platform === 'xhs' ? '请在 Chrome 的小红书页面扫码登录' : platform === 'kuaishou' ? '请在 Chrome 的快手页面扫码登录' : '请在 Chrome 的抖音页面扫码登录');
         if (result === 'outside-platform') report('请返回官方登录页');
         if (platform === 'douyin' && ['no-identity', 'observation-invalidated'].includes(result))
           report('正在核对抖音本人资料');
@@ -103,7 +104,7 @@ export async function login(
         if (
           ++missing >= 10 &&
           attempts < 2 &&
-          (platform === 'douyin' ||
+          (platform !== 'kuaishou' ||
             (await page.context().cookies(authorizationUrls[platform])).some((c) => c.name === 'userId'))
         ) {
           attempts++;
