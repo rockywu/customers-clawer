@@ -79,7 +79,7 @@ test('定时任务列表与编辑', { timeout: 40000 }, async suite => {
       await button('删除 14:30').waitFor();
       assert.equal(await dialog.getByRole('button', {name: /不用 AI|改用 AI/}).count(), 0);
       await dialog.getByLabel('名称', { exact: true }).fill('周末找客');
-      await dialog.getByLabel(/^搜索词/).fill('小户型装修');
+      await dialog.getByRole('textbox', { name: '搜索词 1', exact: true }).fill('小户型装修');
       await dialog.getByRole('checkbox', { name: /装修小王/ }).click();
       await dialog.getByText('接下来 5 次运行', { exact: true }).waitFor();
       await button('确认筛选标准').click();
@@ -89,12 +89,18 @@ test('定时任务列表与编辑', { timeout: 40000 }, async suite => {
 
     await suite.test('删除需要二次确认，可取消', async () => {
       await open('?edit=s1');
+      const confirmation = dialog.getByRole('alertdialog', { name: '确定删除定时任务「早间关键词找客」吗？', exact: true });
+      const confirm = confirmation.getByRole('button', { name: '确认删除', exact: true });
       await button('删除').click();
-      await button('确认删除').waitFor();
+      await confirm.waitFor();
       assert.equal(await row.count(), 1);
-      await button('取消').click();
+      await confirmation.getByRole('button', { name: '取消删除', exact: true }).click();
+      await confirmation.waitFor({ state: 'hidden' });
+      await dialog.waitFor();
+      assert.equal(new URL(page.url()).hash, '#/schedules?edit=s1');
+      assert.equal(await row.count(), 1);
       await button('删除').click();
-      await button('确认删除').click();
+      await confirm.click();
       await page.waitForURL('**/#/schedules');
       await row.waitFor({ state: 'detached' });
     });

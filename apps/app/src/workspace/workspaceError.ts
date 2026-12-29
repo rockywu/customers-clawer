@@ -1,10 +1,28 @@
 const expired = '软件会话已失效，请重新登录。';
 
+const accountControlMessages = new Set([
+	'该账号已被管理员停用',
+	'平台账号同步失败，请检查服务连接后重试。',
+	'本次同步未返回该平台账号，请重新同步后重试。',
+	'平台账号资料不符合登记要求，请重新核验。',
+	'无法读写本机平台账号策略。',
+	'尚未同步到该平台账号的策略。',
+	'未同步到该账号的发送策略，剩余草稿未发送',
+	'该账号今日已达该动作的发送上限，剩余草稿未发送',
+	'该账号今日不允许采集线索。',
+	'已达到该账号的每日线索上限。',
+	'该账号今日剩余线索额度不足以继续原任务。',
+]);
+
+export function accountControlMessage(message?: string) {
+	return message && accountControlMessages.has(message) ? message : undefined;
+}
+
 const actionMessages = new Map([
 	['来源页面已变化，请重新选择。', '来源页面已变化，请重新选择。'],
 	['补跑已启动，记录保存失败，请查看任务列表。', '补跑已启动，记录保存失败，请查看任务列表。'],
 	['定时规则或运行记录已变化，请刷新后重试。', '定时规则或运行记录已变化，请刷新后重试。'],
-	['本机今日触达已达 50 人，请改用生成草稿。', '本机今日触达已达 50 人，请改用生成草稿。'],
+	['本机今日触达已达 50 条，请改用生成草稿。', '本机今日触达已达 50 条，请改用生成草稿。'],
 	['来源或草稿已变化，请刷新后重新选择。', '来源或草稿已变化，请刷新后重新选择。'],
 	['同一客户请只选择一条来源。', '同一客户请只选择一条来源。'],
 	['请检查回复长度、禁用词和触达方式。', '请检查回复长度、禁用词和触达方式。'],
@@ -60,5 +78,5 @@ export function workspaceError(error: unknown, context: 'refresh' | 'action' | '
 		? '读取数据超时。应用还没有响应，恢复后会自动刷新；如果一直未恢复，请重新打开应用。'
 		: '暂时读不到最新数据，可以重试刷新。';
 	if (context === 'profile') return profileMessages.get(message) ?? '未取得 AI 分析结果，原描述已保留。本次可能已计费，请核对用量后再试。';
-	return actionMessages.get(message) ?? `无法确认是否已${action}。请先刷新并检查结果，不要重复操作。`;
+	return accountControlMessage(message) ?? actionMessages.get(message) ?? `无法确认是否已${action}。请先刷新并检查结果，不要重复操作。`;
 }

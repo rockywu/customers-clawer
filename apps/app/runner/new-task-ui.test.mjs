@@ -24,7 +24,9 @@ test('新建任务：六个入口共用筛选流程', { timeout: 40000 }, async 
         { id: 'd', platform: 'douyin', name: '待人工验证账号', state: 'captcha', verified: 1 },
         { id: 'e', platform: 'douyin', name: '登录失效账号', state: 'relogin', verified: 1 },
         { id: 'f', platform: 'douyin', name: '已核验测试号', state: 'ok', verified: 1, remark: '家装账号' },
-      ].map(account => ({ color: 0, today: 0, cap: 10, ...account }));
+        { id: 'g', platform: 'douyin', name: '已停用账号', state: 'ok', verified: 1,
+          policy: { paused: true, reason: '管理员正在复核账号', limits: { lead: 8, comment: 5, message: 3 }, used: { lead: 2, comment: 1, message: 0 } } },
+      ].map(account => ({ color: 0, today: 0, cap: 10, handle: '', remark: '', ...account }));
       const schedules = [{
         id: 'rule-1', name: '早间家装', platform: 'douyin', mode: 'peer', target: 15, source: 'https://www.douyin.com/user/local',
         accounts: ['a'], enabled: true, jitter: 0, missed: 'skip', grace: 30, conflict: 'wait', last: null,
@@ -32,7 +34,7 @@ test('新建任务：六个入口共用筛选流程', { timeout: 40000 }, async 
         words: '旧评论条件', ai: { target: '主动咨询报价的业主', goal: '', keywords: '', forbidden: '', strict: false, send: false,
           rules: [], profile: { version: 1, industry: '家装服务', description: '排除单纯夸赞', minimum: 70, clarity: 60 } },
       }];
-      window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+      window.__TAURI_INTERNALS__ = { metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } }, invoke: async (cmd, args) => {
         if (cmd === 'software_session') return { username: 'test', sessionId: 'local' };
         if (cmd === 'snapshot') return { accounts, tasks: [], leads: [], runs: [], schedules, settings: { windows: 1 } };
         if (cmd === 'preview_profile') {
@@ -74,7 +76,11 @@ test('新建任务：六个入口共用筛选流程', { timeout: 40000 }, async 
       await running.press('Space');
       assert.equal(await running.getAttribute('aria-checked'), 'true');
       await running.press('Space');
-      assert.ok(await dialog.getByRole('checkbox', { name: /待人工验证账号.*需人工验证/ }).isDisabled());
+      const needsVerification = dialog.getByRole('checkbox', { name: /待人工验证账号.*需人工验证/ });
+      await needsVerification.press('Space');
+      assert.equal(await needsVerification.getAttribute('aria-checked'), 'true');
+      await needsVerification.press('Space');
+      assert.equal(await needsVerification.getAttribute('aria-checked'), 'false');
       assert.ok(await dialog.getByRole('checkbox', { name: /登录失效账号.*需重新登录/ }).isDisabled());
       await dialog.getByRole('checkbox', { name: /已核验测试号.*家装账号/ }).waitFor();
       const increase = button('增加人数');
@@ -94,6 +100,23 @@ test('新建任务：六个入口共用筛选流程', { timeout: 40000 }, async 
       await increase.click();
       assert.equal(await count.inputValue(), '10000');
       assert.ok(await increase.isDisabled());
+    });
+
+    await suite.test('停用账号显示原因，使用账号链接也不能选来新建任务', async () => {
+      await page.goto(`${url}#/accounts?open=g`);
+      const detail = page.getByRole('dialog', { name: '账号详情', exact: true });
+      await detail.getByRole('status').getByText('该账号已被管理员停用：管理员正在复核账号', { exact: true }).waitFor();
+      assert.equal(await detail.getByRole('button', { name: '用此账号开始获客', exact: true }).count(), 0);
+      await page.goto(`${url}#/tasks?new=1&pf=douyin&acc=g`);
+      const stopped = dialog.getByRole('checkbox', { name: '已停用账号 该账号已被管理员停用', exact: true });
+      assert.ok(await stopped.isDisabled());
+      assert.equal(await stopped.getAttribute('aria-checked'), 'false');
+      assert.equal(await dialog.getByRole('checkbox', { checked: true }).count(), 0);
+      await target.fill('找正在问施工报价的业主');
+      await target.blur();
+      await standard.waitFor();
+      assert.ok(await button('确认筛选标准并开始获客').isDisabled());
+      assert.deepEqual(await page.evaluate(() => window.actions), []);
     });
 
     await suite.test('切换六个入口，均保留同一个主输入', async () => {
@@ -184,16 +207,17 @@ test('新建任务：六个入口共用筛选流程', { timeout: 40000 }, async 
       assert.equal(await button('自动发送').count(), 0);
       await enter('抖音', '关键词找客');
       await dialog.getByText('只保存客户，不发送消息', { exact: true }).waitFor();
-      await button('指定').click();
-      await dialog.getByRole('textbox', { name: '找客关键词' }).fill('装修');
+      const term = dialog.getByRole('region', { name: '搜索词', exact: true }).getByRole('textbox', { name: '搜索词 1', exact: true });
+      await term.fill('装修');
       assert.equal(await target.inputValue(), '找正在问施工报价的业主');
-      assert.equal(await dialog.getByRole('textbox', { name: '找客关键词' }).inputValue(), '装修');
+      assert.equal(await term.inputValue(), '装修');
       await button('确认筛选标准并开始获客').click();
       await page.waitForFunction(() => window.actions.length === 1);
       const [{ op, form }] = await page.evaluate(() => window.actions);
       assert.equal(op, 'start');
       assert.equal(form.words, '');
       assert.equal(form.source, '装修');
+      assert.deepEqual(form.searchTerms, ['装修']);
       assert.equal(form.ai.profile.minimum, 60);
       assert.equal(form.ai.send, false);
       assert.equal(form.channel, 'manual');

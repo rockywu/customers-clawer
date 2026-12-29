@@ -6,6 +6,7 @@ const props = defineProps<{
 	label: string;
 	question: string;
 	confirmLabel: string;
+	cancelLabel?: string;
 	disabled: boolean;
 	placement: 'top-start' | 'bottom-end';
 }>();
@@ -65,7 +66,7 @@ watchPostEffect(onCleanup => {
 			</div>
 			<!-- WebKit 可在 click 前把焦点交给外层可聚焦的主区域或抽屉，触发提前关闭。 -->
 			<div class="actions" @mousedown.prevent>
-				<button ref="cancel" type="button" class="btn sm" @click="dismiss">取消</button>
+				<button ref="cancel" type="button" class="btn sm" @click="dismiss">{{ cancelLabel ?? '取消' }}</button>
 				<button type="button" class="btn sm danger" :disabled="disabled" @click="confirm">{{ confirmLabel }}</button>
 			</div>
 		</div>

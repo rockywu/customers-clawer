@@ -1,5 +1,6 @@
 import { hm, localDateTime, MODES, type Lead, type ScheduleRun, type Task } from './model';
 import { profileLevels } from './taskProfile';
+import { accountControlMessage } from './workspaceError';
 
 export function taskWhen(timestamp: number, now: Date) {
 	return new Date(timestamp).toDateString() === now.toDateString() ? `今天 ${hm(timestamp)}` : localDateTime(timestamp);
@@ -11,6 +12,8 @@ export function taskTitle(task: Task) {
 }
 
 export function taskStage(task: Task) {
+	const accountMessage = accountControlMessage(task.stage);
+	if (accountMessage) return accountMessage;
 	if (task.diagnosticCode === 'AI_WAIT_TIMEOUT') return '等待处理 AI 异常超过 5 分钟，本轮任务已结束，已保存的客户仍可查看。';
 	if (task.diagnosticCode === 'PLATFORM_SEND_RESULT_UNKNOWN' || task.stage.startsWith('发送结果未确认')) return '还不能确认消息是否发送。请先核对平台记录，不要重复发送。';
 	if (task.stage.startsWith('本机今日触达已达') || task.stage.startsWith('未满足发送间隔')) return task.stage;
@@ -32,6 +35,8 @@ export function taskStage(task: Task) {
 
 export function scheduleRunMessage(state: ScheduleRun['state'], reason?: string) {
 	if (state !== 'failed' && state !== 'skipped') return reason;
+	const accountMessage = accountControlMessage(reason);
+	if (accountMessage) return accountMessage;
 	if (reason?.startsWith('账号正忙')) return '账号还有任务在运行，请等任务结束。';
 	if (reason === '浏览器窗口已达到上限。') return '浏览器窗口已满，请等任务结束或调整窗口上限。';
 	if (reason === '平台账号需要处理' || reason?.startsWith('平台弹出验证') || reason?.startsWith('平台要求验证')) return '请先在平台账号页处理登录或验证。';

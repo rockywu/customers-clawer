@@ -82,9 +82,10 @@ function searchFields() {
 const entryIcons = { keyword: 'search', peer: 'users', live: 'live' } as const;
 const entryDescription = { keyword: '搜索作品读评论', peer: '读同行主页作品下的评论', live: '进入直播间读弹幕' };
 const accounts = computed(() => props.accounts.filter(account => account.platform === form.value.platform));
-const canPick = (account?: Account): account is Account => pickableAccount(account) && (!!props.scheduleTitle || account.state === 'ok' || account.state === 'running' || account.state === 'captcha');
+const canPick = (account?: Account) => pickableAccount(account) && (!!props.scheduleTitle || account.state === 'ok' || account.state === 'running' || account.state === 'captcha');
 const selected = computed(() => props.scheduleTitle ? form.value.accounts : form.value.accounts.filter(id => canPick(accounts.value.find(account => account.id === id))));
 function accountDescription(account: Account) {
+	if (account.policy?.paused) return '该账号已被管理员停用';
 	if (account.state === 'running') return '运行中 · 请等当前任务结束后再手动启动';
 	if (account.state !== 'ok') return ACCOUNT_STATES[account.state][0];
 	const handle = account.handle?.trim();
@@ -121,8 +122,8 @@ watch([() => props.entryPlatform, () => props.entryMode], ([platform, mode]) => 
 	switchEntry(platform ?? baseEntry.platform, mode ?? baseEntry.mode);
 });
 function toggleAccount(id: string) {
-	if (!canPick(accounts.value.find(account => account.id === id))) return;
-	form.value.accounts = selected.value.includes(id) ? selected.value.filter(item => item !== id) : [...selected.value, id];
+	if (selected.value.includes(id)) form.value.accounts = selected.value.filter(item => item !== id);
+	else if (canPick(accounts.value.find(account => account.id === id))) form.value.accounts = [...selected.value, id];
 }
 const suggestion = ref<Awaited<ReturnType<typeof requestProfile>>>();
 const standard = computed(() => suggestion.value?.profile ?? ai.value.profile);
@@ -436,7 +437,7 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 				</div>
 				<div class="nt-account-grid">
 					<button v-for="account in accounts" :key="account.id" type="button" class="nt-account-card" role="checkbox"
-						:disabled="!canPick(account)" :aria-checked="selected.includes(account.id)" @click="toggleAccount(account.id)">
+						:disabled="!canPick(account) && !selected.includes(account.id)" :aria-checked="selected.includes(account.id)" @click="toggleAccount(account.id)">
 						<Avatar v-bind="account" :size="32" />
 						<span class="nt-account-info"><span :title="account.name">{{ account.name }}</span><small :title="accountDescription(account)">{{ accountDescription(account) }}</small></span>
 						<span class="nt-account-check" aria-hidden="true"><Icon v-if="selected.includes(account.id)" name="check" :size="13" /></span>

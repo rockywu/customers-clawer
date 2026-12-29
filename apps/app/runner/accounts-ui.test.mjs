@@ -63,15 +63,17 @@ test('平台账号：卡片、详情和登录弹窗', { timeout: 40000 }, async 
 
     await suite.test('重新登录与人工验证使用 fix 路由，不渲染平台验证控件', async () => {
       await page.goto(`${url}#/accounts`);
-      await page.getByRole('button', { name: '重新登录', exact: true }).click();
+      await page.getByRole('article', { name: /整装严选/ }).getByRole('button', { name: '重新登录', exact: true }).click();
       await page.waitForURL('**/#/accounts?fix=a5');
       await page.reload();
       await page.getByRole('dialog', { name: '重新登录' }).getByRole('button', { name: '打开快手登录页' }).waitFor();
       await page.goBack();
-      await page.getByRole('button', { name: '去验证', exact: true }).click();
+      await page.getByRole('article', { name: /小户型改造日记/ }).getByRole('button', { name: '核验登录', exact: true }).click();
       await page.waitForURL('**/#/accounts?fix=a3');
-      await dialog.getByText(/在该账号专用的浏览器窗口完成平台验证/).waitFor();
-      assert.equal(await dialog.locator('canvas, [role="slider"]').count(), 0);
+      const verify = page.getByRole('dialog', { name: '核验登录状态', exact: true });
+      await verify.getByText('此处只核验账号登录状态。采集时出现的验证需要在任务原窗口完成。', { exact: true }).waitFor();
+      await verify.getByRole('button', { name: '打开账号专用浏览器', exact: true }).waitFor();
+      assert.equal(await verify.locator('canvas, [role="slider"]').count(), 0);
     });
 
     await suite.test('恢复登录进度时没有后端阶段就停在浏览器登录提示', async () => {

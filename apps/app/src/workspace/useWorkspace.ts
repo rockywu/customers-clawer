@@ -159,11 +159,10 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	type JobResult = { tasks: number[]; failures: string[] };
 	function launched(result: JobResult) {
 		if (result.tasks.length) route.showTask(result.tasks[0]);
-		else navigate('tasks');
 		if (result.failures.length) {
 			const failed = `${result.failures.length} 个账号的任务未启动。`;
-			const next = '请刷新任务列表，检查平台账号和窗口上限，只重试未启动的账号。';
-			actionError.value = result.tasks.length ? `已启动 ${result.tasks.length} 个任务，另有 ${failed}${next}` : `${failed}${next}`;
+			const reasons = [...new Set(result.failures.map(error => workspaceError(error, 'action', '启动任务')))];
+			actionError.value = `${result.tasks.length ? `已启动 ${result.tasks.length} 个任务，另有 ` : ''}${failed} ${reasons.join('；')}`;
 		}
 	}
 	function browseAccount(account: string, request: {kind: 'profile'; job: number; subject: string} | {kind: 'search'; mode: 'peer' | 'live'; keyword: string}, started: (id: number) => void) {

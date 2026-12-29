@@ -155,6 +155,7 @@ html[data-theme='neon'] .acc-card.hud::after {
 }
 .account-banner.warn { color: var(--warn-text); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
 .account-banner.bad { color: var(--bad); background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); }
+.account-banner p { overflow-wrap: anywhere; }
 .account-banner.accent { color: var(--accent-text); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
 .account-banner .btn { flex: none; }
 .account-schedule { color: var(--text); text-decoration: none; }
