@@ -355,9 +355,21 @@ function exportLeads() {
 .lead-toolbar .input { max-width: 134px; min-width: 0; padding: 7px 8px; }
 .lead-toolbar .lead-keyword { flex: 1 1 150px; min-width: 150px; max-width: none; }
 .lead-toolbar .minimum-fit { width: 105px; }
-@media (min-width: 1360px) and (max-width: 1550px) { .lead-toolbar .input { max-width: 114px; } .lead-toolbar .lead-keyword { max-width: none; min-width: 130px; flex-basis: 130px; } }
 .lead-toolbar-end { margin-left: auto; gap: 8px; flex-wrap: nowrap; white-space: nowrap; }
 .lead-toolbar-end .btn { padding: 7px 10px; }
+@media (min-width: 1360px) and (max-width: 1550px) {
+	.lead-toolbar:not(.contact-toolbar) { gap: 4px; }
+	.contact-toolbar .input { max-width: 114px; }
+	.date-seg { gap: 1px; }
+	.date-seg select, .date-seg button { padding-inline: 2px; }
+	.lead-toolbar:not(.contact-toolbar) .input, .date-seg select, .date-seg button, .lead-toolbar-end .btn { font-size: 12px; }
+	.lead-toolbar:not(.contact-toolbar) .input { max-width: 94px; padding-inline: 4px; }
+	.lead-toolbar:not(.contact-toolbar) .input[type='date'] { max-width: 98px; }
+	.lead-toolbar:not(.contact-toolbar) .lead-keyword { max-width: none; min-width: 172px; flex-basis: 172px; }
+	.lead-toolbar .minimum-fit { width: 82px; }
+	.lead-toolbar-end { gap: 5px; }
+	.lead-toolbar-end .btn { padding-inline: 6px; }
+}
 .lead-chips { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
 .lead-chip { display: inline-flex; align-items: center; gap: 7px; padding: 3px 7px 3px 10px; border-radius: 7px; background: var(--accent-soft); color: var(--accent-text); overflow-wrap: anywhere; max-width: 100%; }
 .lead-chip button { display: grid; place-items: center; flex: none; padding: 3px; color: inherit; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
