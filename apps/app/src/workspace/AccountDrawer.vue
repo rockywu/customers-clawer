@@ -5,7 +5,7 @@ import Icon from './Icon.vue';
 import Popconfirm from './Popconfirm.vue';
 import TaskRow from './TaskRow.vue';
 import WorkspaceFeedback from './WorkspaceFeedback.vue';
-import { ACCOUNT_STATES, PLATFORMS, accountIssue, localDateTime, ruleText, taskHref, type Account } from './model';
+import { ACCOUNT_STATES, PLATFORMS, accountIssue, accountLeadCap, localDateTime, ruleText, taskHref, type Account } from './model';
 import { useWorkspace } from './useWorkspace';
 
 const props = defineProps<{ account: Account }>();
@@ -38,14 +38,18 @@ function saveSettings() {
 			<h2>{{ account.name }} <small v-if="account.handle" class="muted">@{{ account.handle }}</small></h2>
 			<div class="account-labels">
 				<span class="platform-pill" :class="account.platform"><Icon name="search" :size="13" />{{ PLATFORMS[account.platform] }}</span>
-				<span class="tag" :class="ACCOUNT_STATES[account.state][1]"><i v-if="account.state === 'running'" class="account-pulse" aria-hidden="true"></i>{{ ACCOUNT_STATES[account.state][0] }}</span>
+				<span v-if="account.policy?.paused" class="tag bad">已停用</span>
+				<span v-else class="tag" :class="ACCOUNT_STATES[account.state][1]"><i v-if="account.state === 'running'" class="account-pulse" aria-hidden="true"></i>{{ ACCOUNT_STATES[account.state][0] }}</span>
 			</div>
 		</div>
 		<button class="x" aria-label="关闭" @click="emit('close')"><Icon name="x" :size="18" /></button>
 	</header>
 	<div class="scroll">
 		<WorkspaceFeedback />
-		<div v-if="banner" class="banner account-banner" :class="banner.tone" role="status">
+		<div v-if="account.policy?.paused" class="banner account-banner bad" role="status">
+			<Icon name="alert" :size="18" /><p>该账号已被管理员停用<template v-if="account.policy.reason">：{{ account.policy.reason }}</template></p>
+		</div>
+		<div v-else-if="banner" class="banner account-banner" :class="banner.tone" role="status">
 			<Icon :name="banner.icon" :size="18" /><p>{{ banner.text }}</p>
 			<button class="btn sm" :class="banner.tone === 'accent' ? 'primary' : banner.tone === 'warn' ? 'warn' : 'danger'" @click="openAccountFix(account)">{{ banner.action }}</button>
 		</div>
@@ -61,6 +65,15 @@ function saveSettings() {
 					<button v-if="live" class="btn sm" :disabled="!dirty || busy">保存设置</button>
 				</div>
 			</form>
+		</section>
+		<section v-if="account.policy" class="dsec" aria-labelledby="account-usage">
+			<h3 id="account-usage">今日用量 / 上限（北京时间）</h3>
+			<div class="card list">
+				<div class="row"><span>线索</span><b>{{ account.policy.used.lead }} / {{ accountLeadCap(account) }}</b></div>
+				<div class="row"><span>评论回复</span><b>{{ account.policy.used.comment }} / {{ account.policy.limits.comment }}</b></div>
+				<div class="row"><span>私信</span><b>{{ account.policy.used.message }} / {{ account.policy.limits.message }}</b></div>
+			</div>
+			<p class="muted small">采集线索取本机与服务端较低的上限；所有账号每天合计最多发送 50 条。</p>
 		</section>
 		<section class="dsec" aria-labelledby="account-schedules">
 			<h3 id="account-schedules">绑定的定时任务（{{ accountSchedules.length }}）</h3>
@@ -84,7 +97,7 @@ function saveSettings() {
 		<Popconfirm label="移除账号" :question="`确定从平台账号列表移除「${account.name}」吗？`"
 			confirm-label="确认移除" placement="top-start" :disabled="!live || busy || account.state === 'running'"
 			@confirm="removeAccount(account.id)" />
-		<div v-if="!accountIssue(account) && account.state !== 'running'" class="right">
+		<div v-if="!account.policy?.paused && !accountIssue(account) && account.state !== 'running'" class="right">
 			<button class="btn sm" @click="openAccountFix(account)">重新核验</button>
 			<button class="btn sm primary" @click="navigate('tasks', { new: '1', pf: account.platform, acc: account.id })">用此账号开始获客</button>
 		</div>

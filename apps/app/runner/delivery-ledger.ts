@@ -16,6 +16,7 @@ export function deliveryLedger(
   task: Task | null,
   manualStart: boolean,
   recheck: () => Promise<string>,
+  account: string,
 ) {
   function validateDraft(text: string) {
     if (
@@ -54,11 +55,16 @@ export function deliveryLedger(
       .run(job,c.subject,c.id,c.text,c.item);
     if (!result.changes) throw Error('INVALID_JOB');
   }
-  // The database belongs to one software user. All platforms share the
-  // daily allowance, while only the same platform owner shares a cooldown.
   function budget(owner: string, now: number) {
     const daily = dayKey(now);
-    const next = 'delivery-next:' + platform + ':' + owner;
+    if (task?.channel !== 'comment_reply' && task?.channel !== 'private_message') throw Error('INVALID_JOB');
+    const action = task.channel === 'comment_reply' ? 'comment' : 'message';
+    const policy = db.prepare(`SELECT server_id,paused,comment,message,interval_min,interval_max
+      FROM platform_account_policies WHERE account_id=?`).get(account);
+    if (!policy) throw Error('ACCOUNT_POLICY_MISSING');
+    if (policy.paused) throw Error('ACCOUNT_PAUSED');
+    const actionDaily = `${daily}:${policy.server_id}:${action}`;
+    const next = `delivery-next:${policy.server_id}`;
     const read = db.prepare('SELECT value FROM workspace_meta WHERE key=?');
     const counter = (key: string) => {
       const value = Number(read.get(key)?.value ?? 0);
@@ -66,8 +72,12 @@ export function deliveryLedger(
       return value;
     };
     const used = counter(daily);
+    const actionUsed = counter(actionDaily);
+    if (actionUsed >= Number(policy[action])) throw Error('DELIVERY_ACCOUNT_LIMIT');
     if (used >= 50) throw Error('DELIVERY_DAILY_LIMIT');
-    return { daily, next, used, wait: Math.max(0, counter(next) - now) };
+    const legacyNext = counter(`delivery-next:${platform}:${owner}`);
+    return { daily, actionDaily, next, used, actionUsed, wait: Math.max(0, Math.max(counter(next), legacyNext) - now),
+      intervalMin: Number(policy.interval_min), intervalMax: Number(policy.interval_max) };
   }
   function remainingDelay(owner: string) {
     return budget(owner, Date.now()).wait;
@@ -99,14 +109,15 @@ export function deliveryLedger(
       )
         throw Error('INVALID_JOB');
       const now = Date.now();
-      const { daily, next, used, wait } = budget(owner, now);
+      const { daily, actionDaily, next, used, actionUsed, wait, intervalMin, intervalMax } = budget(owner, now);
       // Never hold a database transaction or an already prepared page action
       // open while waiting. The caller waits before locating the recipient.
       if (wait) throw Error('DELIVERY_INTERVAL');
       const store = db.prepare(`INSERT INTO workspace_meta(key,value) VALUES(?,?)
         ON CONFLICT(key) DO UPDATE SET value=excluded.value`);
       store.run(daily, String(used + 1));
-      store.run(next, String(now + randomInt(50_000, 100_001)));
+      store.run(actionDaily, String(actionUsed + 1));
+      store.run(next, String(now + randomInt(intervalMin * 1000, intervalMax * 1000 + 1)));
       db.exec('COMMIT');
     } catch (e) {
       db.exec('ROLLBACK');

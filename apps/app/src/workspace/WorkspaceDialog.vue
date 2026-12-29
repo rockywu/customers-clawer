@@ -458,7 +458,7 @@ function keyboard(event: KeyboardEvent) {
 			<template #actions>
 				<template v-if="!isNewSchedule">
 					<Popconfirm label="删除" :question="`确定删除定时任务「${existing?.name}」吗？`"
-						confirm-label="确认删除" placement="top-start" :disabled="busy || !existing"
+						confirm-label="确认删除" cancel-label="取消删除" placement="top-start" :disabled="busy || !existing"
 						@confirm="$emit('removeSchedule', schedule.id)">删除后将不再按此规则自动运行。</Popconfirm>
 					<button v-if="existing?.ai && existing.source" class="btn sm schedule-run" :disabled="!live || busy" @click="$emit('runSchedule', schedule.id)">
 						<Icon name="play" :size="14" /> 立即运行一次

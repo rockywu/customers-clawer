@@ -505,7 +505,7 @@ async function run() {
     await recheck();
     if (!verified) throw Error('CHANGED');
     return verified.identity.web_id;
-  });
+  }, account);
   async function submit(candidate: Candidate, source: Source, decision?: Selection, confirmSource?: () => void) {
     if (
       !task || !decision ||
@@ -837,7 +837,10 @@ const errors: Record<string, string> = {
   PLATFORM_SOURCE_MISMATCH:'AI 处理期间作品发生变化，已停止采集',
   PLATFORM_SEARCH_CONTEXT_MISMATCH:'搜索页面或关键词发生变化，已停止采集',
   REPLY_BLOCKED: '回复内容未通过检查，已保留线索',
-  DELIVERY_DAILY_LIMIT: '本机今日触达已达 50 人，剩余草稿未发送',
+  ACCOUNT_PAUSED: '该账号已被管理员停用',
+  ACCOUNT_POLICY_MISSING: '未同步到该账号的发送策略，剩余草稿未发送',
+  DELIVERY_ACCOUNT_LIMIT: '该账号今日已达该动作的发送上限，剩余草稿未发送',
+  DELIVERY_DAILY_LIMIT: '本机今日触达已达 50 条，剩余草稿未发送',
   DELIVERY_INTERVAL: '未满足发送间隔，剩余草稿未发送',
   DELIVERY_DUPLICATE: '该客户已有发送记录或结果未确认，未重复发送',
   PLATFORM_SEND_RESULT_UNKNOWN: '发送结果未确认，请核实平台记录，勿重复发送',

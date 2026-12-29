@@ -1,4 +1,4 @@
-use super::{jobs, DraftStore};
+use super::{jobs, platform_accounts, DraftStore};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -172,7 +172,7 @@ fn connect(app: &AppHandle, input: Login) -> Result<Identity, String> {
         .map_err(|_| LINK)?
         .join("users")
         .join(user);
-    *state = Some(Connected {
+    let current = Connected {
         xhs_peer,
         identity: identity.clone(),
         store: DraftStore(root),
@@ -181,7 +181,11 @@ fn connect(app: &AppHandle, input: Login) -> Result<Identity, String> {
         wall,
         remaining: remaining(&reply)?,
         release_checked: Instant::now(),
-    });
+    };
+    if jobs::open(&current.store).and_then(|db| platform_accounts::sync_all(&current, &db)).is_err() {
+        eprintln!("平台账号暂未同步，稍后重试。");
+    }
+    *state = Some(current);
     Ok(identity)
 }
 #[tauri::command]
@@ -252,6 +256,9 @@ pub fn start(app: AppHandle) {
                         eprintln!("本机任务库暂不可用，稍后重试。");
                         continue;
                     };
+                    if platform_accounts::sync_all(current, &db).is_err() {
+                        eprintln!("平台账号暂未同步，稍后重试。");
+                    }
                     if jobs::sync_exit(current, &workers, &db).is_err() {
                         eprintln!("本次停止状态未确认，稍后核对。");
                     }

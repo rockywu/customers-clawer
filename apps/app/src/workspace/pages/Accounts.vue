@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import Avatar from '../Avatar.vue';
 import Icon from '../Icon.vue';
-import { ACCOUNT_STATES, MODES, PLATFORMS, accountIssue, localDateTime, progress, type Account, type Platform } from '../model';
+import { ACCOUNT_STATES, MODES, PLATFORMS, accountIssue, accountLeadCap, localDateTime, progress, type Account, type Platform } from '../model';
 import { useWorkspace } from '../useWorkspace';
 import { taskStage } from '../taskDisplay';
 
@@ -122,7 +122,8 @@ function clearDrag() {
 						<b class="ellipsis" :title="a.name">{{ a.name }}</b>
 						<span v-if="a.handle || a.remark" class="muted small ellipsis">{{ [a.handle && '@' + a.handle, a.remark].filter(Boolean).join(' · ') }}</span>
 					</div>
-					<span class="tag" :class="ACCOUNT_STATES[a.state][1]"><i v-if="a.state === 'running'" class="account-pulse" aria-hidden="true"></i>{{
+					<span v-if="a.policy?.paused" class="tag bad">已停用</span>
+					<span v-else class="tag" :class="ACCOUNT_STATES[a.state][1]"><i v-if="a.state === 'running'" class="account-pulse" aria-hidden="true"></i>{{
 						ACCOUNT_STATES[a.state][0]
 					}}</span>
 				</div>
@@ -138,18 +139,19 @@ function clearDrag() {
 				</template>
 				<div class="stats">
 					<div v-if="typeof a.today === 'number'"><b>{{ a.today }}</b><small>今日线索</small></div>
-					<div><b>{{ a.cap }}</b><small>每日上限</small></div>
+					<div><b>{{ accountLeadCap(a) }}</b><small>每日上限</small></div>
 					<div><b>{{ scheduleCounts.get(a.id) ?? 0 }}</b><small>定时任务</small></div>
 				</div>
 				<div class="acc-foot">
-					<span v-if="a.state === 'relogin'" class="bad-text">登录已失效，请重新登录</span>
+					<span v-if="a.policy?.paused" class="bad-text ellipsis" :title="a.policy.reason">{{ a.policy.reason || '该账号已被管理员停用' }}</span>
+					<span v-else-if="a.state === 'relogin'" class="bad-text">登录已失效，请重新登录</span>
 					<span v-else-if="a.state === 'captcha'" class="acc-warning">上次任务遇到验证</span>
 					<span v-else-if="a.state === 'unverified'">{{ a.loginStage ? '上次核验未完成，请重试。' : '尚未核验' }}</span>
 					<span v-else-if="a.verified">最近核验 {{ localDateTime(a.verified) }}</span>
 					<span class="acc-actions">
 						<button v-if="a.browse" type="button" class="btn sm" @click.stop="stopBrowse(a.browse.id)">关闭浏览窗口</button>
 						<button
-							v-else-if="accountIssue(a)"
+							v-else-if="!a.policy?.paused && accountIssue(a)"
 							class="btn sm"
 							:class="a.state === 'unverified' ? 'primary' : 'warn'"
 							@click.stop="openAccountFix(a)"
@@ -159,7 +161,7 @@ function clearDrag() {
 							}}
 						</button>
 						<button
-							v-else-if="a.state !== 'running'"
+							v-else-if="!a.policy?.paused && a.state !== 'running'"
 							class="btn sm"
 							@click.stop="navigate('tasks', { new: '1', pf: a.platform, acc: a.id })"
 						>

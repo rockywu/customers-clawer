@@ -44,6 +44,10 @@ type receipt struct {
 	control.Status
 	Envelope, StopToken string
 }
+type claimInput struct {
+	control.Input
+	Account string `json:"account,omitempty"`
+}
 type run struct {
 	receipt
 	deadline time.Time
@@ -128,6 +132,9 @@ func (c *client) request(path string, body, out any) error {
 			return invalid
 		}
 		defer clear(data)
+		if path == "/platform-accounts/sync" && len(data) > 64<<10 {
+			return invalid
+		}
 	}
 	req, err := http.NewRequest(method, base+path, bytes.NewReader(data))
 	if err != nil {
@@ -157,6 +164,8 @@ func (c *client) request(path string, body, out any) error {
 			return errors.New("首次登录或密码已重置，请设置新密码。")
 		case "access_disabled":
 			return errors.New("账号已停用，请联系管理员。")
+		case "account_paused":
+			return errors.New("该账号已被管理员停用")
 		case "try_later":
 			return errors.New("登录尝试过于频繁，请稍后再试。")
 		}
@@ -313,7 +322,7 @@ func (c *client) workflowFor(in command) (control.WorkflowInfo, error) {
 }
 
 func (c *client) claim(in command, reply fields) error {
-	if in.Filter != "semantic" || c.runs[in.runKey()] != nil {
+	if in.Filter != "semantic" || c.runs[in.runKey()] != nil || (in.Account != "" && !validID(in.Account)) {
 		return invalid
 	}
 	input := control.Input{Schema: 3, RequestID: in.RequestID, Platform: in.Platform, Mode: in.Mode, Target: in.Target, Filter: in.Filter}
@@ -351,7 +360,7 @@ func (c *client) claim(in command, reply fields) error {
 			return err
 		}
 	} else {
-		if err := c.request("/acquisitions", input, &created); err != nil {
+		if err := c.request("/acquisitions", claimInput{input, in.Account}, &created); err != nil {
 			return err
 		}
 	}
@@ -387,10 +396,14 @@ func (c *client) claim(in command, reply fields) error {
 		return err
 	}
 	defer clear(data)
-	var m control.Manifest
+	var m struct {
+		control.Manifest
+		Input claimInput `json:"input"`
+	}
 	if json.Unmarshal(data, &m) != nil || m.Binding == nil || *m.Binding != c.auth.Binding || m.Device != c.auth.DeviceID ||
 		m.Schema != 3 || m.ID != created.ID || m.ID != job.ID || m.Attempt != job.Attempt || m.Version != created.Version || m.Nonce != nonce ||
-		m.Input != input || m.Saved != in.Saved || m.Expires != job.Until || m.Expires > c.auth.GrantUntil || m.GrantUntil != c.auth.GrantUntil ||
+		m.Input.Input != input || (m.Input.Account != "" && m.Input.Account != in.Account) || m.Saved != in.Saved ||
+		m.Expires != job.Until || m.Expires > c.auth.GrantUntil || m.GrantUntil != c.auth.GrantUntil ||
 		m.Expires-m.Issued > 90 || job.StopToken == "" {
 		return invalid
 	}
@@ -534,6 +547,8 @@ type command struct {
 	RequestID, Nonce, WorkflowSHA, Replaces                            string
 	AllowWorkflow, AllowKeywordWorkflow                                bool
 	Batch                                                              control.LeadBatch
+	Accounts                                                           []json.RawMessage
+	Account                                                            string
 	AcquisitionID                                                      string
 	AttemptID                                                          string
 	Diagnostic                                                         fields
@@ -561,6 +576,18 @@ func (c *client) handle(in command, reply fields) error {
 	switch in.Op {
 	case "check":
 		return c.check()
+	case "sync_accounts":
+		if len(in.Accounts) == 0 || len(in.Accounts) > 50 {
+			return invalid
+		}
+		var out struct {
+			Accounts []json.RawMessage
+		}
+		if err := c.request("/platform-accounts/sync", fields{"accounts": in.Accounts}, &out); err != nil {
+			return err
+		}
+		reply["accounts"] = out.Accounts
+		return nil
 	case "release":
 		var release struct {
 			Version int

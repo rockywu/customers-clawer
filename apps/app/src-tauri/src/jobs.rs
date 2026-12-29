@@ -1,6 +1,7 @@
 pub mod preview;
 pub(super) mod browse;
 use super::{
+    platform_accounts,
     session::{self, Account, Connected},
     Draft, DraftStore, Platform,
 };
@@ -172,6 +173,7 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
     )
     .map_err(|_| STORAGE)?;
     super::archive::migrate(&db)?;
+    platform_accounts::migrate(&db)?;
     add_columns(&db, "jobs", &[
         ("diagnostic", "TEXT"),
         ("log_uploaded", "INTEGER NOT NULL DEFAULT 0"),
@@ -851,15 +853,31 @@ fn launch(
     if browse.is_some() && (owner.is_none() || draft.is_some() || adding) {
         return Err("请先核验平台账号。".into());
     }
+    let server_account = if owner.is_some() {
+        let mut policies = platform_accounts::require(current, &db, &[account_id.to_owned()])?;
+        Some(policies.remove(account_id).ok_or(platform_accounts::MISSING)?.id)
+    } else {
+        None
+    };
     let destination = browse.as_ref().map(|b| b.destination(&db, platform, account_id)).transpose()?;
     // Preserve the requested target before applying the account's daily cap.
     let requested_target = draft.as_ref().map(|d| d.target);
     let auto_search = draft.as_ref().map(|_| false);
-    if restart.is_none() {
-        if let Some(task) = &mut draft {
-            task.target = task
-                .target
-                .min(super::workspace::capacity(&db, account_id)?);
+    if let Some(task) = &mut draft {
+        if owner.is_none() {
+            return Err("请先核验平台账号。".into());
+        }
+        if let Some(attempt) = &restart {
+            let remaining = if attempt.replace {
+                task.target
+            } else {
+                task.target.saturating_sub(counts(&db, attempt.id)?.0.try_into().map_err(|_| STORAGE)?)
+            };
+            if remaining > 0 && remaining > super::workspace::capacity(&db, account_id)? {
+                return Err("该账号今日剩余线索额度不足以继续原任务。".into());
+            }
+        } else {
+            task.target = task.target.min(super::workspace::capacity(&db, account_id)?);
         }
     }
     #[cfg(debug_assertions)]
@@ -877,9 +895,6 @@ fn launch(
         .map(|d| serde_json::to_string(&d.comment_regions))
         .transpose().map_err(|_| STORAGE)?;
     let config = config(platform, draft)?;
-    if config.is_some() && owner.is_none() {
-        return Err("请先核验平台账号。".into());
-    }
     let dir = runner(app)?;
     let mut active = workers.0.lock().map_err(|_| LOCK)?;
     if active.values().any(|run| run.profile == account_id) {
@@ -926,7 +941,7 @@ fn launch(
             )
             .map_err(|_| STORAGE)?;
         let mut request = json!({"op":"claim","job":id.to_string(),"platform":platform,"mode":draft.mode,
-            "target":draft.target,"filter":"semantic",
+            "target":draft.target,"filter":"semantic","account":server_account,
             "allowKeywordWorkflow":online_workflow,
             "allowWorkflow":online_workflow && schedule_id.is_none() && !ai.send,
             "requestId":wire_ids.0,"nonce":wire_ids.1,"saved":0});
@@ -1019,6 +1034,7 @@ fn launch(
     };
     let grant = match grant {
         Ok(grant) => grant,
+        Err(error) if error == platform_accounts::PAUSED => return fail_start(platform_accounts::PAUSED, None, error),
         Err(error) => return fail_start("领取服务端脚本失败", None, error),
     };
     let attempt = grant.0["attemptId"].as_str().map(str::to_owned);

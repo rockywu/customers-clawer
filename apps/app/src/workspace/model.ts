@@ -65,6 +65,12 @@ export function taskHref(id: number, query?: Query) {
 export interface Account {
 	browse?: { id: number; url: string; token: string; selected: boolean } | null;
 	loginStage?: string | null;
+	policy?: {
+		paused: boolean;
+		reason: string;
+		limits: { lead: number; comment: number; message: number };
+		used: { lead: number; comment: number; message: number };
+	} | null;
 	id: string;
 	platform: Platform;
 	name: string;
@@ -181,7 +187,10 @@ export function taskSourceError(platform: Platform, mode: Mode, source: string) 
 }
 
 export function pickableAccount(account?: Account): account is Account {
-	return !!account && !account.removed && !!account.verified && account.state !== 'relogin';
+	return !!account && !account.removed && !!account.verified && account.state !== 'relogin' && !account.policy?.paused;
+}
+export function accountLeadCap(account: Account) {
+	return Math.min(account.cap, account.policy?.limits.lead ?? account.cap);
 }
 export interface ScheduleRule {
 	type: 'once' | 'daily' | 'weekly' | 'interval';

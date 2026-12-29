@@ -1,9 +1,10 @@
 use super::{
     jobs::{self, Workers},
+    platform_accounts,
     session::{self, Account, Connected},
     Channel, Draft, DraftStore, Mode, Platform,
 };
-use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
+use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -490,6 +491,7 @@ fn perform(
             {
                 return Err("请检查定时规则。".into());
             }
+            platform_accounts::require(current, &db, &form.input.accounts)?;
             if schedule.id == "new" {
                 schedule.id = uuid::Uuid::new_v4().simple().to_string();
             } else if !jobs::scalar::<bool>(&db, "SELECT count(*)>0 FROM schedules WHERE id=?", [&schedule.id])
@@ -586,33 +588,20 @@ fn missed_slot(at_ms: i64, now: i64) -> Result<i64, String> {
     Ok(at)
 }
 
-fn today_start(now: DateTime<Local>) -> i64 {
-    Local
-        .from_local_datetime(&now.date_naive().and_time(NaiveTime::MIN))
-        .earliest()
-        .map(|t| t.timestamp())
-        .unwrap_or(now.timestamp() - 86_400)
-}
-fn today_saved(db: &Connection, id: &str, now: DateTime<Local>) -> Result<i64, String> {
-    let mut stmt = db
-        .prepare("SELECT id FROM jobs WHERE account_id=? AND created>=?")
-        .map_err(|_| STORE)?;
-    let rows = stmt
-        .query_map(params![id, today_start(now)], |r| r.get::<_, i64>(0))
-        .map_err(|_| STORE)?;
-    let mut saved = 0;
-    for job in rows {
-        saved += jobs::scalar::<i64>(db, "SELECT count(*) FROM leads WHERE job=?", [job.map_err(|_| STORE)?])
-            .map_err(|_| STORE)?;
-    }
-    Ok(saved)
-}
 pub(super) fn capacity(db: &Connection, id: &str) -> Result<u16, String> {
-    let cap = jobs::scalar::<i64>(db, "SELECT cap FROM platform_accounts WHERE id=? AND removed=0 AND owner IS NOT NULL", [id])
+    let (platform, owner, cap): (String, String, u16) = db.query_row(
+        "SELECT platform,owner,cap FROM platform_accounts WHERE id=? AND removed=0 AND owner IS NOT NULL",
+        [id], |row| row.try_into())
         .optional()
         .map_err(|_| STORE)?
         .ok_or("账号已移除或尚未核验。")?;
-    let left = cap - today_saved(db, id, Local::now())?;
+    let policy = platform_accounts::read(db, id)?.ok_or("尚未同步到该平台账号的策略。")?;
+    let cap = cap.min(policy.limits.lead);
+    if cap == 0 {
+        return Err("该账号今日不允许采集线索。".into());
+    }
+    let saved = platform_accounts::today_saved(db, platform_accounts::beijing_day(Utc::now()))?;
+    let left = i64::from(cap) - saved.get(&(platform, owner)).copied().unwrap_or(0);
     u16::try_from(left.max(0))
         .ok()
         .filter(|n| *n > 0)
@@ -628,9 +617,9 @@ fn start_tasks(
 ) -> Result<Value, String> {
     let draft = form.draft()?;
     if draft.ai.as_ref().is_some_and(|ai| ai.send) {
-        let day = (chrono::Utc::now() + Duration::hours(8)).date_naive();
+        let day = platform_accounts::beijing_day(Utc::now());
         if metadata::<u32>(db, &format!("delivery-day:{day}"))?.unwrap_or(0) >= 50 {
-            return Err("本机今日触达已达 50 人，请改用生成草稿。".into());
+            return Err("本机今日触达已达 50 条，请改用生成草稿。".into());
         }
     }
     // Legacy scripts dispatch their own queue as soon as a single search ends.
@@ -667,24 +656,12 @@ fn start_tasks(
                 }
             }
             Err(error) => {
-                // The UI matches known errors exactly. A nickname prefix masks
-                // an account lock as an unknown launch outcome.
                 if form.input.accounts.len() == 1 {
                     return Err(error);
                 }
-                let name: Option<String> = jobs::scalar(db, "SELECT nickname FROM platform_accounts WHERE id=?", [id])
-                    .optional()
-                    .map_err(|_| STORE)?
-                    .flatten();
-                failures.push(format!(
-                    "{}：{error}",
-                    name.as_deref().unwrap_or("平台账号")
-                ));
+                failures.push(error);
             }
         }
-    }
-    if tasks.is_empty() {
-        return Err(failures.join("；"));
     }
     Ok(json!({"tasks":tasks,"failures":failures}))
 }
@@ -785,17 +762,16 @@ pub(super) fn dispatch(
                         params![schedule.id,id,at]).map_err(|_|STORE)?;
                     continue;
                 }
+                if platform_accounts::read(db, id)?.is_some_and(|policy| policy.paused) {
+                    db.execute("UPDATE schedule_runs SET state='skipped',reason=? WHERE schedule_id=? AND account_id=? AND planned_at=?",
+                        params![platform_accounts::PAUSED,schedule.id,id,at]).map_err(|_|STORE)?;
+                    continue;
+                }
                 if jobs::is_active(workers, id) && waiting {
                     continue;
                 }
-                let issue: Option<String> = jobs::scalar(db, "SELECT stage FROM jobs WHERE account_id=? ORDER BY id DESC LIMIT 1", [id])
-                    .optional()
-                    .map_err(|_| STORE)?;
-                let blocked = issue.as_ref().is_some_and(|stage| {
-                    stage.starts_with("平台要求验证")
-                        || stage.starts_with("登录已失效")
-                        || stage.starts_with("登录账号或会话")
-                });
+                let issue = latest_account_stage(db, id)?;
+                let blocked = matches!(account_state(issue.as_ref(), 1), "captcha" | "relogin");
                 if blocked || jobs::is_active(workers, id) {
                     db.execute("UPDATE schedule_runs SET state='skipped',reason=? WHERE schedule_id=? AND account_id=? AND planned_at=?",
                         params![if blocked{"平台账号需要处理"}else{"账号正忙"},schedule.id,id,at]).map_err(|_|STORE)?;
@@ -1000,13 +976,30 @@ fn observed_reads(reported: i64, stats: &Value) -> i64 {
     reported.max(filtered)
 }
 
+pub(super) fn latest_account_stage(db: &Connection, account: &str) -> Result<Option<(String, String)>, String> {
+    db.query_row("SELECT state,stage FROM jobs WHERE account_id=? ORDER BY id DESC LIMIT 1",
+        [account], |row| row.try_into()).optional().map_err(|_| STORE.into())
+}
+
+pub(super) fn account_state(latest: Option<&(String, String)>, verified: i64) -> &'static str {
+    match latest {
+        Some((state, _)) if matches!(state.as_str(), "running" | "stopping") => "running",
+        Some((_, stage)) if stage.starts_with("平台要求验证") => "captcha",
+        Some((_, stage)) if stage.starts_with("登录已失效")
+            || stage.starts_with("登录账号或会话") || stage.starts_with("未能核验") => "relogin",
+        _ if verified == 0 => "unverified",
+        _ => "ok",
+    }
+}
+
 fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String> {
     let db = jobs::open(store)?;
     jobs::reconcile_closed(&db, store, workers)?;
     let now = Local::now();
     let mut status_by_job = HashMap::new();
     let mut counts_by_job = HashMap::<i64, i64>::new();
-    let mut today_by_account = HashMap::<String, i64>::new();
+    let day = platform_accounts::beijing_day(now.with_timezone(&Utc));
+    let today_by_account = platform_accounts::today_saved(&db, day)?;
     let mut tasks = Vec::new();
     let mut leads = Vec::new();
     let mut jobs_by_id = HashMap::new();
@@ -1119,7 +1112,6 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
         .prepare("SELECT rowid,job,name,comment,profile,source,comment_id,published,detail,archive,subject,local_reply,workflow_pending,json_extract(local_path,'$.parent'),json_extract(local_path,'$.root') FROM leads ORDER BY rowid DESC")
         .map_err(|_| STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
-    let today = today_start(now);
     while let Some(r) = rows.next().map_err(|_| STORE)? {
         let job: i64 = r.get(1).map_err(|_| STORE)?;
         let Some((account, created, index, mode, source, platform, finished)) =
@@ -1131,9 +1123,6 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
         *saved += 1;
         if let Some(index) = index {
             tasks[*index]["saved"] = json!(saved);
-        }
-        if *created >= today {
-            *today_by_account.entry(account.clone()).or_default() += 1;
         }
         let detail: Option<Value> = r
             .get::<_, Option<String>>(8)
@@ -1180,29 +1169,21 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
           "entry":detail.as_ref().and_then(|v| v["searchTerm"].as_str()).unwrap_or(source),"mode":mode,
           "account":account,"task":job,"at":observed}));
     }
-    let mut stmt=db.prepare("SELECT id,platform,nickname,remark,cap,verified_at,removed FROM platform_accounts ORDER BY position,rowid").map_err(|_|STORE)?;
+    let mut stmt=db.prepare("SELECT id,platform,nickname,remark,cap,verified_at,removed,owner FROM platform_accounts ORDER BY position,rowid").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     let mut accounts = Vec::new();
     while let Some(r) = rows.next().map_err(|_| STORE)? {
-        let (id, platform, name, remark, cap, verified, removed):
-            (String, String, Option<String>, String, u16, i64, bool) = r.try_into().map_err(|_| STORE)?;
-        let today = today_by_account.get(&id).copied().unwrap_or(0);
-        let state = match latest.get(&id) {
-            Some((state, _)) if state == "running" => "running",
-            Some((_, stage)) if stage.starts_with("平台要求验证") => "captcha",
-            Some((_, stage))
-                if stage.starts_with("登录已失效")
-                    || stage.starts_with("登录账号或会话")
-                    || stage.starts_with("未能核验") =>
-            {
-                "relogin"
-            }
-            _ if verified == 0 => "unverified",
-            _ => "ok",
-        };
+        let (id, platform, name, remark, cap, verified, removed, owner):
+            (String, String, Option<String>, String, u16, i64, bool, Option<String>) = r.try_into().map_err(|_| STORE)?;
+        let today = owner.and_then(|owner| today_by_account.get(&(platform.clone(), owner)).copied()).unwrap_or(0);
+        let state = account_state(latest.get(&id), verified);
+        let policy = platform_accounts::read(&db, &id)?.map(|policy| -> Result<Value, String> {
+            Ok(json!({"paused":policy.paused,"reason":policy.reason,"limits":policy.limits,
+                "used":platform_accounts::usage(&db, day, today, Some(&policy.id))?}))
+        }).transpose()?;
         let idx = accounts.len();
         accounts.push(json!({"id":id,"platform":platform,"name":name.unwrap_or_else(|| match platform.as_str() {"douyin"=>"待核验抖音账号".into(),"xhs"=>"待核验小红书账号".into(),_=>"待核验快手账号".into()}),
-            "browse":jobs::browse::current(workers, &id)?,"loginStage":login_stages.get(&id),"remark":remark,"handle":"","state":state,"verified":verified*1000,"today":today,"cap":cap,"color":idx%7,"removed":removed}));
+            "browse":jobs::browse::current(workers, &id)?,"loginStage":login_stages.get(&id),"remark":remark,"handle":"","state":state,"verified":verified*1000,"today":today,"cap":cap,"color":idx%7,"removed":removed,"policy":policy}));
     }
     let mut stmt=db.prepare("SELECT schedule_id,account_id,planned_at,state,reason,job FROM schedule_runs ORDER BY abs(planned_at) DESC LIMIT 300").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
@@ -1254,6 +1235,25 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capacity_uses_the_stricter_account_limit_including_zero() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE platform_accounts(id TEXT, platform TEXT, cap INTEGER, removed INTEGER, owner TEXT);
+            CREATE TABLE jobs(id INTEGER, account_id TEXT, platform TEXT, owner TEXT, created INTEGER);
+            CREATE TABLE leads(job INTEGER, detail TEXT);
+            CREATE TABLE platform_account_policies(account_id TEXT PRIMARY KEY, server_id TEXT, paused INTEGER, reason TEXT,
+                lead INTEGER, comment INTEGER, message INTEGER, interval_min INTEGER, interval_max INTEGER, revision INTEGER);
+            INSERT INTO platform_accounts VALUES('local','douyin',12,0,'owner');
+            INSERT INTO platform_account_policies VALUES('local','server',0,'',5,50,50,50,100,1);
+            INSERT INTO jobs VALUES(1,'local','douyin','owner',unixepoch());
+            INSERT INTO leads VALUES(1,NULL);").unwrap();
+        assert_eq!(capacity(&db, "local"), Ok(4));
+        db.execute("UPDATE platform_accounts SET cap=2", []).unwrap();
+        assert_eq!(capacity(&db, "local"), Ok(1));
+        db.execute("UPDATE platform_account_policies SET lead=0", []).unwrap();
+        assert_eq!(capacity(&db, "local"), Err("该账号今日不允许采集线索。".into()));
+    }
 
     #[test]
     fn profile_roundtrips_through_form_schedule_and_task() {

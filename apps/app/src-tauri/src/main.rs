@@ -3,6 +3,7 @@
 mod ai;
 mod archive;
 mod jobs;
+mod platform_accounts;
 mod session;
 mod workspace;
 
