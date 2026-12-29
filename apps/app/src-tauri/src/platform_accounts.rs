@@ -228,6 +228,7 @@ fn save_response(
             interval_min=excluded.interval_min,interval_max=excluded.interval_max,revision=excluded.revision",
             params![account,policy.id,policy.paused,policy.reason,limits.lead,limits.comment,limits.message,
                 limits.interval_min,limits.interval_max,policy.revision]).map_err(|_| STORE)?;
+        jobs::confirm_renewal_stop(&tx, account, policy.paused).map_err(|_| STORE)?;
     }
     tx.commit().map_err(|_| STORE)?;
     Ok(matched)
@@ -359,6 +360,9 @@ mod tests {
     fn policy_requires_a_current_match_and_stores_paused_before_rejecting_launch() {
         let db = Connection::open_in_memory().unwrap();
         migrate(&db).unwrap();
+        db.execute_batch("CREATE TABLE jobs(id INTEGER PRIMARY KEY, account_id TEXT, state TEXT, stage TEXT, renewal_stop INTEGER);
+            INSERT INTO jobs VALUES (1,'local','stopped','任务续期未获确认，已停止',0),
+                                    (2,'local','stopped','任务续期未获确认，已停止',0);").unwrap();
         let local = "local".to_owned();
         let batch = [AccountRow {
             id: local.clone(),
@@ -385,12 +389,17 @@ mod tests {
         response["revision"] = json!(2);
         assert!(save_response(&db, &batch, json!([response, response])).is_err());
         assert!(!read(&db, &local).unwrap().unwrap().paused);
+        db.execute("UPDATE jobs SET renewal_stop=1 WHERE id=1", []).unwrap();
         let updated = save_response(&db, &batch, json!([response])).unwrap();
         assert_eq!(
             check_required(&updated, std::slice::from_ref(&local)),
             Err(PAUSED.into())
         );
         assert_eq!(read(&db, &local).unwrap().unwrap().reason, "管理员停用测试");
+        let stage: String = jobs::scalar(&db, "SELECT stage FROM jobs WHERE id=1 AND state='stopped'", []).unwrap();
+        assert_eq!(stage, PAUSED);
+        let unrelated: String = jobs::scalar(&db, "SELECT stage FROM jobs WHERE id=2 AND state='stopped'", []).unwrap();
+        assert_eq!(unrelated, "任务续期未获确认，已停止");
     }
 
     #[test]

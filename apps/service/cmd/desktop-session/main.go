@@ -528,6 +528,11 @@ func (c *client) event(in command, reply fields) error {
 	if err != nil {
 		return err
 	}
+	if kind == "progress" && status.ID == job.ID && status.Attempt == job.Attempt &&
+		status.Seq == job.Seq && status.State == "stopping" {
+		reply["stopPending"] = true
+		return nil
+	}
 	if status.ID != job.ID || status.Attempt != job.Attempt || status.Seq != job.Seq+1 ||
 		(kind == "progress" && status.State != "running") || (kind != "progress" && (status.State != kind || status.Saved != in.Saved)) {
 		return invalid
