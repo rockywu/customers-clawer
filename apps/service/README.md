@@ -99,6 +99,18 @@ go build -o target/customers-clawer-control-dev ./cmd/control
 
 [脚本库](http://127.0.0.1:17839/admin/#programs)展示当前版本的 10 个入口。点击「查看代码」可展开依赖、查看函数正文和跳到入口。管理员通过 `GET /api/v2/admin/programs/{sha256}` 查阅代码。对照[客户端请求](http://127.0.0.1:17839/admin/#requests)中的签发摘要可以找回该次下发的代码。已下发只说明服务生成了成功响应，平台登录结果在桌面端查看。
 
+## 抖音私信监听授权
+
+桌面端先用现有 `douyin.verify` 脚本核对实际登录账号，再领取监听授权。以下接口使用与 `/api/v2/platform-accounts/sync` 相同的设备凭据、有效软件会话和获客授权：
+
+| 接口 | 输入 | 成功响应 |
+| --- | --- | --- |
+| `POST /api/v2/inbox/claim` | `{account}`，当前用户的抖音 A1 账号 ID | `{ticket, leaseMs}` |
+| `POST /api/v2/inbox/renew` | `{ticket}` | `{leaseMs}` |
+| `POST /api/v2/inbox/release` | `{ticket}` | `{ok:true}`，重复释放不报错 |
+
+同一平台账号跨软件用户独占，占用时返回 409 `inbox_in_use`，不透露占用方。同一软件用户在同一设备再领取会换发票据。每次租约最长 90 秒，且不超过获客授权截止时间；没有 330 秒总时长限制。账号不存在、不归当前用户或不是抖音，返回 404 `not_found`；账号停用返回 403 `account_paused`。票据过期、换发、非原会话或原设备、用户停用或会话撤销时不能续期。监听票据与核验票据不可互用，迟到的释放不会影响后来领取的租约。租约使用账号与票据的摘要索引，不进入客户端请求记录、中断日志或审计。
+
 ## 获客中断日志
 
 打开[中断日志](http://127.0.0.1:17839/admin/#interruptions)，查看最近接收的 200 条记录。可按任务号、轮次、软件账号、平台或事件代码筛选。详情显示脚本入口和版本、领取时间、接收时间、执行阶段及相对耗时、触发规则、检查结果和读写计数。若对应的脚本领取记录仍在最近 200 条请求内，可直接打开原始请求和代码。旧版只有最终状态的记录标为“旧版补传”。
@@ -270,7 +282,8 @@ clawer_post reply '{
 - 省略版本或指定 v3 时，`POST /api/analyze` 默认使用 `MiniMax-M3.1-Flash`。一次分析同一作品下的 1～1000 条评论。`id` 为唯一字符串，`candidate` 是正整数，同一人用相同编号。可选 `keywords` 最多 10 项，`replyLimit` 默认 20，范围 1～50。兼容 v3 手动筛选字段，显式传入时使用 `version: 3`、`complete: true`、`channel: "manual"`。
 - v3 返回 `plan.kind = "lead_selection"`，`plan.selections` 按意向排序，每人最多一条，包含 `commentId` 与 `reason`。无合适人选返回空数组。`intentScores.byCommentId` 按原评论 ID 给出 1 一般相关、2 明确咨询、3 询价或购买意向。
 - `POST /api/reply` 默认使用 `MiniMax-M4`。传入一条 `comment`，通过 `channel` 选择 `comment_reply` 公开回复或 `private_message` 私信，返回 `commentId`、`channel` 和 `text`。可用 `instruction` 指定脚本的回复要求。
-- 分析与回复均需非空 `persona` 对象及 `requestId`，可用 `model` 指定以上任一模型。请求体上限 128 KiB，单次上游超时 90 秒。模型会收到人设、作品文字和评论正文，分析还会附带候选编号、筛选词以及场景条件或 v3 数量限制。评论 ID、视频 ID 和 URL 由服务端保留。
-- `POST /api/receipt` 只查回执，使用相同 Bearer 凭据，提交 `op`（profile、search、analyze 或 reply）、`requestId` 和 `digest`（原始 JSON 请求体字节的 SHA-256 小写十六进制）。返回原 HTTP 状态和结果。处理中或摘要冲突返回 409，缺失或过期返回 404，任何情况下都不会发起模型调用。404 不能证明原请求未计费。详见[运行器的等待策略](../../docs/workflow/runtime.md#2026-12-19-ai-服务等待与人工继续)。
+- `POST /api/inbox-reply` 使用 `MiniMax-M4`，接收 `{requestId,instruction,messages}`。`instruction` 为 1～1000 字；`messages` 按时间从早到晚传入 1～20 条 `{role,text}`，每条 1～2000 字，总计不超过 8000 字。角色只能是 `customer` 或 `self`，最后一条须为 `customer`。不传昵称或平台编号，不记录请求正文。正常返回 `{text}`；模型仅返回 `[HANDOFF]` 时，接口返回 `{handoff:true}`。空白、多行或超过 100 字的输出返回 502 `invalid_model_output`，不重试，也不发送私信。
+- `/api/analyze` 和 `/api/reply` 均需非空 `persona` 对象及 `requestId`，可用 `model` 指定以上任一模型。模型接口请求体上限 128 KiB，单次上游超时 90 秒。分析和评论回复模型会收到人设、作品文字和评论正文，分析还会附带候选编号、筛选词以及场景条件或 v3 数量限制。评论 ID、视频 ID 和 URL 由服务端保留。
+- `POST /api/receipt` 只查回执，使用相同 Bearer 凭据，提交 `op`（`profile`、`search`、`analyze`、`reply` 或 `inbox-reply`）、`requestId` 和 `digest`（原始 JSON 请求体字节的 SHA-256 小写十六进制）。返回原 HTTP 状态和结果。处理中或摘要冲突返回 409，缺失或过期返回 404，任何情况下都不会发起模型调用。404 不能证明原请求未计费。详见[运行器的等待策略](../../docs/workflow/runtime.md#2026-12-19-ai-服务等待与人工继续)。
 - 同一接口内每次新操作使用新的 `requestId`，允许 1～128 个英文字母、数字和 `._:-`。同一进程保存已完成结果 15 分钟，重放时带有 `X-Idempotent-Replay: true`。同 ID 不同内容返回 409，同 ID 正在处理也返回 409。重启或到期会丢失记录，超时后请先核对上游用量。
 - 400 表示输入无效，401 表示本地令牌无效，413 表示请求过大，415 表示格式错误，429 表示限流或服务繁忙，502 表示上游拒绝或返回内容校验失败，504 表示模型调用结果不明。服务不会自动重试。

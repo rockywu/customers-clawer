@@ -148,20 +148,25 @@ func (s *Server) syncPlatformAccounts(w http.ResponseWriter, r *http.Request) {
 }
 
 func checkPlatformAccount(b *bolt.Bucket, userID, platform, id string) error {
-	if !validID(id) {
-		return missing
-	}
+	_, err := activePlatformAccount(b, userID, platform, id)
+	return err
+}
+
+func activePlatformAccount(b *bolt.Bucket, userID, platform, id string) (platformAccount, error) {
 	var row platformAccount
+	if !validID(id) {
+		return row, missing
+	}
 	if err := load(b, platformAccountPrefix+id, &row); err != nil {
-		return err
+		return row, err
 	}
 	if row.UserID != userID || row.Platform != platform {
-		return missing
+		return row, missing
 	}
 	if row.Paused {
-		return problem{403, "account_paused"}
+		return row, problem{403, "account_paused"}
 	}
-	return nil
+	return row, nil
 }
 
 func (limits platformAccountLimits) valid() bool {

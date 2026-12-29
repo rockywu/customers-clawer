@@ -44,6 +44,7 @@ func NewHandler(model *MiniMax, token string) http.Handler {
 	mux.HandleFunc("POST /api/search", s.handle)
 	mux.HandleFunc("POST /api/analyze", s.handle)
 	mux.HandleFunc("POST /api/reply", s.handle)
+	mux.HandleFunc("POST /api/inbox-reply", s.handle)
 	return mux
 }
 
@@ -115,6 +116,14 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 			}
 			return out, err
 		}
+	} else if r.URL.Path == "/api/inbox-reply" {
+		var req inboxReplyInput
+		if decodeStrict(body, &req) != nil {
+			failure(w, 400, "invalid_json")
+			return
+		}
+		id, payload = req.RequestID, req
+		work = func(ctx context.Context) (any, error) { return s.model.draftInboxReply(ctx, req.inboxReplyContext) }
 	} else {
 		var req struct {
 			ReplyInput
@@ -218,7 +227,7 @@ func (s *server) lookup(w http.ResponseWriter, body []byte) {
 		Digest string `json:"digest"`
 	}
 	if decodeStrict(body, &probe) != nil || !requestID.MatchString(probe.ID) ||
-		(probe.Op != "profile" && probe.Op != "analyze" && probe.Op != "search" && probe.Op != "reply") || len(probe.Digest) != 64 {
+		(probe.Op != "profile" && probe.Op != "analyze" && probe.Op != "search" && probe.Op != "reply" && probe.Op != "inbox-reply") || len(probe.Digest) != 64 {
 		failure(w, 400, "invalid_input")
 		return
 	}
