@@ -35,17 +35,21 @@ test('task details use the run configuration, clone without sending and confirm 
         detail:{score:2+index,scenario:ai.rules[index].condition,draft:ai.rules[index].examples,delivery,channel:'comment_reply',
           contentId:'same-video',receipt:index?'verified-receipt':''}
       }));
-      window.__TAURI_INTERNALS__ = {invoke:async(cmd,args) => {
-        if (cmd==='software_session') return {username:'demo',sessionId:'local'};
-        if (cmd==='snapshot') return {accounts:[account,{...account,id:'old',removed:true}],tasks:[task,interrupted,old],
-          schedules:[],runs:[],settings:{windows:1},leads:[...leads,...leads.map(l=>({...l,id:l.id+2,task:14,detail:{}}))],
-          draft:{source:'另一个草稿',accounts:[],channel:'manual'}};
-	if (cmd==='preview_profile') return { profile:{industry:'健身',version:1,minimum:60,clarity:80,description:'有意愿练习'},missing:[],advice:'' };
-        if (cmd!=='workspace_action') throw Error(cmd);
-        window.actions.push(args.action);
-        if (args.action.op==='restart_task' && !args.action.confirmed) return {replacement:'b'.repeat(64),remaining:3};
-        return {tasks:[15],failures:[]};
-      }};
+      window.__TAURI_INTERNALS__ = {
+        metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},
+        invoke:async(cmd,args) => {
+          if (cmd==='software_session') return {username:'demo',sessionId:'local'};
+          if (cmd==='snapshot') return {accounts:[account,{...account,id:'old',removed:true}],tasks:[task,interrupted,old],
+            schedules:[],runs:[],settings:{windows:1},leads:[...leads,...leads.map(l=>({...l,id:l.id+2,task:14,detail:{}}))],
+            draft:{source:'另一个草稿',accounts:[],channel:'manual'}};
+          if (cmd==='preview_profile') return {searchTerms:['塑型'],
+            profile:{industry:'健身',version:1,minimum:60,clarity:80,description:'有意愿练习'},missing:[],advice:''};
+          if (cmd!=='workspace_action') throw Error(cmd);
+          window.actions.push(args.action);
+          if (args.action.op==='restart_task' && !args.action.confirmed) return {replacement:'b'.repeat(64),remaining:3};
+          return {tasks:[15],failures:[]};
+        }
+      };
     });
     const url = baseUrl+'#/tasks';
     const dialog = page.getByRole('dialog');
@@ -65,6 +69,7 @@ test('task details use the run configuration, clone without sending and confirm 
       }
     };
     await page.goto(url);
+    assert.deepEqual(errors,[]);
     await page.getByText('#15',{exact:true}).click();
     await page.waitForURL('**/#/tasks/15');
     await detail.waitFor();
@@ -106,6 +111,7 @@ test('task details use the run configuration, clone without sending and confirm 
     assert.equal(start.op,'start');
     assert.deepEqual(start.form.accounts,['a']);
     assert.equal(start.form.source,'塑型');
+    assert.deepEqual(start.form.searchTerms,['塑型']);
     assert.equal(start.form.words,'');
     assert.equal(start.form.ai.keywords,'体验课');
     assert.equal(start.form.ai.send,false);
@@ -120,11 +126,11 @@ test('task details use the run configuration, clone without sending and confirm 
     await expand();
     assert.match(await details.innerText(),/设置 10 人/);
     assert.match(await details.innerText(),/明确咨询课费/);
+    assert.match(await details.innerText(),/塑型（AI 自动生成）/);
     await detailButton('克隆任务').click();
     await page.getByText('克隆任务 #14').waitFor();
-    await dialog.getByText('运行时由 AI 生成').waitFor();
-    await click('指定');
-    assert.equal(await dialog.getByLabel('找客关键词').inputValue(),'');
+    assert.equal(await dialog.getByLabel('搜索词 1',{exact:true}).inputValue(),'塑型');
+    assert.equal(await dialog.getByLabel('搜索词 2',{exact:true}).count(),0);
     assert.equal(await dialog.getByLabel('每个账号的目标线索数').inputValue(),'10');
     await dialog.getByRole('region',{name:'筛选标准'}).getByText('精准 · 最低 70 分').waitFor();
     await page.goto(url+'/14');

@@ -68,7 +68,10 @@ for (const scenario of cases) test(`leased worker leaves no workflow copy when $
     // worker, frame parser, signature check and engine run unmodified.
     await writeFile(join(runtime,'node_modules','playwright','package.json'),'{"type":"module","exports":"./index.js"}');
     await writeFile(join(runtime,'node_modules','playwright','index.js'),`
-      const page={url:()=> 'https://www.douyin.com/',context:()=>({cookies:async()=>[{name:'sessionid',value:'synthetic'}]})};
+      import {EventEmitter} from 'node:events';
+      const page=Object.assign(new EventEmitter(),{
+        url:()=> 'https://www.douyin.com/',context:()=>({cookies:async()=>[{name:'sessionid',value:'synthetic'}]})
+      });
       export const chromium={launchPersistentContext:async()=>({pages:()=>[page],on:()=>{},close:async()=>{}})};
     `);
     await writeFile(join(runtime,'workflow-platform.mjs'),`
@@ -87,18 +90,28 @@ for (const scenario of cases) test(`leased worker leaves no workflow copy when $
     `);
     const db = new DatabaseSync(join(store,'collection.sqlite'));
     db.exec(`CREATE TABLE jobs(id INTEGER PRIMARY KEY, platform TEXT, config TEXT, owner TEXT,
-      account_id TEXT,schedule_id TEXT,workflow_sha TEXT,root_job INTEGER,attempt_id TEXT,state TEXT,
+      account_id TEXT,schedule_id TEXT,workflow_sha TEXT,workflow_revision TEXT,root_job INTEGER,attempt_id TEXT,state TEXT,
       workflow_steps INTEGER DEFAULT 0,workflow_ms INTEGER DEFAULT 0,workflow_node TEXT,ai_wait TEXT,
-      stage TEXT,reads INTEGER DEFAULT 0,diagnostic TEXT,nickname TEXT,verified INTEGER DEFAULT 0);
+      stage TEXT,reads INTEGER DEFAULT 0,diagnostic TEXT,nickname TEXT,verified INTEGER DEFAULT 0,
+      comment_days INTEGER,comment_regions TEXT,video_ids TEXT,search_progress TEXT,search_cache TEXT,
+      skipped INTEGER NOT NULL DEFAULT 0,skip_reason TEXT,renewal_stop INTEGER NOT NULL DEFAULT 0,
+      keyword_stats_ack TEXT,keyword_stats_final INTEGER NOT NULL DEFAULT 1,keyword_stats_retry INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE platform_accounts(id TEXT,platform TEXT,owner TEXT,removed INTEGER,nickname TEXT,verified_at INTEGER);
+      CREATE TABLE platform_account_policies(account_id TEXT PRIMARY KEY,server_id TEXT NOT NULL,paused INTEGER NOT NULL,
+        reason TEXT NOT NULL,lead INTEGER NOT NULL,comment INTEGER NOT NULL,message INTEGER NOT NULL,
+        interval_min INTEGER NOT NULL,interval_max INTEGER NOT NULL,revision INTEGER NOT NULL);
+      CREATE TABLE keyword_entries(kind TEXT NOT NULL,platform TEXT NOT NULL,text TEXT NOT NULL,PRIMARY KEY(kind,platform,text));
+      CREATE TABLE workspace_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
       CREATE TABLE leads(job INTEGER,subject TEXT,name TEXT,comment TEXT,profile TEXT,source TEXT,comment_id TEXT,
-        published TEXT,detail TEXT,workflow_pending INTEGER DEFAULT 0,workflow_scenario INTEGER,
+        published TEXT,detail TEXT,local_path TEXT,workflow_pending INTEGER DEFAULT 0,workflow_scenario INTEGER NOT NULL DEFAULT 0,
         acquisition_attempt TEXT,PRIMARY KEY(job,subject));
+      CREATE TABLE deliveries(platform TEXT NOT NULL,owner TEXT NOT NULL,subject TEXT NOT NULL,job INTEGER NOT NULL,
+        PRIMARY KEY(platform,owner,subject));
       CREATE TABLE workflow_ai(job INTEGER,fingerprint TEXT,request_id TEXT,result TEXT,probe TEXT,PRIMARY KEY(job,fingerprint));
       INSERT INTO platform_accounts VALUES('legacy-douyin','douyin','owner',0,NULL,0);
       INSERT INTO leads(job,subject) VALUES(1,'prior-result');`);
-    db.prepare("INSERT INTO jobs(id,platform,config,owner,account_id,workflow_sha,attempt_id,state) VALUES(1,'douyin',?,'owner','legacy-douyin',?,'attempt','running')")
-      .run(config,sha256);
+    db.prepare("INSERT INTO jobs(id,platform,config,owner,account_id,workflow_sha,workflow_revision,attempt_id,state) VALUES(1,'douyin',?,'owner','legacy-douyin',?,?,'attempt','running')")
+      .run(config,sha256,packet.revision);
     db.close();
     const binary = join(staged,process.platform==='win32'?'node.exe':'node');
     const env = {...process.env,NODE_DISABLE_COMPILE_CACHE:'1'};
@@ -110,15 +123,16 @@ for (const scenario of cases) test(`leased worker leaves no workflow copy when $
     const body = scenario === 'tampered' ? {...packet,source:source+' '} : packet;
     child.stdin.write(JSON.stringify({op:'start',adding:false,leaseMs:11000,scriptVersion:5,scripts:body})+'\n');
     if (scenario !== 'tampered') {
-      let stage;
+      let verification;
       for (let attempt=0;attempt<100;attempt++) {
         const state = new DatabaseSync(join(store,'collection.sqlite'),{readOnly:true,timeout:2000});
-        stage = state.prepare('SELECT stage FROM jobs WHERE id=1').get().stage;
+        verification = state.prepare('SELECT stage,verified FROM jobs WHERE id=1').get();
         state.close();
-        if (stage === '已核验账号') break;
+        if (verification.verified === 1) break;
         await sleep(25);
       }
-      assert.equal(stage,'已核验账号',stderr);
+      assert.equal(verification.stage,'已核验账号 · 第 1 轮 · 搜索词 1/1',stderr);
+      assert.equal(verification.verified,1);
       await assertNoScript(store);
       if (scenario === 'stopped') child.stdin.write('stop\n');
       if (scenario === 'killed') child.kill('SIGKILL');
@@ -128,9 +142,11 @@ for (const scenario of cases) test(`leased worker leaves no workflow copy when $
     else assert.equal(code,0,stderr);
     assert.ok(!stderr.includes(marker));
     const final = new DatabaseSync(join(store,'collection.sqlite'),{readOnly:true,timeout:2000});
-    const state = final.prepare('SELECT state FROM jobs WHERE id=1').get().state;
+    const result = final.prepare("SELECT state,stage,json_extract(diagnostic,'$.code') AS code FROM jobs WHERE id=1").get();
     final.close();
-    assert.equal(state,({completed:'done',stopped:'stopped',killed:'running',tampered:'failed'})[scenario]);
+    assert.equal(result.state,({completed:'done',stopped:'stopped',killed:'running',tampered:'failed'})[scenario],result.stage);
+    if (scenario === 'tampered') assert.equal(result.code,'SCRIPT_INVALID');
+    if (scenario === 'stopped') assert.equal(result.code,'STOP');
     await assertNoScript(folder);
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) {
