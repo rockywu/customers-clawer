@@ -17,8 +17,10 @@ import { createInterface } from 'node:readline';
 import { loadProgram, type Program } from './program.js';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { chromium, type BrowserContext } from 'playwright';
+import type { BrowserContext } from 'playwright';
 import { PlatformRiskGuard } from './risk-guard.js';
+import { launchProfile } from './chrome-profile.js';
+import { recordOutbound, type Outbound } from './inbox-store.js';
 
 type AcquisitionPlatform = 'douyin' | 'kuaishou' | 'xhs';
 type AcquisitionMode = 'keyword' | 'peer' | 'live';
@@ -41,6 +43,11 @@ type Source = {
   content: { url: string; title: string; id: string; author_id?: string };
 };
 const [directory, job] = process.argv.slice(2);
+if (job === '--inbox') {
+  const { runInbox } = await import('./inbox.js');
+  const [, , local, accountId] = process.argv.slice(2);
+  await runInbox(directory,local,accountId);
+} else {
 const db = new DatabaseSync(join(directory, 'collection.sqlite'));
 db.exec('PRAGMA busy_timeout = 3000');
 const row = db
@@ -78,6 +85,7 @@ let browser: BrowserContext | undefined;
 let guard: PlatformRiskGuard | undefined;
 let closing: Promise<void> | undefined;
 let finishing = false;
+let outboundIndexFailed = false;
 let preview: ReturnType<typeof taskPreview> | undefined;
 function closeBrowser() {
   if (browser) closing ??= browser.close();
@@ -241,19 +249,7 @@ async function run() {
     : join(directory, 'profiles', platform, account);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
   report('正在启动 Chrome');
-  browser = await chromium
-    .launchPersistentContext(profile, {
-      channel: 'chrome',
-      ...(frame.browse && frame.browse.mode !== 'profile' ? {serviceWorkers:'block' as const} : {}),
-      headless: false,
-      chromiumSandbox: true,
-      ignoreDefaultArgs: ['--use-mock-keychain', '--password-store=basic'],
-      args: ['--no-first-run', '--no-default-browser-check', '--disable-sync'],
-      // Keep Chrome's native scale. A fixed viewport defaults to DPR 1 and
-      // misroutes clicks on embedded verification frames on Retina displays.
-      viewport: null,
-      timeout: 30000,
-    })
+  browser = await launchProfile(profile, !!frame.browse && frame.browse.mode !== 'profile')
     .catch(() => {
       throw Error('CHROME');
     });
@@ -682,6 +678,16 @@ async function run() {
       drainedSource,
       pendingDrafts: () => !!db.prepare('SELECT 1 FROM leads WHERE job=? AND workflow_pending=1').get(job),
       reserve,
+      recordOutbound(event: Outbound) {
+        if (platform !== 'douyin' || task?.channel !== 'private_message' || !task.ai.send) throw Error('INVALID_JOB');
+        try {
+          const policy = db.prepare('SELECT server_id FROM platform_account_policies WHERE account_id=?').get(account);
+          if (typeof policy?.server_id !== 'string') throw Error('ACCOUNT_POLICY_MISSING');
+          recordOutbound(db, policy.server_id, event);
+        } catch {
+          outboundIndexFailed = true;
+        }
+      },
       verify(candidate: Candidate, receipt: string) {
         verify(candidate, receipt);
         lastReceipt = performance.now();
@@ -926,6 +932,7 @@ try {
   await run();
   signal.throwIfAborted();
   if (replyBlocked) message = task?.ai.send ? '采集已完成，部分回复被拦截，剩余草稿未发送' : '已完成，部分回复被拦截';
+  if (outboundIndexFailed) message += '，部分主动私信索引未保存';
   if (browsing) message = lastStage.startsWith('链接已回填') ? '链接已回填' : '浏览已结束';
 } catch (err) {
   const reason = signal.reason ?? err;
@@ -992,4 +999,5 @@ try {
   clearTimeout(lease);
   messages.close();
   process.stdin.destroy();
+}
 }

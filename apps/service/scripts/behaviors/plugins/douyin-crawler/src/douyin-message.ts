@@ -1,3 +1,6 @@
+import { sendRejection, type SendRejection } from 'playwright-tools/runtime';
+import { isDouyinDirectConversation } from './douyin-inbox-entry.js';
+
 /** Platform int64 values are never rounded through JavaScript Number. */
 export function douyinId(value: unknown): string {
   if (typeof value === 'string' && /^[0-9]{1,24}$/.test(value)) return value;
@@ -70,8 +73,6 @@ function douyinTimestamp(value: unknown): string | null {
     ? new Date(milliseconds).toISOString()
     : null;
 }
-import { sendRejection, type SendRejection } from 'playwright-tools/runtime';
-
 export interface DouyinMessage {
   conversationId: string;
   serverId: string;
@@ -80,14 +81,14 @@ export interface DouyinMessage {
   peer: string;
   direction: 'in' | 'out';
   type: 'text' | 'unknown';
+  kind?: string;
   text: string;
   timestamp: string | null;
   historical?: boolean;
   rejection?: SendRejection;
   debugMedia?: { kind: 'image' | 'video'; url: string | null };
 }
-/** Local debug presentation, adapted from the supplied douyin-im media decoder. */
-function debugMedia(content: unknown, type: number): DouyinMessage['debugMedia'] {
+function mediaKind(content: unknown, type: number) {
   const row = object(content),
     aweType = Number(row.aweType ?? row.awe_type);
   const image =
@@ -98,7 +99,13 @@ function debugMedia(content: unknown, type: number): DouyinMessage['debugMedia']
     !image &&
     ([8, 15, 30].includes(type) ||
       !!(row.itemId || row.aweme_id || row.awemeId || row.video || row.video_id));
-  if (!image && !video) return undefined;
+  return image ? 'image' : video ? 'video' : undefined;
+}
+/** Local debug presentation, adapted from the supplied douyin-im media decoder. */
+function debugMedia(content: unknown, type: number): DouyinMessage['debugMedia'] {
+  const kind = mediaKind(content,type);
+  if (!kind) return undefined;
+  const row = object(content), image = kind === 'image', video = kind === 'video';
   const safeUrl = (value: string): string | null => {
     try {
       const parsed = new URL(value);
@@ -159,12 +166,13 @@ function debugMedia(content: unknown, type: number): DouyinMessage['debugMedia']
     if (url) break;
   }
   if (image) url ??= find(row);
-  return { kind: image ? 'image' : 'video', url };
+  return { kind, url };
 }
 export function douyinMessages(
   raw: unknown,
   self: string,
   rejected?: (reason: string) => void,
+  inbox = false,
 ): DouyinMessage[] {
   const reject = (reason: string): [] => {
     rejected?.(reason);
@@ -190,7 +198,7 @@ export function douyinMessages(
       })
     : null;
   const rows = Array.isArray(raw) ? raw : historyRows ? historyRows : [notify.message ?? raw];
-  return rows.flatMap((value) => {
+  return rows.flatMap<DouyinMessage>((value) => {
     const row = object(value);
     const conversationId = string(row.conversationId ?? row.conversation_id);
     const members = conversationId.split(':');
@@ -200,9 +208,11 @@ export function douyinMessages(
       right = members[3]!;
     if ((left === self) === (right === self)) return reject('self_membership');
     const peer = left === self ? right : left;
+    if (inbox && !isDouyinDirectConversation(conversationId, self, peer)) return reject('not_direct');
     const sender = douyinId(row.sender);
     if (sender !== self && sender !== peer) return reject('sender_membership');
-    const serverId = douyinId(row.serverId ?? row.server_id ?? row.message_id);
+    const suppliedId = douyinId(row.serverId ?? row.server_id ?? row.message_id);
+    const serverId = inbox && !/^[1-9]\d{0,23}$/.test(suppliedId) ? '' : suppliedId;
     const ext = object(row.ext);
     const clientId = string(ext['s:client_message_id'] ?? row.clientId ?? row.client_id);
     if ((!serverId && !clientId) || clientId.length > 256) return reject('message_identity');
@@ -210,6 +220,20 @@ export function douyinMessages(
     const inner = object(outer).content;
     const content = inner === undefined ? outer : json(inner);
     const messageText = typeof content === 'string' ? content : object(content).text;
+    if (inbox) {
+      const types = [row.type,row.messageType,row.message_type].filter(value => value != null);
+      const textType = types.length > 0 && types.every(value => value === 7 || value === '7');
+      const media = mediaKind(content,NaN) ?? mediaKind(outer,NaN) ??
+        types.map(value => mediaKind(undefined,typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN)).find(Boolean);
+      const knownText = textType && !media &&
+        typeof messageText === 'string' && !!messageText.trim() && messageText.length <= 2000;
+      const kind = knownText ? 'text' : media ??
+        (textType ? 'invalid_text' : 'unknown');
+      return [{conversationId, serverId, clientId, sender, peer, direction: sender === self ? 'out' : 'in',
+        type: knownText ? 'text' : 'unknown', kind, text: knownText ? messageText : '',
+        timestamp: douyinTimestamp(row.createdAt ?? row.created_at ?? row.create_time),
+        ...(historyRows ? {historical:true} : {})}];
+    }
     const messageType = Number(row.type ?? row.message_type);
     const media = debugMedia(content, Number(row.type ?? row.messageType ?? row.message_type));
     const knownText =
@@ -235,6 +259,10 @@ export function douyinMessages(
       },
     ];
   });
+}
+
+export function inboxMessages(raw: unknown, self: string, rejected?: (reason: string) => void) {
+  return douyinMessages(raw, self, rejected, true);
 }
 export interface DouyinPeer {
   uid: string;
