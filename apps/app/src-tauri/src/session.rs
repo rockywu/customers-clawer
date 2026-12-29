@@ -4,13 +4,14 @@ use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader, Write},
     process::{Child, ChildStdout, Command, Stdio},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{atomic::{AtomicBool, AtomicU8, Ordering}, Arc, Mutex, MutexGuard},
     time::{Duration, Instant, SystemTime},
 };
 use tauri::{AppHandle, Manager, State};
 
-const LINK: &str = "无法连接桌面授权组件，请检查设备配置。";
-const LOCKED: &str = "软件会话已失效，请重新登录。";
+pub(crate) const LINK: &str = "无法连接桌面授权组件，请检查设备配置。";
+pub(crate) const UNAVAILABLE: &str = "无法连接本地授权服务，请检查服务状态。";
+pub(crate) const LOCKED: &str = "软件会话已失效，请重新登录。";
 
 pub struct Pipe {
     child: Child,
@@ -70,23 +71,40 @@ pub struct Identity {
     session_id: String,
     script_version: Option<i64>,
 }
+#[derive(Clone)]
 pub struct Connected {
     identity: Identity,
+    user: String,
     pub xhs_peer: bool,
     pub store: DraftStore,
     pub pipe: Transport,
+    pub(crate) policy_sync: Arc<Mutex<()>>,
     last: Instant,
     wall: SystemTime,
     remaining: Duration,
     release_checked: Instant,
+    closing: Arc<AtomicBool>,
+    work: Arc<Mutex<()>>,
 }
 impl Connected {
-    fn fresh(&self) -> bool {
-        let max = self.remaining.min(Duration::from_secs(25));
+    pub(crate) fn closing(&self) -> bool {
+        self.closing.load(Ordering::Acquire)
+    }
+    pub(crate) fn matches_session(&self, reply: &Value) -> bool {
+        reply["userId"].as_str() == Some(self.user.as_str()) && reply["sessionId"].as_str() == Some(self.identity.session_id.as_str())
+    }
+    pub(crate) fn matches_reply(&self, reply: &Value) -> bool {
+        self.matches_session(reply) && remaining(reply).is_ok()
+    }
+    fn valid_for(&self, max: Duration) -> bool {
+        let max = self.remaining.min(max);
         self.last.elapsed() < max && self.wall.elapsed().is_ok_and(|elapsed| elapsed < max)
     }
+    fn fresh(&self) -> bool {
+        !self.closing() && self.valid_for(Duration::from_secs(25))
+    }
     fn check(&mut self) -> Result<(), String> {
-        if !self.fresh() {
+        if self.closing() || !self.valid_for(self.remaining) {
             return Err(LOCKED.into());
         }
         let start = Instant::now();
@@ -119,7 +137,7 @@ fn remaining(reply: &Value) -> Result<Duration, String> {
     Ok(Duration::from_secs(seconds - 1))
 }
 #[derive(Default)]
-pub struct Account(Mutex<Option<Connected>>);
+pub struct Account(Mutex<Option<Connected>>, AtomicU8);
 impl Account {
     fn lock(&self) -> Result<MutexGuard<'_, Option<Connected>>, String> {
         self.0.lock().map_err(|_| LOCKED.into())
@@ -136,6 +154,16 @@ impl Account {
             .ok_or(LOCKED)?;
         run(live)
     }
+    fn snapshot(&self, session_id: Option<&str>) -> Result<Connected, String> {
+        self.lock()?.as_ref().filter(|live| live.fresh() && session_id.is_none_or(|id| live.identity.session_id == id))
+            .cloned().ok_or(LOCKED.into())
+    }
+    pub(crate) fn workspace<T>(&self, session_id: Option<&str>, run: impl FnOnce(&Connected) -> Result<T, String>) -> Result<T, String> {
+        let candidate = self.snapshot(session_id)?;
+        let _work = candidate.work.lock().map_err(|_| LOCKED)?;
+        let current = self.snapshot(Some(&candidate.identity.session_id))?;
+        run(&current)
+    }
 }
 
 #[derive(Deserialize)]
@@ -148,7 +176,7 @@ pub struct Login {
 fn connect(app: &AppHandle, input: Login) -> Result<Identity, String> {
     let account = app.state::<Account>();
     let mut state = account.lock()?;
-    if state.is_some() || !app.state::<jobs::Workers>().idle() {
+    if account.1.load(Ordering::Acquire) != 0 || state.is_some() || !app.state::<jobs::Workers>().idle() {
         return Err("请等待上一会话停止后重新登录。".into());
     }
     let mut pipe = Pipe::start(app)?;
@@ -175,14 +203,21 @@ fn connect(app: &AppHandle, input: Login) -> Result<Identity, String> {
     let current = Connected {
         xhs_peer,
         identity: identity.clone(),
+        user: user.into(),
         store: DraftStore(root),
         pipe,
+        policy_sync: Arc::new(Mutex::new(())),
         last: start,
         wall,
         remaining: remaining(&reply)?,
         release_checked: Instant::now(),
+        closing: Arc::new(AtomicBool::new(false)),
+        work: Arc::new(Mutex::new(())),
     };
     if jobs::open(&current.store).and_then(|db| {
+        let workers = app.state::<jobs::Workers>();
+        jobs::reconcile_closed(&db, &current.store, &workers)?;
+        workers.1.reset(&db)?;
         let policies = platform_accounts::sync_all(&current, &db);
         let _ = super::keywords::sync(&current.pipe, &db);
         policies
@@ -206,31 +241,71 @@ pub async fn software_session(account: State<'_, Account>) -> Result<Option<Iden
         .filter(|s| s.fresh())
         .map(|s| s.identity.clone()))
 }
-fn disconnect(app: &AppHandle, connected: Connected) {
+fn disconnect(app: &AppHandle, id: Option<&str>) -> Result<(), String> {
+    let account = app.state::<Account>();
+    let Some(connected) = account.lock()?.as_ref().filter(|live| id.is_none_or(|id| live.identity.session_id == id)).cloned() else {
+        return Ok(());
+    };
+    connected.closing.store(true, Ordering::Release);
+    let _work = connected.work.lock().map_err(|_| LOCKED)?;
+    if account.lock()?.as_ref().is_none_or(|live| live.identity.session_id != connected.identity.session_id) {
+        return Ok(());
+    }
     jobs::preview::close(app);
-    app.state::<jobs::Workers>().interrupt();
+    let workers = app.state::<jobs::Workers>();
+    workers.interrupt();
+    let stopped = workers.1.stop_all(jobs::inbox::STOP_WAIT);
     if send(&connected.pipe, json!({"op":"logout"})).is_err() {
         eprintln!("Session ended locally; remote logout could not be confirmed.");
     }
+    account.lock()?.take();
+    stopped
 }
 #[tauri::command]
 pub async fn software_logout(
     app: AppHandle,
-    account: State<'_, Account>,
     session_id: String,
 ) -> Result<(), String> {
-    let mut state = account.lock()?;
-    if state
-        .as_ref()
-        .is_some_and(|s| s.identity.session_id == session_id)
-    {
-        if let Some(live) = state.take() {
-            disconnect(&app, live)
+    tauri::async_runtime::spawn_blocking(move || disconnect(&app, Some(&session_id)))
+        .await.map_err(|_| LOCKED)?
+}
+
+pub(crate) fn exit_requested(app: &AppHandle, code: Option<i32>, api: &tauri::ExitRequestApi) {
+    let account = app.state::<Account>();
+    if account.1.load(Ordering::Acquire) == 2 { return; }
+    api.prevent_exit();
+    if account.1.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_err() { return; }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if disconnect(&app, None).is_err() {
+            eprintln!("{}", jobs::inbox::HANDOFF_TIMEOUT);
         }
-    }
-    Ok(())
+        app.state::<Account>().1.store(2, Ordering::Release);
+        app.exit(code.unwrap_or(0));
+    });
 }
 pub fn start(app: AppHandle) {
+    let dispatcher = app.clone();
+    std::thread::spawn(move || {
+        let mut dispatch_at = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let _ = dispatcher.state::<Account>().workspace(None, |current| {
+                let workers = dispatcher.state::<jobs::Workers>();
+                let db = jobs::open(&current.store)?;
+                if Instant::now() >= dispatch_at {
+                    dispatch_at = Instant::now() + Duration::from_secs(5);
+                    if super::workspace::dispatch(&dispatcher, current, &workers, &db).is_err() {
+                        eprintln!("本机定时任务检查失败。");
+                    }
+                }
+                if jobs::inbox::reconcile(&dispatcher, current, &workers, &db).is_err() {
+                    eprintln!("inbox: interrupted");
+                }
+                Ok(())
+            });
+        }
+    });
     std::thread::spawn(move || {
         // Development launcher can supply credentials once over an inherited pipe.
         #[cfg(debug_assertions)]
@@ -251,10 +326,22 @@ pub fn start(app: AppHandle) {
                 return;
             };
             if let Some(current) = state.as_mut() {
-                if current.check().is_err() {
-                    if let Some(old) = state.take() {
-                        disconnect(&app, old)
+                if current.closing() {
+                    if app.state::<jobs::Workers>().1.idle() {
+                        let id = current.identity.session_id.clone();
+                        drop(state);
+                        let _ = disconnect(&app, Some(&id));
                     }
+                    continue;
+                }
+                if let Err(error) = current.check() {
+                    if error == UNAVAILABLE && current.valid_for(current.remaining) {
+                        app.state::<jobs::Workers>().interrupt();
+                        continue;
+                    }
+                    let id = current.identity.session_id.clone();
+                    drop(state);
+                    if disconnect(&app, Some(&id)).is_err() { eprintln!("{}", jobs::inbox::HANDOFF_TIMEOUT); }
                 } else {
                     let workers = app.state::<jobs::Workers>();
                     let db = jobs::open(&current.store);
@@ -279,9 +366,6 @@ pub fn start(app: AppHandle) {
                     }
                     if jobs::sync_deletion(current, &db).is_err() {
                         eprintln!("任务删除尚未确认，稍后重试。");
-                    }
-                    if super::workspace::dispatch(&app, current, &workers, &db).is_err() {
-                        eprintln!("本机定时任务检查失败。");
                     }
                 }
             }

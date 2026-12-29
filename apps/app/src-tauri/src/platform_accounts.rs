@@ -27,7 +27,7 @@ pub(super) struct Policy {
     pub paused: bool,
     pub reason: String,
     pub limits: Limits,
-    revision: u64,
+    pub(super) revision: u64,
 }
 
 pub(super) fn migrate(db: &Connection) -> Result<(), String> {
@@ -239,6 +239,7 @@ fn sync(
     db: &Connection,
     selected: Option<&[String]>,
 ) -> Result<HashMap<String, Policy>, String> {
+    let _serial = current.policy_sync.lock().map_err(|_| SYNC)?;
     let tx = db.unchecked_transaction().map_err(|_| STORE)?;
     let accounts = {
         let mut stmt = tx
@@ -318,7 +319,11 @@ fn sync(
             json!({"op":"sync_accounts","accounts":records}),
         )
         .map_err(|_| SYNC)?;
-        applied.extend(save_response(db, batch, reply["accounts"].take())?);
+        let batch = save_response(db, batch, reply["accounts"].take())?;
+        for policy in batch.values().filter(|policy| !policy.paused) {
+            jobs::inbox::confirm_enabled(db, &policy.id)?;
+        }
+        applied.extend(batch);
     }
     if selected.is_none() && applied.len() != accounts.len() {
         return Err(MISSING.into());

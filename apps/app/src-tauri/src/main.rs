@@ -185,6 +185,7 @@ impl Draft {
     }
 }
 
+#[derive(Clone)]
 struct DraftStore(PathBuf);
 
 impl DraftStore {
@@ -270,8 +271,11 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
-                jobs::preview::close(window.app_handle());
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    window.app_handle().exit(0);
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -285,11 +289,18 @@ fn main() {
             jobs::preview::preview_window,
             jobs::preview::preview_read,
             jobs::preview::preview_frames,
+            jobs::inbox::inbox_settings_read,
+            jobs::inbox::inbox_settings_save,
             workspace::snapshot,
             workspace::workspace_action
         ])
-        .run(tauri::generate_context!())
-        .expect("无法启动 Customers Clawer");
+        .build(tauri::generate_context!())
+        .expect("无法启动 Customers Clawer")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
+                session::exit_requested(app, code, &api);
+            }
+        });
 }
 
 #[cfg(test)]

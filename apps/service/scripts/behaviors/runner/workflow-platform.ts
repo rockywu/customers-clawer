@@ -1,4 +1,5 @@
 export { chooseDouyinTarget } from './douyin-target-picker.js';
+export { DouyinChatPage, inboxMessages, inboxHistoryResult } from 'douyin-crawler';
 import { xhsPeer } from './xhs-peer.js';
 import { crawlers } from './platforms.mjs';
 import { observeLiveOwner } from './kuaishou-live-owner.js';

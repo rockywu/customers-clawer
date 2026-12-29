@@ -37,6 +37,8 @@ export type Host = {
   draft(candidate: Candidate, text: string): Promise<void>;
   reserve(candidate: Candidate, text: string): Promise<void>;
   verify(candidate: Candidate, receipt: string): void;
+  recordOutbound?(event: {conversationId: string; peer: string; clientId: string; serverId: string | null;
+    result: 'unknown' | 'confirmed' | 'rejected'}): void;
   submit(
     candidate: Candidate,
     source: SourcePath,

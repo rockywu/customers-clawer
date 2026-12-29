@@ -345,14 +345,14 @@ pub(super) enum Action {
 #[tauri::command]
 pub(super) async fn workspace_action(
     app: AppHandle,
-    account: State<'_, Account>,
-    workers: State<'_, Workers>,
     session_id: String,
     action: Action,
 ) -> Result<Value, String> {
-    account.access(&session_id, |current| {
-        perform(&app, current, &workers, action)
-    })
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Account>().workspace(Some(&session_id), |current| {
+            perform(&app, current, &app.state::<Workers>(), action)
+        })
+    }).await.map_err(|_| STORE)?
 }
 fn perform(
     app: &AppHandle,
@@ -414,6 +414,7 @@ fn perform(
             if jobs::is_active(workers, &id) {
                 return Err("请先停止该账号的任务。".into());
             }
+            workers.1.stop_one(&id)?;
             db.execute("UPDATE platform_accounts SET removed=1 WHERE id=?", [id])
                 .map_err(|_| STORE)?;
         }
@@ -691,6 +692,12 @@ fn due_at(schedule: &Schedule, account: &str, at: i64) -> i64 {
 }
 
 // Only the authenticated desktop process evaluates and dispatches persisted schedule rules.
+pub(crate) fn schedule_launch_failure(error: &str, waiting: bool) -> &'static str {
+    if error == jobs::inbox::HANDOFF_TIMEOUT { "failed" }
+    else if waiting && (error == "浏览器窗口已达到上限。" || error == jobs::BUSY) { "pending" }
+    else { "skipped" }
+}
+
 pub(super) fn dispatch(
     app: &AppHandle,
     current: &Connected,
@@ -741,6 +748,9 @@ pub(super) fn dispatch(
             eligible.sort_unstable_by_key(|(_, due)| *due);
             let latest = eligible.last().map(|(at, _)| *at);
             for (at, due) in eligible {
+                if current.closing() {
+                    return Ok(());
+                }
                 let late = clock - due;
                 let within = late < 60
                     || (schedule.missed == "catch_up"
@@ -797,9 +807,8 @@ pub(super) fn dispatch(
                         db.execute("UPDATE schedule_runs SET job=? WHERE schedule_id=? AND account_id=? AND planned_at=?",params![job,schedule.id,id,at]).map_err(|_|STORE)?;
                     }
                     Err(error) => {
-                        let retry = (error == "浏览器窗口已达到上限。" || error == jobs::BUSY) && waiting;
                         db.execute("UPDATE schedule_runs SET state=?,reason=? WHERE schedule_id=? AND account_id=? AND planned_at=?",
-                            params![if retry{"pending"}else{"skipped"},error,schedule.id,id,at]).map_err(|_|STORE)?;
+                            params![schedule_launch_failure(&error, waiting),error,schedule.id,id,at]).map_err(|_|STORE)?;
                     }
                 }
             }
@@ -1193,7 +1202,8 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
         }).transpose()?;
         let idx = accounts.len();
         accounts.push(json!({"id":id,"platform":platform,"name":name.unwrap_or_else(|| match platform.as_str() {"douyin"=>"待核验抖音账号".into(),"xhs"=>"待核验小红书账号".into(),_=>"待核验快手账号".into()}),
-            "browse":jobs::browse::current(workers, &id)?,"loginStage":login_stages.get(&id),"remark":remark,"handle":"","state":state,"verified":verified*1000,"today":today,"cap":cap,"color":idx%7,"removed":removed,"policy":policy}));
+            "browse":jobs::browse::current(workers, &id)?,"loginStage":login_stages.get(&id),"remark":remark,"handle":"","state":state,"verified":verified*1000,"today":today,"cap":cap,"color":idx%7,"removed":removed,"policy":policy,
+            "inbox":jobs::inbox::snapshot(&db, &id, platform=="douyin" && !removed && verified>0, now.timestamp_millis())?}));
     }
     let mut stmt=db.prepare("SELECT schedule_id,account_id,planned_at,state,reason,job FROM schedule_runs ORDER BY abs(planned_at) DESC LIMIT 300").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
@@ -1246,6 +1256,42 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a3_review_dispatch_does_not_consult_listener_verification() {
+        let source = include_str!("workspace.rs")
+            .split("pub(super) fn dispatch(")
+            .nth(1)
+            .unwrap();
+        let dispatch = source.split("\n}").next().unwrap();
+        assert!(!dispatch.contains("inbox::verification_blocked"));
+    }
+    #[test]
+    fn inbox_snapshot_only_exposes_state_and_counts() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().simple().to_string());
+        let store = DraftStore(root.clone());
+        let result = std::panic::catch_unwind(|| {
+            let db = jobs::open(&store).unwrap();
+            let local = "a".repeat(32);
+            let server = "b".repeat(32);
+            db.execute("INSERT INTO platform_accounts(id,platform,owner,verified_at) VALUES(?,'douyin','11',1)", [&local]).unwrap();
+            db.execute("INSERT INTO platform_account_policies VALUES(?,?,0,'',200,50,50,50,100,1)", params![local, server]).unwrap();
+            db.execute("INSERT INTO inbox_settings(account,settings,activation,activated_at,status,history,unmatched)
+                VALUES(?, '{\"mode\":\"draft\"}', 'first',1,'listening','partial',3)", [&server]).unwrap();
+            db.execute("INSERT INTO inbox_conversations(account,conversation,peer,sec_uid,gap,manual,other_until,wait_started_at,wait_until,manual_reason)
+                VALUES(?, 'private-conversation', 'private-peer', 'private-sec', 1, 1, NULL, 1, 2, 'keyword'),
+                      (?, 'other-conversation', 'other-peer', 'other-sec', 0, 0, 9999999999999, NULL, NULL, NULL)", params![server,server]).unwrap();
+            db.execute("INSERT INTO inbox_messages VALUES(?, 'private-conversation', 'private-message', 'in', 'text', 2, 'private-body', 'manual')", [&server]).unwrap();
+            db.execute("INSERT INTO inbox_drafts(account,conversation,last_server_id,version,state,body,model_request_id,reason,created_at)
+                VALUES(?, 'private-conversation', 'private-message', 1, 'obsolete', NULL, 'private-request', 'other_reply', 2)", [&server]).unwrap();
+            let snapshot = read_snapshot(&store, &Workers::default()).unwrap();
+            assert_eq!(snapshot["accounts"][0]["inbox"], json!({"status":"listening","history":"partial","unmatched":3,"manual":2,"gaps":1}));
+            assert_eq!(snapshot["tasks"], json!([]));
+            assert!(!snapshot.to_string().contains("private-"));
+        });
+        std::fs::remove_dir_all(root).unwrap();
+        result.unwrap();
+    }
 
     #[test]
     fn capacity_uses_the_stricter_account_limit_including_zero() {

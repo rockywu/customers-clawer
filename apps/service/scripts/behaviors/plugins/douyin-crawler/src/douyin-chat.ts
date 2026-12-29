@@ -20,10 +20,19 @@ import {
 } from 'playwright-tools/runtime';
 import {
   douyinMessages,
+  inboxMessages,
   douyinPeers,
   type DouyinMessage,
   type DouyinPeer,
 } from './douyin-message.js';
+
+type HistoryStatus = 'complete' | 'partial' | 'unavailable' | 'failed';
+
+export function inboxHistoryResult(status: HistoryStatus, positions: Record<string,string>, messages: DouyinMessage[]) {
+  const seen = new Set(messages.map(message => `${message.conversationId}/${message.serverId}`));
+  const coverage = Object.fromEntries(Object.entries(positions).map(([id, point]) => [id, seen.has(`${id}/${point}`)]));
+  return {status: status === 'complete' && Object.values(coverage).includes(false) ? 'partial' as const : status, coverage};
+}
 
 const openMessages =
   'div[data-e2e="something-button"] p:has-text("消息"), div[data-e2e="something-button"] p:has-text("私信")';
@@ -272,6 +281,7 @@ export class DouyinChatPage {
     private diagnostics?: DouyinChatDiagnostics,
     private readiness?: DouyinChatReadiness,
     private recordRoster?: (fields: Record<string, string | number | boolean | null>) => void,
+    private readonly inboxCheck?: () => Promise<void>,
   ) {}
   private step<T>(phase: ChatPhase, operation: () => Promise<T>): Promise<T> {
     return this.diagnostics ? this.diagnostics.step(phase, operation) : operation();
@@ -819,7 +829,8 @@ export class DouyinChatPage {
         }
         this.countReceive('bridge');
         this.observeShape(raw);
-        const messages = douyinMessages(raw, this.self, (reason) => this.countReceive(reason));
+        const parse = this.inboxCheck ? inboxMessages : douyinMessages;
+        const messages = parse(raw, this.self, (reason) => this.countReceive(reason));
         this.countReceive('parsed', messages.length);
         this.countReceive(
           'parsedInbound',
@@ -1025,7 +1036,7 @@ export class DouyinChatPage {
         await flushPeers();
         if (synchronizeRoster) await this.loadRoster();
       }
-      if (synchronizeRoster) await this.syncHistory();
+      if (synchronizeRoster && !this.inboxCheck) await this.syncHistory();
       await this.step('document_remember', async () => {
         await this.rememberDocument();
         if (recipient) await this.verifyRecipientDocument(recipient.secUid);
@@ -1171,9 +1182,50 @@ export class DouyinChatPage {
       if (this.historyFlight === pending) this.historyFlight = null;
     }
   }
+  async syncInboxHistory(positions: Record<string, string>) {
+    if (!this.inboxCheck || this.mode !== 'smart') throw new Error('DOUYIN_HISTORY_INVALID');
+    const seen: DouyinMessage[] = [];
+    let status: HistoryStatus = this.rosterStatus === 'complete' ? 'complete' : 'partial';
+    let read = false;
+    const until = performance.now() + 30_000;
+    for (let offset = 0; offset < 10000; offset += 5) {
+      this.assert();
+      if (performance.now() >= until) { status = 'partial'; break; }
+      let result: {status: string; messages: unknown[]; more: boolean; partial?: boolean};
+      try {
+        result = await boundedOperation(this.page.evaluate(
+          `(${READ_DOUYIN_IM_HISTORY_SOURCE})(${JSON.stringify({stateName:this.state, offset, inbox:true})})`,
+        ), Math.max(1, until-performance.now()), 'DOUYIN_HISTORY_TIMEOUT', this.readiness?.signal) as typeof result;
+      } catch {
+        this.assert();
+        status = read ? 'partial' : 'failed';
+        break;
+      }
+      this.assert();
+      if (result.status !== 'supported' || !Array.isArray(result.messages) || result.messages.length > 500) {
+        status = read || result.status === 'limit' ? 'partial' : result.status === 'unavailable' ? 'unavailable' : 'failed';
+        break;
+      }
+      read = true;
+      if (result.partial) status = 'partial';
+      const messages = inboxMessages(result.messages, this.self, reason => {
+        if (!['not_direct','self_membership','conversation_shape'].includes(reason)) status = 'partial';
+      }).sort((left, right) => (left.timestamp ?? '').localeCompare(right.timestamp ?? ''));
+      for (const message of messages) {
+        message.historical = true;
+        if (Object.hasOwn(positions, message.conversationId) && positions[message.conversationId] === message.serverId)
+          seen.push({...message, text:''});
+      }
+      await this.capture(messages);
+      if (!result.more) break;
+    }
+    return inboxHistoryResult(status, positions, seen);
+  }
+
   private capture(messages: DouyinMessage[]): Promise<void> {
     const pending = this.captureTail.then(async () => {
       this.assert();
+      if (this.inboxCheck && messages.length) await this.inboxCheck();
       for (const message of messages) {
         for (const receipt of this.receipts) receipt(message);
         // Only server-issued IDs can prove acceptance. An unacknowledged SDK echo
@@ -1183,7 +1235,7 @@ export class DouyinChatPage {
           continue;
         }
         const key = `${message.conversationId}:${message.serverId}`;
-        if (this.seen.has(key)) {
+        if (!this.inboxCheck && this.seen.has(key)) {
           this.countReceive('duplicate');
           continue;
         }
@@ -1195,8 +1247,10 @@ export class DouyinChatPage {
           throw error;
         }
         this.assert();
-        this.seen.add(key);
-        if (this.seen.size > 2000) this.seen.delete(this.seen.values().next().value!);
+        if (!this.inboxCheck) {
+          this.seen.add(key);
+          if (this.seen.size > 2000) this.seen.delete(this.seen.values().next().value!);
+        }
       }
     });
     this.pending.add(pending);
@@ -1253,10 +1307,11 @@ export class DouyinChatPage {
     expiresAt: string;
     prepareEffect(): void | Promise<void>;
     verifyEffect(messageId: string): void | Promise<void>;
-    observeClient?(clientId: string, serverId: string | null): void;
+    observeClient?(clientId: string, serverId: string | null, conversationId?: string, rejected?: boolean): void;
     rejectEffect?(proof: SendRejection): void | Promise<void>;
     check?(): void;
   }): Promise<string> {
+    if (this.inboxCheck) throw new Error('DOUYIN_INBOX_READ_ONLY');
     return this.step('chat_send', () => this.sendInternal(options));
   }
   private async verifyInboxSelection(
@@ -1436,7 +1491,7 @@ export class DouyinChatPage {
           pendingClient = message.clientId;
           rejection = message.rejection ?? null;
           try {
-            options.observeClient?.(pendingClient, null);
+            options.observeClient?.(pendingClient, null, message.conversationId, !!rejection);
           } catch (error) {
             this.failure = error;
             resolveReceipt('');
@@ -1450,7 +1505,7 @@ export class DouyinChatPage {
             return;
           }
           try {
-            options.observeClient?.(pendingClient, message.serverId);
+            options.observeClient?.(pendingClient, message.serverId, message.conversationId);
             resolveReceipt(message.serverId);
           } catch (error) {
             this.failure = error;

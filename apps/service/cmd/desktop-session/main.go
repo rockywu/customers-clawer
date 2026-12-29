@@ -150,6 +150,9 @@ func (c *client) request(path string, body, out any) error {
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
+		if strings.HasPrefix(path, "/inbox/") {
+			return errors.New("network_interrupted")
+		}
 		return unavailable
 	}
 	defer res.Body.Close()
@@ -159,6 +162,10 @@ func (c *client) request(path string, body, out any) error {
 			return keywordConflict
 		}
 		var reason struct{ Error string }
+		if strings.HasPrefix(path, "/inbox/") {
+			_ = dec.Decode(&reason)
+			return errors.New(inboxErrorCode(res.StatusCode, reason.Error))
+		}
 		if dec.Decode(&reason) != nil {
 			return unavailable
 		}
@@ -183,6 +190,9 @@ func (c *client) request(path string, body, out any) error {
 		return invalid
 	}
 	if err := dec.Decode(out); err != nil {
+		if strings.HasPrefix(path, "/inbox/") {
+			return errors.New("interrupted")
+		}
 		return unavailable
 	}
 	return nil
@@ -582,6 +592,9 @@ func (c *client) handle(in command, reply fields) error {
 		return c.login(in)
 	}
 	if c.temp == nil && in.Op != "finish" {
+		if in.Op == "inbox_claim" || in.Op == "inbox_renew" || in.Op == "inbox_release" {
+			return errors.New("authorization_lost")
+		}
 		return revoked
 	}
 	switch in.Op {
@@ -682,6 +695,8 @@ func (c *client) handle(in command, reply fields) error {
 		return nil
 	case "platform_login":
 		return c.platformLogin(in, reply)
+	case "inbox_claim", "inbox_renew", "inbox_release":
+		return c.inbox(in, reply)
 	case "workflow_version":
 		route, err := c.workflowFor(in)
 		if err != nil {
