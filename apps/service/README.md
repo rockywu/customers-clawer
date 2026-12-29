@@ -163,6 +163,21 @@ go build -o target/customers-clawer-control-dev ./cmd/control
 - 创建任务时，提供的 `account` 不存在、归属其他软件用户或平台不一致，均返回 404 `not_found`。已停用账号的创建和领取返回 403 `account_paused`；已运行的关联任务进入 `stopping`，仍可按原流程 `stop-ack`。启用不会自动启动任务。旧任务省略 `account`，仍按原规则运行，后台显示「未登记账号」。
 - 同步请求不进入客户端请求记录；平台编号和昵称不进入日志或审计。审计保留平台账号 ID、改动前后的版本及操作原因；原因中直接引用当前平台编号或昵称的文字会被隐去。
 
+## 关键词管理与效果统计
+
+| 接口 | 输入与结果 |
+| --- | --- |
+| `GET /api/v2/admin/keywords` | 仅管理员。返回 `keywords`，每条包含 `id, kind, userId, username, platform, text, note, enabled, revision, updatedAt`。 |
+| `POST /api/v2/admin/keywords` | 仅管理员。提交 `kind, userId, platform, texts, note, reason`，请求最多 64 KiB。新增词条默认启用、版本为 1。同类、同账号和平台范围内的重复词（含已停用词）跳过，返回 `added, skipped`。 |
+| `PUT /api/v2/admin/keywords/{id}` | 仅管理员。提交当前 `revision, enabled, note, reason`，不可修改词条内容或范围。成功返回更新后的词条，版本加 1；版本不符返回 409 `state_conflict`。 |
+| `GET /api/v2/admin/keyword-stats` | 仅管理员。返回 `serverDay` 和最近 30 个北京时间日期（含当天）的 `stats`。每条含 `userId, platform, term, date, videos, reads, eligible, matches, saved`，按软件账号、平台、归一后的搜索词和日期汇总。 |
+| `GET /api/v2/keywords` | 要求设备凭据、有效软件会话和获客授权。仅返回全局及当前软件账号的已启用词条：`search, stop, forbidden`（每项 `text, platform`）和 `digest`。各组按平台、词条文本排序，`digest` 是不含自身的三组内容的 SHA-256，不受备注或版本影响。 |
+| `POST /api/v2/acquisitions/{id}/keywords` | 同线索归档的鉴权。只接受原软件账号、原设备的未删除关键词任务及当前 `attemptId`，轮次不符返回 409 `state_conflict`。提交 `attemptId` 和 `terms`（1～5 条），每条含 `term, videos, reads, eligible, matches, saved`，请求最多 128 KiB。成功返回 `{"ok":true}`。 |
+
+- `kind` 为 `search`、`stop` 或 `forbidden`。`userId` 或 `platform` 留空表示不限制；指定的软件账号必须存在，平台须为 `douyin`、`kuaishou` 或 `xhs`。`texts` 为 1～100 条，每条 1～40 字；`note` 0～80 字，`reason` 1～160 字且不可只含空白。以上文本不能包含控制字符。比较时转小写并将连续空白合并为一个空格，忽略首尾空白；返回的词条保留保存时的写法（已去首尾空白）。词库总数含停用词，超过 5000 条时整批不写入，返回 409 `keyword_limit`。
+- 统计上报的 `term` 归一后不得为空、重复或残留控制字符；五个计数须为 0～1000000 的整数。按任务和归一后的词逐项保留较大值，补报、重报不累加；全部词（含之后补报的词）归入任务首次成功上报的北京时间日期。30 天只限制汇总读取，不删除旧记录，也不改变任务首次日期。
+- 关键词接口不写客户端请求记录、中断日志或普通日志。关键词审计保留词条 ID、批量增量和操作原因，不写词条正文、备注或统计；原因中含已知词库内容时隐去该原因。请勿在操作原因中填写词条或上报正文。停用词拦截、草稿及发送禁用词检查由桌面端同步后执行。
+
 ## 线索归档
 
 桌面端在任务进程结束后从本地 SQLite 读取已保存的线索，登录期间每 5 秒最多提交一批。失败后至少间隔 60 秒补传。缺少服务端任务或轮次的历史线索仅保留在本地。该流程独立于 MiniMax 调用和中断日志。

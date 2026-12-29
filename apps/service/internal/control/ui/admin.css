@@ -446,6 +446,44 @@ dialog::backdrop {
 	padding: 0;
 	border: 0;
 }
+#keyword-tools {
+	display: flex;
+	gap: 8px;
+}
+#keyword-tools select,
+#keyword-add select,
+#keyword-add textarea {
+	font: inherit;
+	border: 1px solid #d6dfed;
+	border-radius: 8px;
+	padding: 8px 10px;
+	background: white;
+	color: inherit;
+}
+#keyword-add {
+	border: 0;
+	margin: 0;
+	padding: 0;
+}
+#keyword-add select,
+#keyword-add textarea {
+	display: block;
+	width: 100%;
+	margin-top: 8px;
+}
+#keyword-add textarea {
+	resize: vertical;
+}
+#keyword-result {
+	margin: 0 24px 14px;
+	color: var(--muted);
+}
+.keyword-text {
+	display: block;
+	max-width: 220px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
 @media (max-width: 900px) {
 	.bar,
 	.content {
