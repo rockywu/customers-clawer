@@ -1,9 +1,10 @@
 import { SearchProgress } from './search-progress.js';
 import { searchRounds, drainedSource } from './search-rounds.js';
+import { browse, pickerBridge, type Destination } from './browse.js';
 import { taskPreview } from './preview.js';
 import { deliveryLedger } from './delivery-ledger.js';
 import type { AISettings, Selection } from './semantic.js';
-import { CommentWindow, selectedRegions } from './comment-window.js';
+import { CommentWindow, commentRegion, selectedRegions } from './comment-window.js';
 import { JobTrace } from './diagnostics.js';
 import { loadWorkflow, type WorkflowPackage } from './workflow-package.js';
 import { executeWorkflow } from './workflow.mjs';
@@ -19,11 +20,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { chromium, type BrowserContext } from 'playwright';
 import { PlatformRiskGuard } from './risk-guard.js';
 
-type AcquisitionPlatform = 'douyin' | 'kuaishou';
+type AcquisitionPlatform = 'douyin' | 'kuaishou' | 'xhs';
 type AcquisitionMode = 'keyword' | 'peer' | 'live';
 type Identity = { web_id: string; display_name: string };
 type Candidate = {
-  uid: string;
+  uid?: string;
+  parent: string | null;
+  root: string | null;
   subject: string;
   name: string;
   text: string;
@@ -32,15 +35,20 @@ type Candidate = {
   commentRegion?: string|null;
   item: string;
 };
-type Source = { subject: { profile_url: string }; content: { url: string; title: string; id: string } };
+type Source = {
+  version: number; chain: string; mode: string; root_comment_id: string | null;
+  subject: { id: string; id_kind: string; profile_url: string; uid?: string };
+  content: { url: string; title: string; id: string; author_id?: string };
+};
 const [directory, job] = process.argv.slice(2);
 const db = new DatabaseSync(join(directory, 'collection.sqlite'));
 db.exec('PRAGMA busy_timeout = 3000');
 const row = db
   .prepare("SELECT platform, config, owner, account_id, schedule_id, workflow_sha, workflow_revision, root_job, attempt_id, comment_days, comment_regions, video_ids, reads, search_progress, search_cache, json_extract(diagnostic,'$.commentStats') AS previous_stats, json_extract(diagnostic,'$.aiSkipped') AS ai_skipped, json_extract(diagnostic,'$.aiSplits') AS ai_splits FROM jobs WHERE id=? AND state='running'")
   .get(job);
-if (!row || !(row.platform === 'douyin' || row.platform === 'kuaishou')) throw Error('INVALID_JOB');
+if (!row || !(row.platform === 'douyin' || row.platform === 'kuaishou' || row.platform === 'xhs')) throw Error('INVALID_JOB');
 const platform: AcquisitionPlatform = row.platform;
+const domain = platform === 'xhs' ? 'xiaohongshu' : platform;
 const expectedOwner = row.owner;
 const manualStart = row.schedule_id === null;
 const workflowSHA = typeof row.workflow_sha === 'string' ? row.workflow_sha : undefined;
@@ -87,6 +95,7 @@ let leaseWall = 0;
 let leaseMono = 0;
 type Frame = {
   adding: boolean;
+  browse?: Destination;
   op: 'authorize' | 'start';
   scriptVersion: number;
   leaseMs: number;
@@ -117,7 +126,10 @@ function setLease(ms: unknown) {
   return true;
 }
 signal.addEventListener('abort', () => rejectRelease(signal.reason), { once: true });
+let browsing = false;
+const picker = pickerBridge(line => process.stdout.write(line));
 messages.on('line', (line) => {
+  if (received && !task && /^(pick|applied):/.test(line)) return picker.command(line);
   if (line === 'preview' || line === 'focus' || line === 'preview-off') {
     preview?.(line);
     return;
@@ -183,12 +195,12 @@ function report(stage: string, count = 0) {
   } else if (round && round.count > 1) {
     label += ` · 搜索词 ${round.index+1}/${round.count}`;
   }
-  if (!status.run(label, readCount(), task ? trace.encode() : null, job).changes) throw Error('STOP');
+  if (!status.run(label, readCount(), task || browsing ? trace.encode() : null, job).changes) throw Error('STOP');
 }
 async function run() {
   if (
     task &&
-    (task.platform !== platform || !task.ai?.target?.trim() ||
+    (task.platform !== platform || (platform === 'xhs' && (task.mode !== 'peer' || task.ai?.send)) || !task.ai?.target?.trim() ||
       (task.channel !== 'manual' &&
         (task.mode === 'live' || !['comment_reply', 'private_message'].includes(task.channel))))
   )
@@ -202,6 +214,8 @@ async function run() {
   const frame = await releaseReady;
   if (task && (frame.scriptVersion < 4 || (task.ai.send && (!manualStart || task.channel === 'manual'))))
     throw Error('INVALID_JOB');
+  if (frame.browse && (task || frame.adding || !expectedOwner ||
+      (frame.browse.mode !== 'profile' && platform !== 'douyin'))) throw Error('INVALID_JOB');
   if (frame.adding && (task || expectedOwner)) throw Error('INVALID_JOB');
   const entry = platform + '.' + (task?.mode ?? (frame.adding ? 'add' : 'verify'));
   const plan = workflowSHA ? loadWorkflow(frame.scripts as WorkflowPackage, entry, workflowSHA) : undefined;
@@ -224,6 +238,7 @@ async function run() {
   browser = await chromium
     .launchPersistentContext(profile, {
       channel: 'chrome',
+      ...(frame.browse && frame.browse.mode !== 'profile' ? {serviceWorkers:'block' as const} : {}),
       headless: false,
       chromiumSandbox: true,
       ignoreDefaultArgs: ['--use-mock-keychain', '--password-store=basic'],
@@ -258,7 +273,8 @@ async function run() {
     };
   }
   const session = async () => {
-    const cookies = await page.context().cookies('https://www.' + platform + '.com/');
+    const cookies = await page.context().cookies('https://www.' + domain + '.com/');
+    if (platform === 'xhs') return cookies.find(c => c.name === 'web_session')?.value;
     if (platform === 'kuaishou') return cookies.find((c) => c.name === 'userId')?.value;
     return (
       cookies.find((c) => c.name === 'sessionid')?.value ??
@@ -270,7 +286,7 @@ async function run() {
     authorized();
     const origin = new URL(page.url());
     if (
-      origin.origin !== 'https://www.' + platform + '.com' ||
+      origin.origin !== 'https://www.' + domain + '.com' ||
       !identity?.web_id ||
       !identity.display_name ||
       (expectedOwner && expectedOwner !== identity.web_id)
@@ -341,8 +357,8 @@ async function run() {
   }
   const insert =
     db.prepare(`INSERT INTO leads(job, subject, name, comment, profile, source, comment_id, published, detail,
-      workflow_pending, workflow_scenario, acquisition_attempt)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+      workflow_pending, workflow_scenario, acquisition_attempt, local_path)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(job,subject) DO NOTHING`);
   let saved = plan ? Number(db.prepare('SELECT count(*) AS n FROM leads WHERE job=?').get(job)?.n) : 0;
   if (plan && task?.mode==='keyword') {
@@ -432,7 +448,7 @@ async function run() {
     else await check();
     const origin = new URL(page.url()).origin;
     const liveOrigin = task?.mode === 'live' && origin === 'https://live.'+platform+'.com';
-    if (!verified || (plan && origin !== 'https://www.'+platform+'.com' && !liveOrigin) ||
+    if (!verified || (plan && origin !== 'https://www.'+domain+'.com' && !liveOrigin) ||
         (await session()) !== verified.initial) throw Error('CHANGED');
     authorized();
     if (
@@ -485,7 +501,7 @@ async function run() {
       if (running) search?.resume();
     }
   }
-  const { draft, blockDraft, reserve, verify } = deliveryLedger(db, job, platform, task, manualStart, async () => {
+  const { draft, blockDraft, reserve, verify, remainingDelay } = deliveryLedger(db, job, platform, task, manualStart, async () => {
     await recheck();
     if (!verified) throw Error('CHANGED');
     return verified.identity.web_id;
@@ -532,7 +548,8 @@ async function run() {
           candidate.name,
           candidate.text,
           source.subject.profile_url,
-          source.content.url,
+          // Card navigation parameters are transient, never archive them.
+          platform === 'xhs' ? 'https://www.xiaohongshu.com/explore/' + candidate.item : source.content.url,
           candidate.id,
           candidate.published,
           JSON.stringify({
@@ -540,6 +557,7 @@ async function run() {
             title: source.content.title,
             contentId: source.content.id,
             observed: Date.now(),
+            commentRegion: platform === 'douyin' && task.mode !== 'live' ? commentRegion(candidate.commentRegion) : undefined,
             score: decision.score,
             fit: decision.fit,
             reason: decision.reason,
@@ -550,6 +568,14 @@ async function run() {
           plan && !task.ai.send && task.channel !== 'manual' && (!task.ai.strict || decision.scenario > 0) ? 1 : 0,
           plan ? decision.scenario : 0,
           plan ? workerAttempt : null,
+          // Store only the missing coordinates. The lead already has the profile,
+          // original text, entry, comment, publication time and canonical work URL.
+          source.version === 1 && source.chain === platform + '.' + task.mode &&
+            source.mode === task.mode && source.subject.id === candidate.subject &&
+            candidate.root === source.root_comment_id ? JSON.stringify({
+              version: 1, chain: source.chain, kind: source.subject.id_kind, uid: source.subject.uid,
+              author: source.content.author_id, parent: candidate.parent, root: candidate.root,
+            }) : null,
         ).changes > 0;
       if (added) search?.added(candidate.item);
       db.exec('COMMIT');
@@ -563,7 +589,21 @@ async function run() {
       throw error;
     }
   }
+  async function waitForDelivery(active: AbortSignal) {
+    if (!verified || !manualStart || !task?.ai.send) throw Error('INVALID_JOB');
+    for (;;) {
+      active.throwIfAborted();
+      await recheck();
+      const ms = remainingDelay(verified.identity.web_id);
+      if (!ms) return;
+      if (Date.now() + ms >= deadline) throw Error('DELIVERY_INTERVAL');
+      report('发送间隔 · ' + Math.ceil(ms / 1000) + ' 秒');
+      await delay(Math.min(1000, ms), undefined, {signal:active});
+    }
+  }
+  let lastReceipt = 0;
   const host = Object.freeze({
+      waitForDelivery,
       platform,
       page,
       signal,
@@ -613,7 +653,10 @@ async function run() {
       drainedSource,
       pendingDrafts: () => !!db.prepare('SELECT 1 FROM leads WHERE job=? AND workflow_pending=1').get(job),
       reserve,
-      verify,
+      verify(candidate: Candidate, receipt: string) {
+        verify(candidate, receipt);
+        lastReceipt = performance.now();
+      },
       observer: () =>
         new PlatformRiskGuard(
           page.context(),
@@ -676,7 +719,7 @@ async function run() {
     // Signed legacy programs start collection after identity and search preflight.
     // Keep their bytes intact. Once delivery begins, never resume or replay a send.
     const { verificationWait, observeLegacyRegions } = await import(runtime);
-    if (regions.length) legacyRegions = observeLegacyRegions(page,task.mode);
+    if (platform === 'douyin' && task.mode !== 'live') legacyRegions = observeLegacyRegions(page,task.mode);
     let pause: {dispose(): void} | undefined;
     function finishCollection() {
       pause?.dispose();
@@ -688,6 +731,10 @@ async function run() {
         const target = round!.limit - saved;
         const current = Object.freeze({...host.task!,source:round!.term,target});
         try {
+          // v5 has no explicit queue hook. Its delivery stage is followed
+          // by check() before target lookup. reserve() enforces both limits
+          // independently even if a different program omits the stage.
+          let beforeSend = '';
           await execute!(Object.freeze({
             ...host,
             task:current,
@@ -696,8 +743,20 @@ async function run() {
               pause = verificationWait(verificationHost,verified.identity.web_id,300000);
             },
             report(stage: string, count?: number) {
-              if (stage === '正在回复评论' || stage === '正在发送私信') finishCollection();
+              if (stage === '正在回复评论' || stage === '正在发送私信') {
+                finishCollection();
+                beforeSend = stage;
+              }
               report(stage,count);
+            },
+            async check() {
+              if (beforeSend) {
+                const stage = beforeSend;
+                beforeSend = '';
+                await waitForDelivery(signal);
+                report(stage);
+              }
+              await check();
             },
             reserve(...args: Parameters<typeof reserve>) {
               finishCollection();
@@ -722,12 +781,53 @@ async function run() {
     }
   } else {
     await execute!(host);
+    if (frame.browse) {
+      browsing = true;
+      const identity = verified as { initial: string; identity: Identity } | undefined;
+      if (!identity || (await session()) !== identity.initial) throw Error('CHANGED');
+      const selecting = frame.browse.mode !== 'profile';
+      const { verificationWait } = await import(runtime);
+      guard = new PlatformRiskGuard(page.context(), async reason => abort(reason), { onEvidence, loginPlatform: platform });
+      const pause = selecting ? verificationWait({
+        ...verificationHost,
+        startVerificationGuard: () => guard!,
+        report(stage: string) {
+          picker.offer('', -1);
+          report(stage.startsWith('请在 Chrome')
+            ? '请在 Chrome 完成本人验证，再点击「重新开始任务」继续查找'
+            : '已完成验证，正在继续查找');
+        },
+      }, identity.identity.web_id, 300000) : undefined;
+      try {
+        await browse(page, frame.browse, signal, async () => {
+          await check();
+          await recheck(true);
+        }, report, picker, () => pause?.verificationRevision() ?? 0);
+      } finally {
+        pause?.dispose();
+      }
+    }
+  }
+  // A verified receipt is already durable. Leave the final result visible
+  // briefly while continuing to honor cancellation, verification and expiry.
+  if (lastReceipt && performance.now() - lastReceipt < 5000) {
+    report('平台已确认，正在收尾');
+    while (performance.now() - lastReceipt < 5000) {
+      await check();
+      await delay(Math.max(1, Math.min(500, lastReceipt + 5000 - performance.now())), undefined, {signal});
+    }
   }
   authorized();
   if (!verified || (task && saved !== task.target)) throw Error('INSUFFICIENT');
 }
 const errors: Record<string, string> = {
   ...aiErrors,
+  BROWSE_CHANGED: '页面已切换，请重新选择来源',
+  BROWSE_ACK_TIMEOUT: '未收到雷达回填确认，请检查来源链接',
+  BROWSE_UNAVAILABLE: '主页暂时无法打开',
+  TARGET_PAGE_TIMEOUT: '页面响应超时，请重新查找',
+  TARGET_SEARCH_CATEGORY_TIMEOUT: '未找到对应的抖音搜索分类，请重新查找',
+  NETWORK_ERROR: '未能加载平台页面，请检查网络后重新查找',
   MULTI_SEND_UNSUPPORTED: '当前脚本不支持多词统一发送，请改用草稿或单个搜索词',
   PLATFORM_COLLECTION_COMMENTS_UNCONFIRMED:'多个作品评论读取失败，请检查评论区或平台脚本',
   PLATFORM_COLLECTION_LIST_UNCONFIRMED:'无法确认更多搜索结果，已保留有效线索',
@@ -737,6 +837,8 @@ const errors: Record<string, string> = {
   PLATFORM_SOURCE_MISMATCH:'AI 处理期间作品发生变化，已停止采集',
   PLATFORM_SEARCH_CONTEXT_MISMATCH:'搜索页面或关键词发生变化，已停止采集',
   REPLY_BLOCKED: '回复内容未通过检查，已保留线索',
+  DELIVERY_DAILY_LIMIT: '本机今日触达已达 50 人，剩余草稿未发送',
+  DELIVERY_INTERVAL: '未满足发送间隔，剩余草稿未发送',
   DELIVERY_DUPLICATE: '该客户已有发送记录或结果未确认，未重复发送',
   PLATFORM_SEND_RESULT_UNKNOWN: '发送结果未确认，请核实平台记录，勿重复发送',
   CHROME: '无法打开 Chrome，请检查是否已安装或该平台窗口仍被占用',
@@ -776,6 +878,7 @@ let state = 'done',
 try {
   await run();
   signal.throwIfAborted();
+  if (browsing) message = lastStage.startsWith('链接已回填') ? '链接已回填' : '浏览已结束';
 } catch (err) {
   const reason = signal.reason ?? err;
   const category = trace.failure(reason);
@@ -807,7 +910,7 @@ try {
   preview?.('preview-off');
   try {
     // Persist the actual interruption even if browser cleanup fails afterwards.
-    if ((task) && state !== 'done') {
+    if ((task || browsing) && state !== 'done') {
       // The filter can finish a page before the next progress callback.
       const [progress,cache] = search?.snapshot() ?? [null,null];
       db.prepare(`UPDATE jobs SET diagnostic=?,reads=max(reads,?),search_progress=coalesce(?,search_progress),

@@ -8,12 +8,11 @@ const choices = [['save', '只保存客户'], ['draft', '生成草稿'], ['send'
 const channels = [['private_message', '私信'], ['comment_reply', '回复原评论']] as const;
 const onlySave = computed(() => form.value.mode === 'live');
 const outcome = computed(() => onlySave.value || form.value.channel === 'manual' ? 'save' : form.value.ai.send ? 'send' : 'draft');
-const customLimit = computed(() => form.value.platform === 'douyin' && form.value.mode === 'keyword');
 const channelName = computed(() => form.value.channel === 'private_message' ? '私信' : '评论');
 const summary = computed(() => {
 	if (outcome.value === 'save') return '只保存客户，不发送消息';
 	if (outcome.value === 'draft') return `生成${channelName.value}草稿，不发送`;
-	return `${channelName.value === '私信' ? '自动发私信' : '自动回复评论'} · 每作品最多 ${customLimit.value ? form.value.perVideo : 1} 人`;
+	return `${channelName.value === '私信' ? '自动发私信' : '自动回复评论'} · 每作品最多 ${form.value.perVideo} 人`;
 });
 function choose(choice: typeof choices[number][0]) {
 	const ai = form.value.ai;
@@ -41,12 +40,12 @@ function choose(choice: typeof choices[number][0]) {
 					@click="form.channel = channel">{{ label }}</button>
 			</div>
 			<template v-if="outcome === 'send'">
-				<label v-if="customLimit" class="f">每个作品最多自动发送人数
+				<label class="f">每个作品最多自动发送人数
 					<select v-model="form.perVideo" class="input">
 						<option v-for="count in 50" :key="count" :value="count">{{ count }} 人</option>
 					</select>
 				</label>
-				<small class="warn-text">{{ customLimit ? '超出每作品上限的回复会保留为草稿。' : '此入口每个作品最多发送给 1 人，其余回复保留为草稿。' }}</small>
+				<small class="warn-text">本机同一软件账号每天最多触达 50 人，按北京时间统计。同一平台账号间隔 50～100 秒。超出上限的回复保留为草稿。</small>
 			</template>
 			<label v-if="outcome !== 'save'" class="f"
 				>回复意图

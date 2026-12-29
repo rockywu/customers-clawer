@@ -87,11 +87,7 @@ impl Form {
                 .collect(),
             target: self.input.target,
             channel: self.channel,
-            per_video: if self.input.platform == Platform::Douyin && self.input.mode == Mode::Keyword {
-                self.per_video
-            } else {
-                1
-            },
+            per_video: self.per_video,
             ai: self.input.ai.clone(),
         };
         draft.normalize()?;
@@ -126,6 +122,8 @@ pub(super) struct Schedule {
     missed: String,
     grace: u16,
     conflict: String,
+    #[serde(default = "default_wait_minutes")]
+    wait_minutes: u16,
     #[serde(default)]
     saved_at: i64,
 }
@@ -136,9 +134,17 @@ struct ScheduleForm {
     source: String,
     #[serde(default, rename = "searchTerms", skip_serializing_if = "Vec::is_empty")]
     search_terms: Vec<String>,
-    #[serde(default, rename = "commentDays", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "commentDays",
+        skip_serializing_if = "Option::is_none"
+    )]
     comment_days: Option<u8>,
-    #[serde(default, rename = "commentRegions", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        rename = "commentRegions",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     comment_regions: Vec<String>,
     words: String,
     #[serde(default)]
@@ -146,6 +152,16 @@ struct ScheduleForm {
     target: u16,
     accounts: Vec<String>,
 }
+fn default_wait_minutes() -> u16 {
+    15
+}
+
+// Catch-up applies to a newly discovered slot. A previously admitted slot may
+// keep waiting for capacity, but only until the selected busy timeout.
+fn can_wait(conflict: &str, minutes: u16, late: i64) -> bool {
+    conflict == "wait" && matches!(minutes, 15 | 30) && late < i64::from(minutes) * 60
+}
+
 impl Schedule {
     fn form(&self) -> Form {
         Form {
@@ -286,6 +302,29 @@ pub(super) enum Action {
     RunSchedule {
         id: String,
     },
+    ResolveMissed {
+        id: String,
+        account: String,
+        at: i64,
+        ignore: bool,
+    },
+    PickTarget {
+        id: i64,
+        account: String,
+        token: String,
+        applied: bool,
+    },
+    Browse {
+        account: String,
+        request: jobs::browse::Browse,
+    },
+    LocalReplies {
+        rows: Vec<LocalReplyEdit>,
+    },
+    ConfirmDelivery {
+        job: i64,
+        subject: String,
+    },
     ContinueAi {
         id: i64,
         event: String,
@@ -322,7 +361,21 @@ fn perform(
 ) -> Result<Value, String> {
     let mut db = jobs::open(&current.store)?;
     match action {
+        Action::PickTarget { id, account, token, applied } => {
+            jobs::browse::pick(workers, &account, id, &token, applied)?;
+        }
+        Action::Browse { account, request } => {
+            let id = jobs::browse_account(app, current, workers, &account, request)?;
+            return Ok(json!({"id":id}));
+        }
+        Action::LocalReplies { rows } => save_local_replies(&mut db, rows)?,
+        Action::ConfirmDelivery { job, subject } => {
+            confirm_delivery(&mut db, job, &subject)?;
+        }
         Action::Add { platform } => {
+            if platform == Platform::Xhs && !current.xhs_peer {
+                return Err("当前生效脚本尚不支持小红书同行主页。".into());
+            }
             let id = uuid::Uuid::new_v4().simple().to_string();
             let position: i64 = jobs::scalar(&db, "SELECT coalesce(max(position),0)+1 FROM platform_accounts", [])
                 .map_err(|_| STORE)?;
@@ -430,7 +483,8 @@ fn perform(
                 || schedule.name.chars().count() > 80
                 || !schedule.rule.valid()
                 || ![0, 5, 10, 20].contains(&schedule.jitter)
-                || ![15, 30, 60, 120].contains(&schedule.grace)
+                || ![10, 15, 30, 60, 120].contains(&schedule.grace)
+                || ![15, 30].contains(&schedule.wait_minutes)
                 || !["skip", "catch_up"].contains(&schedule.missed.as_str())
                 || !["wait", "skip"].contains(&schedule.conflict.as_str())
             {
@@ -467,6 +521,50 @@ fn perform(
             db.execute("DELETE FROM schedules WHERE id=?", [id])
                 .map_err(|_| STORE)?;
         }
+        Action::ResolveMissed { id, account, at, ignore } => {
+            let now = Local::now().timestamp();
+            let at = missed_slot(at, now)?;
+            let draft = if ignore {
+                None
+            } else {
+                let schedule = read_schedules(&db)?.into_iter()
+                    .find(|s| s.id == id && s.enabled && s.saved_at <= at
+                        && s.form.accounts.contains(&account))
+                    .ok_or(SLOT_CHANGED)?;
+                let mut form = schedule.form();
+                form.input.accounts = vec![account.clone()];
+                form.validate_accounts(&db)?;
+                Some(form.draft()?)
+            };
+            // Claim only this account and slot. A crash after this point must
+            // not make a possibly started job eligible for another dispatch.
+            let (state, reason) = if ignore { ("ignored", "已手动忽略") } else { ("started", "正在补跑") };
+            let changed = db.execute(
+                "UPDATE schedule_runs SET state=?,reason=? WHERE schedule_id=? AND account_id=?
+                 AND planned_at=? AND state='missed' AND job IS NULL",
+                params![state,reason,id,account,at],
+            ).map_err(|_| STORE)?;
+            if changed != 1 {
+                return Err(SLOT_CHANGED.into());
+            }
+            if let Some(draft) = draft {
+                let job = match jobs::launch_authorized(app, current, workers, &account, false, Some(draft), Some(&id)) {
+                    Ok(job) => job,
+                    Err(error) => {
+                        // A rejected launch has not handed a task to the runner.
+                        db.execute("UPDATE schedule_runs SET state='missed',reason='补跑未启动，请检查账号和窗口上限'
+                            WHERE schedule_id=? AND account_id=? AND planned_at=? AND state='started' AND job IS NULL",
+                            params![id,account,at]).map_err(|_| STORE)?;
+                        return Err(error);
+                    }
+                };
+                if db.execute("UPDATE schedule_runs SET job=?,reason='手动补跑' WHERE schedule_id=? AND account_id=?
+                    AND planned_at=? AND state='started' AND job IS NULL", params![job,id,account,at]) != Ok(1) {
+                    return Err("补跑已启动，记录保存失败，请查看任务列表。".into());
+                }
+                return Ok(json!({"tasks":[job],"failures":[]}));
+            }
+        }
         Action::RunSchedule { id } => {
             let schedule = read_schedules(&db)?
                 .into_iter()
@@ -476,6 +574,16 @@ fn perform(
         }
     }
     Ok(Value::Null)
+}
+
+const SLOT_CHANGED: &str = "定时规则或运行记录已变化，请刷新后重试。";
+
+fn missed_slot(at_ms: i64, now: i64) -> Result<i64, String> {
+    let at = at_ms / 1000;
+    if at_ms % 1000 != 0 || at <= 0 || at > now {
+        return Err(SLOT_CHANGED.into());
+    }
+    Ok(at)
 }
 
 fn today_start(now: DateTime<Local>) -> i64 {
@@ -519,6 +627,12 @@ fn start_tasks(
     schedule: Option<&str>,
 ) -> Result<Value, String> {
     let draft = form.draft()?;
+    if draft.ai.as_ref().is_some_and(|ai| ai.send) {
+        let day = (chrono::Utc::now() + Duration::hours(8)).date_naive();
+        if metadata::<u32>(db, &format!("delivery-day:{day}"))?.unwrap_or(0) >= 50 {
+            return Err("本机今日触达已达 50 人，请改用生成草稿。".into());
+        }
+    }
     // Legacy scripts dispatch their own queue as soon as a single search ends.
     if draft.search_terms.len() > 1 && draft.ai.as_ref().is_some_and(|ai| ai.send) {
         let route = session::send(
@@ -575,6 +689,30 @@ fn start_tasks(
     Ok(json!({"tasks":tasks,"failures":failures}))
 }
 
+// After a long sleep, retain one expired occurrence for manual resolution.
+// A week covers every recurring rule. A one-time plan may be much older.
+fn recovery_times(rule: &Rule, now: DateTime<Local>, checked: i64) -> Vec<i64> {
+    if checked >= now.timestamp() - 7200 {
+        return Vec::new();
+    }
+    if rule.kind == "once" {
+        return NaiveDateTime::parse_from_str(&rule.at, "%Y-%m-%dT%H:%M")
+            .map(|at| rule.times_on(at.date()))
+            .unwrap_or_default();
+    }
+    (0..=8)
+        .filter_map(|offset| now.date_naive().checked_sub_signed(Duration::days(offset)))
+        .flat_map(|day| rule.times_on(day))
+        .collect()
+}
+
+fn due_at(schedule: &Schedule, account: &str, at: i64) -> i64 {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    (&schedule.id, account, at).hash(&mut hash);
+    at + (hash.finish() % (u64::from(schedule.jitter) * 60 + 1)) as i64
+}
+
 // Only the authenticated desktop process evaluates and dispatches persisted schedule rules.
 pub(super) fn dispatch(
     app: &AppHandle,
@@ -588,24 +726,38 @@ pub(super) fn dispatch(
     let now = Local::now();
     let clock = now.timestamp();
     let after = metadata::<i64>(db, "autorun_from")?.unwrap_or(clock);
+    let checked = metadata::<i64>(db, "autorun_checked")?.unwrap_or(after).max(after);
+    if clock - checked >= 3600 {
+        // Include the maximum 20-minute jitter before expiring a pending slot.
+        db.execute("UPDATE schedule_runs SET state='missed',reason='已超过计划时间'
+            WHERE state='pending' AND job IS NULL AND planned_at < ?", [clock - 8400])
+            .map_err(|_| STORE)?;
+    }
     for schedule in read_schedules(db)?.into_iter().filter(|s| s.enabled) {
         let form = schedule.form();
+        let recovered = recovery_times(&schedule.rule, now, checked);
         let mut occurrences = schedule.rule.times_on(now.date_naive());
         if let Some(prev) = now.date_naive().pred_opt() {
             occurrences.extend(schedule.rule.times_on(prev));
         }
         for id in &form.input.accounts {
+            if let Some((at, _)) = recovered.iter().copied()
+                .filter(|at| *at >= schedule.saved_at.max(after))
+                .map(|at| (at, due_at(&schedule, id, at)))
+                .filter(|(_, due)| *due > checked && *due < clock - 7200)
+                .max_by_key(|(_, due)| *due)
+            {
+                db.execute("INSERT OR IGNORE INTO schedule_runs(schedule_id,account_id,planned_at,state,reason)
+                    VALUES(?,?,?,'missed','离线期间已错过计划时间')",
+                    params![schedule.id,id,at]).map_err(|_| STORE)?;
+            }
             // Stable for this rule, device and wall-clock slot across restarts.
             let mut eligible: Vec<_> = occurrences
                 .iter()
                 .copied()
                 .filter(|at| *at >= schedule.saved_at.max(after))
                 .filter_map(|at| {
-                    use std::hash::{Hash, Hasher};
-                    let mut hash = std::collections::hash_map::DefaultHasher::new();
-                    (&schedule.id, id, at).hash(&mut hash);
-                    let delay = (hash.finish() % (u64::from(schedule.jitter) * 60 + 1)) as i64;
-                    let due = at + delay;
+                    let due = due_at(&schedule, id, at);
                     (due <= clock && due >= clock - 7200).then_some((at, due))
                 })
                 .collect();
@@ -624,8 +776,11 @@ pub(super) fn dispatch(
                 if !pending {
                     continue;
                 }
-                let waiting = schedule.conflict == "wait" && late < 900;
-                if !within && !(waiting && Some(at)==latest) {
+                let waiting = can_wait(&schedule.conflict, schedule.wait_minutes, late);
+                // The waiting rule also applies to slots admitted during the first minute.
+                // A missed slot is inserted as missed above, so only a previously
+                // admitted slot can use the extended queue.
+                if !within && !(waiting && Some(at) == latest) {
                     db.execute("UPDATE schedule_runs SET state='missed',reason='已超过计划时间' WHERE schedule_id=? AND account_id=? AND planned_at=?",
                         params![schedule.id,id,at]).map_err(|_|STORE)?;
                     continue;
@@ -674,6 +829,11 @@ pub(super) fn dispatch(
             }
         }
     }
+    // One checkpoint per hour is enough. Rechecking a partial hour is safe
+    // because the schedule/account/planned-time key is unique.
+    if clock - checked >= 3600 || checked > clock {
+        store_meta(db, "autorun_checked", &clock)?;
+    }
     Ok(())
 }
 
@@ -686,6 +846,7 @@ pub(super) async fn snapshot(
 ) -> Result<Value, String> {
     account.access(&session_id, |current| {
         let mut data = read_snapshot(&current.store, &workers)?;
+        data["xhsPeer"] = json!(current.xhs_peer);
         data["previewOpen"] = json!(app.get_webview_window("task-preview").is_some());
         Ok(data)
     })
@@ -707,6 +868,130 @@ fn decide_ai(db: &Connection, id: i64, event: &str, retry: bool) -> Result<(), S
     }
     Ok(())
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct LocalReplyEdit {
+    job: i64,
+    subject: String,
+    revision: Option<String>,
+    reply: Option<LocalReply>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocalReply {
+    channel: Channel,
+    text: String,
+}
+
+fn valid_local_reply(reply: &LocalReply, mode: Mode, forbidden: &str) -> bool {
+    let text = reply.text.trim().to_lowercase();
+    reply.channel != Channel::Manual
+        && (mode != Mode::Live || reply.channel == Channel::PrivateMessage)
+        && !text.is_empty()
+        && reply.text.chars().count() <= 100
+        && !reply.text.chars().any(char::is_control)
+        && !forbidden
+            .split([',', '，', '、', '\n'])
+            .map(str::trim)
+            .any(|word| !word.is_empty() && text.contains(&word.to_lowercase()))
+}
+
+// This operation has no dispatcher. Only the original job may write a receipt.
+fn save_local_replies(db: &mut Connection, rows: Vec<LocalReplyEdit>) -> Result<(), String> {
+    let stale = "来源或草稿已变化，请刷新后重新选择。";
+    if rows.is_empty() || rows.len() > 100 {
+        return Err(stale.into());
+    }
+    let tx = db
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|_| STORE)?;
+    let mut jobs = HashMap::<i64, Draft>::new();
+    let mut customers = HashSet::new();
+    for row in rows {
+        if let std::collections::hash_map::Entry::Vacant(slot) = jobs.entry(row.job) {
+            let config: String = tx.query_row(
+                "SELECT config FROM jobs WHERE id=? AND worker_exited=1 AND state IN ('done','failed','stopped')",
+                [row.job], |r| r.get(0),
+            ).optional().map_err(|_| STORE)?.ok_or(stale)?;
+            slot.insert(serde_json::from_str(&config).map_err(|_| STORE)?);
+        }
+        let job = &jobs[&row.job];
+        let value = if let Some(reply) = row.reply {
+            if !customers.insert((job.platform, row.subject.clone())) {
+                return Err("同一客户请只选择一条来源。".into());
+            }
+            let forbidden = job.ai.as_ref().map_or("", |ai| ai.forbidden.as_str());
+            if !valid_local_reply(&reply, job.mode, forbidden) {
+                return Err("请检查回复长度、禁用词和触达方式。".into());
+            }
+            Some(json!({"text":reply.text.trim(),"channel":reply.channel,
+                "revision":uuid::Uuid::new_v4().simple().to_string(),"at":Local::now().timestamp_millis()}).to_string())
+        } else {
+            if row.revision.is_none() {
+                return Err(stale.into());
+            }
+            None
+        };
+        // Compare the revision under the same lock as the entire selection.
+        let changed = tx
+            .execute(
+                "UPDATE leads SET local_reply=? WHERE job=? AND subject=? AND workflow_pending=0
+             AND json_extract(local_reply,'$.revision') IS ?
+             AND coalesce(json_extract(detail,'$.delivery'),'') IN ('','draft')
+             AND json_extract(detail,'$.receipt') IS NULL",
+                params![value, row.job, row.subject, row.revision],
+            )
+            .map_err(|_| STORE)?;
+        if changed != 1 {
+            return Err(stale.into());
+        }
+    }
+    tx.commit().map_err(|_| STORE.into())
+}
+
+// A human check is local evidence only. Leave the archived row, the platform
+// receipt and the cross-task delivery reservation unchanged.
+fn confirmation_key(job: i64, subject: &str) -> String {
+    format!("delivery-confirmed:{job}:{subject}")
+}
+
+fn confirm_delivery(db: &mut Connection, job: i64, subject: &str) -> Result<(), String> {
+    let tx = db
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|_| STORE)?;
+    let stale = "发送记录已变化或任务尚未退出，请刷新后核对。";
+    let Some((platform, owner)) = tx
+        .query_row(
+            "SELECT platform,owner FROM jobs WHERE id=? AND owner IS NOT NULL AND worker_exited=1
+         AND state IN ('done','stopped','failed')",
+            [job],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()
+        .map_err(|_| STORE)?
+    else {
+        return Err(stale.into());
+    };
+    let reserved: bool = jobs::scalar(&tx, "SELECT count(*)=1 FROM deliveries WHERE platform=? AND owner=? AND subject=? AND job=?", params![platform,owner,subject,job]).map_err(|_|STORE)?;
+    let unknown: bool = jobs::scalar(&tx, "SELECT count(*)=1 FROM leads WHERE job=? AND subject=? AND json_extract(detail,'$.delivery')='unknown'
+         AND json_extract(detail,'$.receipt') IS NULL AND length(json_extract(detail,'$.draft'))>0", params![job,subject]).map_err(|_|STORE)?;
+    if !reserved || !unknown {
+        return Err(stale.into());
+    }
+    tx.execute(
+        "INSERT INTO workspace_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING",
+        params![
+            confirmation_key(job, subject),
+            Local::now().timestamp_millis().to_string()
+        ],
+    )
+    .map_err(|_| STORE)?;
+    tx.commit().map_err(|_| STORE.into())
+}
+
+// Older runners could stop between filtering and publishing a page count.
+// These mutually exclusive buckets are a lower bound, not extra reads.
 fn observed_reads(reported: i64, stats: &Value) -> i64 {
     let filtered = ["expired", "unknown", "analyzed", "outsideRegion", "unknownRegion"]
         .iter()
@@ -809,17 +1094,37 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
                     "skipped":r.get::<_,i64>(17).map_err(|_|STORE)?,"skipReason":r.get::<_,Option<String>>(18).map_err(|_|STORE)?,"aiWait":wait,"workflowVersion":workflow,"workflowNode":node,"diagnosticCode":error_code,"resumable":workflow.as_deref().is_some_and(|v| !v.starts_with("local:")) && draft.ai.as_ref().is_some_and(|ai|!ai.send) && exited && can_resume && schedule.is_none() && matches!(state,"failed"|"stopped")}));
                 Some(index)
             };
-            jobs_by_id.insert(id, (account, created, index, draft.mode, draft.source));
+            jobs_by_id.insert(
+                id,
+                (
+                    account,
+                    created,
+                    index,
+                    draft.mode,
+                    draft.source,
+                    draft.platform,
+                    exited && matches!(state, "done" | "stopped" | "failed"),
+                ),
+            );
         }
     }
+    let confirmations = db
+        .prepare("SELECT key, value FROM workspace_meta WHERE key GLOB 'delivery-confirmed:*'")
+        .map_err(|_| STORE)?
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map_err(|_| STORE)?
+        .collect::<Result<HashMap<_, _>, _>>()
+        .map_err(|_| STORE)?;
     let mut stmt = db
-        .prepare("SELECT rowid,job,name,comment,profile,source,comment_id,published,detail,archive FROM leads ORDER BY rowid DESC")
+        .prepare("SELECT rowid,job,name,comment,profile,source,comment_id,published,detail,archive,subject,local_reply,workflow_pending,json_extract(local_path,'$.parent'),json_extract(local_path,'$.root') FROM leads ORDER BY rowid DESC")
         .map_err(|_| STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
     let today = today_start(now);
     while let Some(r) = rows.next().map_err(|_| STORE)? {
         let job: i64 = r.get(1).map_err(|_| STORE)?;
-        let Some((account, created, index, mode, source)) = jobs_by_id.get(&job) else {
+        let Some((account, created, index, mode, source, platform, finished)) =
+            jobs_by_id.get(&job)
+        else {
             continue;
         };
         let saved = counts_by_job.entry(job).or_default();
@@ -841,7 +1146,33 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
             .and_then(|v| v["observed"].as_i64())
             .unwrap_or(created * 1000);
         let archive = r.get::<_, i64>(9).map_err(|_| STORE)?;
-        leads.push(json!({"id":r.get::<_,i64>(0).map_err(|_|STORE)?,"name":r.get::<_,String>(2).map_err(|_|STORE)?,
+        let subject: String = r.get(10).map_err(|_| STORE)?;
+        let unknown = detail.as_ref().is_some_and(|v| v["delivery"] == "unknown");
+        let confirmed = if unknown {
+            confirmations
+                .get(&confirmation_key(job, &subject))
+                .map(|v| v.parse::<i64>())
+                .transpose()
+                .map_err(|_| STORE)?
+        } else {
+            None
+        };
+        let reply: Option<Value> = r
+            .get::<_, Option<String>>(11)
+            .map_err(|_| STORE)?
+            .map(|s| serde_json::from_str(&s))
+            .transpose()
+            .map_err(|_| STORE)?;
+        let editable = *finished
+            && !r.get::<_, bool>(12).map_err(|_| STORE)?
+            && detail.as_ref().is_none_or(|d| {
+                d["receipt"].is_null() && (d["delivery"].is_null() || d["delivery"] == "draft")
+            });
+        leads.push(json!({"localReply":reply,"canEditReply":editable,
+          "parentCommentId":r.get::<_,Option<String>>(13).map_err(|_|STORE)?,
+          "rootCommentId":r.get::<_,Option<String>>(14).map_err(|_|STORE)?,
+          "subject":subject,"platform":platform,"confirmedAt":confirmed,
+          "canConfirm":unknown && *finished && confirmed.is_none(),"id":r.get::<_,i64>(0).map_err(|_|STORE)?,"name":r.get::<_,String>(2).map_err(|_|STORE)?,
           "comment":r.get::<_,String>(3).map_err(|_|STORE)?,"profile":r.get::<_,String>(4).map_err(|_|STORE)?,
           "source":r.get::<_,String>(5).map_err(|_|STORE)?,"commentId":r.get::<_,String>(6).map_err(|_|STORE)?,
           "published":r.get::<_,Option<String>>(7).map_err(|_|STORE)?,"detail":detail,
@@ -870,8 +1201,8 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
             _ => "ok",
         };
         let idx = accounts.len();
-        accounts.push(json!({"id":id,"platform":platform,"name":name.unwrap_or_else(|| if platform=="douyin"{"待核验抖音账号".into()}else{"待核验快手账号".into()}),
-            "loginStage":login_stages.get(&id),"remark":remark,"handle":"","state":state,"verified":verified*1000,"today":today,"cap":cap,"color":idx%7,"removed":removed}));
+        accounts.push(json!({"id":id,"platform":platform,"name":name.unwrap_or_else(|| match platform.as_str() {"douyin"=>"待核验抖音账号".into(),"xhs"=>"待核验小红书账号".into(),_=>"待核验快手账号".into()}),
+            "browse":jobs::browse::current(workers, &id)?,"loginStage":login_stages.get(&id),"remark":remark,"handle":"","state":state,"verified":verified*1000,"today":today,"cap":cap,"color":idx%7,"removed":removed}));
     }
     let mut stmt=db.prepare("SELECT schedule_id,account_id,planned_at,state,reason,job FROM schedule_runs ORDER BY abs(planned_at) DESC LIMIT 300").map_err(|_|STORE)?;
     let mut rows = stmt.query([]).map_err(|_| STORE)?;
@@ -912,24 +1243,17 @@ fn read_snapshot(store: &DraftStore, workers: &Workers) -> Result<Value, String>
         })
         .collect::<Vec<_>>();
     let settings = read_settings(&db)?;
+    let day = (now.with_timezone(&chrono::Utc) + Duration::hours(8)).date_naive();
+    let used = metadata::<u32>(&db, &format!("delivery-day:{day}"))?.unwrap_or(0);
     let draft = metadata::<Form>(&db, "draft")?;
     Ok(
-        json!({"accounts":accounts,"tasks":tasks,"leads":leads,"schedules":schedules,"runs":runs,"settings":settings,"draft":draft}),
+        json!({"deliveryUsed":used,"accounts":accounts,"tasks":tasks,"leads":leads,"schedules":schedules,"runs":runs,"settings":settings,"draft":draft}),
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn stopped_task_counts_include_the_last_filtered_page() {
-        // Local task 77 stopped between filtering and its progress event.
-        let stats = json!({"expired":662,"unknown":0,"analyzed":0,"outsideRegion":1,"unknownRegion":0});
-        assert_eq!(observed_reads(653, &stats), 663);
-        assert_eq!(observed_reads(700, &stats), 700);
-        assert_eq!(observed_reads(653, &Value::Null), 653);
-    }
 
     #[test]
     fn profile_roundtrips_through_form_schedule_and_task() {
@@ -951,6 +1275,60 @@ mod tests {
             assert_eq!(value["commentRegions"], json!(["上海", "浙江"]));
             assert_eq!(value["ai"]["profile"], profile);
             assert_eq!(value["ai"]["send"], false);
+        }
+    }
+
+    #[test]
+    fn local_replies_check_channel_length_and_forbidden_phrases() {
+        let mut reply = LocalReply {
+            channel: Channel::PrivateMessage,
+            text: "请问需要什么帮助".into(),
+        };
+        assert!(valid_local_reply(&reply, Mode::Live, ""));
+        reply.channel = Channel::CommentReply;
+        assert!(!valid_local_reply(&reply, Mode::Live, ""));
+        assert!(valid_local_reply(&reply, Mode::Peer, ""));
+        assert!(!valid_local_reply(&reply, Mode::Peer, "优惠，帮助"));
+        for value in [" ".to_string(), "一".repeat(101), "多\n行".into()] {
+            reply.text = value;
+            assert!(!valid_local_reply(&reply, Mode::Keyword, ""));
+        }
+    }
+
+    #[test]
+    fn xhs_is_peer_only_and_cannot_send() {
+        let mut form: Form = serde_json::from_value(json!({"platform":"xhs","mode":"peer",
+            "source":"https://www.xiaohongshu.com/user/profile/abc","words":"","target":1,
+            "accounts":["a"],"channel":"comment_reply","ai":{"target":"咨询课程","send":false}}))
+        .unwrap();
+        assert!(form.draft().is_ok());
+        form.input.ai.as_mut().unwrap().send = true;
+        assert!(form.draft().is_err());
+        form.input.ai.as_mut().unwrap().send = false;
+        form.input.source.push_str("?xsec_source=test");
+        assert!(form.draft().is_err());
+        form.input.mode = Mode::Keyword;
+        assert!(form.draft().is_err());
+    }
+
+    #[test]
+    fn per_video_limit_roundtrips_for_manual_starts_only() {
+        for (platform, mode, source) in [
+            ("douyin", "peer", "https://www.douyin.com/user/a"),
+            ("kuaishou", "keyword", "咨询"),
+            ("kuaishou", "peer", "https://www.kuaishou.com/profile/a"),
+        ] {
+            let mut form: Form = serde_json::from_value(json!({"platform":platform,"mode":mode,
+                "source":source,"words":"","target":1,"accounts":["a"],"channel":"comment_reply",
+                "ai":{"target":"咨询课程","send":true},"perVideo":3}))
+            .unwrap();
+            assert_eq!(form.draft().unwrap().per_video, 3);
+            form.per_video = 51;
+            assert!(form.draft().is_err());
+            form.channel = Channel::Manual;
+            assert!(form.draft().is_err());
+            form.input.ai.as_mut().unwrap().send = false;
+            assert_eq!(form.draft().unwrap().per_video, 1);
         }
     }
 
@@ -1002,8 +1380,11 @@ mod tests {
             [json!({"event":"one","allowNew":false}).to_string()],
         )
         .unwrap();
-        db.execute("UPDATE jobs SET ai_wait=json_set(ai_wait,'$.expiresAt',1)", [])
-            .unwrap();
+        db.execute(
+            "UPDATE jobs SET ai_wait=json_set(ai_wait,'$.expiresAt',1)",
+            [],
+        )
+        .unwrap();
         assert!(decide_ai(&db, 1, "one", false).is_err());
         db.execute(
             "UPDATE jobs SET ai_wait=json_set(ai_wait,'$.expiresAt',unixepoch()*1000+60000)",
@@ -1101,6 +1482,55 @@ mod tests {
         assert_eq!(view["leads"][0]["archive"], "pending");
         assert_eq!(view["runs"][0]["reason"], "本机已删除，服务端待同步");
         std::fs::remove_dir_all(store.0).unwrap();
+    }
+
+    #[test]
+    fn stopped_task_counts_include_the_last_filtered_page() {
+        // Local task 77 stopped between filtering and its progress event.
+        let stats = json!({"expired":662,"unknown":0,"analyzed":0,"outsideRegion":1,"unknownRegion":0});
+        assert_eq!(observed_reads(653, &stats), 663);
+        assert_eq!(observed_reads(700, &stats), 700);
+        assert_eq!(observed_reads(653, &Value::Null), 653);
+    }
+
+    #[test]
+    fn offline_recovery_distinguishes_old_once_from_regular_checks() {
+        let mut rule = Rule {
+            kind: "once".into(),
+            at: "2026-11-01T10:00".into(),
+            times: vec!["09:00".into()],
+            weekdays: vec![1],
+            every: 60,
+            from: String::new(),
+            to: String::new(),
+        };
+        let now = Local.with_ymd_and_hms(2026, 12, 22, 12, 0, 0).earliest().unwrap();
+        let old = now.timestamp() - 60 * 86400;
+        assert!(recovery_times(&rule, now, now.timestamp() - 7200).is_empty());
+        let once = Local.with_ymd_and_hms(2026, 11, 1, 10, 0, 0).earliest().unwrap();
+        assert_eq!(recovery_times(&rule, now, old), vec![once.timestamp()]);
+        rule.kind = "weekly".into();
+        let monday = Local.with_ymd_and_hms(2026, 12, 21, 9, 0, 0).earliest().unwrap();
+        assert_eq!(recovery_times(&rule, now, old).into_iter().max(), Some(monday.timestamp()));
+    }
+
+    #[test]
+    fn missed_slot_only_accepts_elapsed_plan_seconds() {
+        assert_eq!(missed_slot(15_000, 16), Ok(15));
+        for at in [0, -15_000, 15_001, 17_000, i64::MAX] {
+            assert!(missed_slot(at, 16).is_err());
+        }
+    }
+
+    #[test]
+    fn bounded_schedule_wait_is_opt_in() {
+        assert_eq!(default_wait_minutes(), 15);
+        assert!(can_wait("wait", 15, 899));
+        assert!(!can_wait("wait", 15, 900));
+        assert!(can_wait("wait", 30, 1799));
+        assert!(!can_wait("wait", 30, 1800));
+        assert!(!can_wait("skip", 30, 0));
+        assert!(!can_wait("wait", 120, 0));
     }
 
     #[test]

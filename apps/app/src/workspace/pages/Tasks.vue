@@ -4,18 +4,18 @@ import Avatar from '../Avatar.vue';
 import Icon from '../Icon.vue';
 import TaskEntry from '../TaskEntry.vue';
 import TaskState from '../TaskState.vue';
-import { MODES, PLATFORMS, type Task, TASK_STATES, progress, taskHref } from '../model';
+import { PLATFORMS, modeOptions, type Platform, type Task, TASK_STATES, progress, taskHref } from '../model';
 import { taskAfter, taskScreening, taskTitle, taskWhen } from '../taskDisplay';
 import { useWorkspace } from '../useWorkspace';
 
-const { accounts, clock, data, patch, query, schedules } = useWorkspace();
+const { accounts, historyPlatforms, clock, data, patch, query, savedDraft, schedules } = useWorkspace();
 const taskFilters = computed(() => {
 	const states = ['running', 'queued', 'done', 'insufficient', 'failed', 'stopped'] as const;
 	return states.filter(state => state !== 'queued' || data.tasks.some(task => task.state === state));
 });
-const entries = Object.entries(PLATFORMS).flatMap(([platform, name]) =>
-	Object.entries(MODES).map(([mode, label]) => ({ key: `${platform}/${mode}`, label: `${name} · ${label}` })),
-);
+const entries = computed(() => Object.entries(historyPlatforms.value).flatMap(([platform, name]) =>
+	Object.entries(modeOptions(platform as Platform)).map(([mode, label]) => ({ key: `${platform}/${mode}`, label: `${name} · ${label}` })),
+));
 const filters = computed(() => ({ state: query.value.state, account: query.value.account, entry: query.value.entry }));
 const filteredTasks = computed(() => data.tasks.filter(task =>
 	(!filters.value.state || filters.value.state === 'all' || task.state === filters.value.state) &&
@@ -60,6 +60,7 @@ function openRow(event: MouseEvent, id: number) {
 			<option v-for="entry in entries" :key="entry.key" :value="entry.key">{{ entry.label }}</option>
 		</select>
 		<div class="right">
+			<button v-if="savedDraft" class="btn sm" @click="patch({ new: 'draft' })">继续草稿</button>
 			<button class="btn primary sm" @click="patch({ new: '1' })"><Icon name="plus" :size="15" />新建获客任务</button>
 		</div>
 	</div>

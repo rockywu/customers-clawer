@@ -1,6 +1,13 @@
 import type { CustomerProfile, Fit } from '../../runner/profile';
 export const DAY = 86_400_000;
-export const PLATFORMS = { douyin: '抖音', kuaishou: '快手' } as const;
+const standardPlatforms = { douyin: '抖音', kuaishou: '快手' } as const;
+export const PLATFORMS = { ...standardPlatforms, xhs: '小红书' } as const;
+export function platformOptions(xhsPeer?: boolean): Partial<typeof PLATFORMS> {
+	return xhsPeer ? PLATFORMS : standardPlatforms;
+}
+export function modeOptions(platform: Platform): Partial<typeof MODES> {
+	return platform === 'xhs' ? { peer: MODES.peer } : MODES;
+}
 export const MODES = { keyword: '关键词找客', peer: '同行找客', live: '直播找客' } as const;
 export const SOURCE_LABELS = { keyword: '找客关键词', peer: '同行主页链接', live: '直播间链接' };
 export const ACCOUNT_STATES = {
@@ -26,6 +33,7 @@ export const RUN_STATES = {
 	failed: ['失败', 'bad'],
 	skipped: ['已跳过', 'warn'],
 	missed: ['错过', ''],
+	ignored: ['已忽略', ''],
 	pending: ['等待中', 'accent'],
 } as const;
 export const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
@@ -55,6 +63,7 @@ export function taskHref(id: number, query?: Query) {
 }
 
 export interface Account {
+	browse?: { id: number; url: string; token: string; selected: boolean } | null;
 	loginStage?: string | null;
 	id: string;
 	platform: Platform;
@@ -143,12 +152,14 @@ export interface Draft extends TaskFields {
 }
 
 export function taskSourcePlaceholder(platform: Platform, mode: Mode) {
+	if (platform === 'xhs') return 'https://www.xiaohongshu.com/user/profile/…';
 	if (mode === 'keyword') return '例如：小户型装修';
 	if (platform === 'douyin') return mode === 'peer' ? 'https://www.douyin.com/user/…' : 'https://live.douyin.com/…';
 	return mode === 'peer' ? 'https://www.kuaishou.com/profile/…' : 'https://live.kuaishou.com/u/…';
 }
 
 export function taskSourceError(platform: Platform, mode: Mode, source: string) {
+	if (platform === 'xhs' && mode !== 'peer') return '小红书仅支持同行主页。';
 	if (!source) return `请填写${SOURCE_LABELS[mode]}。`;
 	if (mode === 'keyword') return [...source].length <= 2048 ? '' : '找客关键词最多 2048 字。';
 	const invalid = `请填写有效的${PLATFORMS[platform]}${SOURCE_LABELS[mode]}。`;
@@ -158,6 +169,7 @@ export function taskSourceError(platform: Platform, mode: Mode, source: string) 
 	if (url.protocol !== 'https:' || url.port || url.username || url.password) return invalid;
 	const path = url.pathname.replace(/\/+$/, '');
 	const matches = (host: string, pattern: RegExp) => url.hostname === host && pattern.test(path);
+	if (platform === 'xhs') return matches('www.xiaohongshu.com', /^\/user\/profile\/[\w-]+$/) && !source.includes('?') ? '' : '请填写不含查询参数的小红书主页链接。';
 	if (platform === 'douyin') {
 		if (mode === 'live') return matches('live.douyin.com', /^\/[\w-]+$/) ? '' : invalid;
 		return matches('www.douyin.com', /^\/user\/[\w-]+$/) || matches('v.douyin.com', /^\/[\w-]+$/) ||
@@ -192,6 +204,8 @@ export interface Schedule extends Omit<TaskFields, 'ai'> {
 	missed: 'catch_up' | 'skip';
 	grace: number;
 	conflict: 'wait' | 'skip';
+	waitMinutes?: 15 | 30;
+	savedAt?: number;
 	last: { at: number; result: 'done' | 'insufficient' | 'stopped' | 'failed'; saved?: number; reason?: string } | null;
 }
 export interface ScheduleRun {
@@ -208,13 +222,23 @@ export function fitLevel(n: number) {
 }
 export const INTENT = ['未评估', '一般需求', '明确咨询', '高意向'];
 export interface Lead {
+	platform?: Platform;
+	subject?: string;
+	confirmedAt?: number | null;
+	canConfirm?: boolean;
+	canEditReply?: boolean;
+	localReply?: { text: string; channel: 'private_message' | 'comment_reply'; revision: string; at: number } | null;
+	parentCommentId?: string | null;
+	rootCommentId?: string | null;
 	source?: string;
 	commentId?: string;
-	published?: string;
+	published?: string | null;
 	entry?: string;
 	mode?: Mode;
 	archive?: keyof typeof ARCHIVE;
 	detail?: {
+		observed?: number;
+		commentRegion?: string | null;
 		fit?: Fit;
 		title: string;
 		contentId: string;
@@ -244,6 +268,8 @@ export interface Settings {
 	sleepGuard: boolean;
 }
 export interface WorkspaceData {
+	xhsPeer?: boolean;
+	deliveryUsed?: number;
 	previewOpen?: boolean;
 	accounts: Account[];
 	tasks: Task[];

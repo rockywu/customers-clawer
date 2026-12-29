@@ -79,3 +79,17 @@ test('属地冲突或仅含地名子串时拒绝入选',()=>{
   assert.equal(window.stats.unknownRegion,1);
   assert.equal(window.stats.analyzed,0);
 });
+
+test('不限属地也保留评论属地，冲突不显示且不影响时间筛选',()=>{
+  const window=new CommentWindow(7);
+  const row={item:'a',id:'1',published,commentRegion:'上海市'};
+  assert.ok(window.accept(row,at));
+  assert.equal(row.commentRegion,'上海');
+  const repeated={item:'a',id:'1',published};
+  assert.ok(window.accept(repeated,at));
+  assert.equal(repeated.commentRegion,'上海');
+  assert.ok(window.accept({...row,commentRegion:'湖南'},at));
+  assert.ok(window.accept(row,at));
+  assert.equal(row.commentRegion,null);
+  assert.equal(window.stats.unknownRegion,0);
+});

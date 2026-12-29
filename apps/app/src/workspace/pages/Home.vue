@@ -6,7 +6,7 @@ import LeadScore from '../LeadScore.vue';
 import TaskEntry from '../TaskEntry.vue';
 import TaskRing from '../TaskRing.vue';
 import TaskState from '../TaskState.vue';
-import { leadDemand, leadScore } from '../leadDisplay';
+import { leadDemand, leadScore, leadTime } from '../leadDisplay';
 import { ACCOUNT_STATES, midnight, MODES, PLATFORMS, taskHref, workspaceHref, type Account, type Task } from '../model';
 import { taskStage, taskTitle, taskWhen } from '../taskDisplay';
 import { useWorkspace } from '../useWorkspace';
@@ -16,6 +16,9 @@ const leadsToday = computed(() => visibleAccounts.value.reduce((count, account) 
 const commentsRead = computed(() => data.tasks.reduce((count, task) => count + (task.mode === 'live' ? 0 : task.reads), 0));
 const runningCount = computed(() => running.value.length);
 const interrupted = computed(() => data.tasks.filter(task => task.state === 'failed').sort((left, right) => right.created - left.created));
+const unknownDeliveries = computed(() => data.leads.filter(lead => lead.detail?.delivery === 'unknown' && !lead.confirmedAt).length);
+const missedRuns = computed(() => data.runs.filter(run => run.state === 'missed').length);
+const issueCount = computed(() => issues.value.length + interrupted.value.length + unknownDeliveries.value + missedRuns.value);
 const upcoming = computed(() => data.settings.autorun ? scheduled(+clock.value, midnight(clock.value, 3)).slice(0, 6) : []);
 const recent = computed(() => [...data.leads].sort((left, right) => right.at - left.at || right.id - left.id).slice(0, 6)
 	.map(lead => ({ lead, score: leadScore(lead) })));
@@ -107,6 +110,7 @@ function issueText(account: Account) {
 			<section class="card home-section" aria-labelledby="home-recent">
 				<header>
 					<h2 id="home-recent">最近线索</h2>
+					<a v-if="live && ready" class="text-action small" href="#/leads?view=outreach" title="按北京时间统计，待核实占用额度">本机今日触达 {{ data.deliveryUsed ?? 0 }} / 50 人</a>
 					<a class="btn sm ghost section-link" href="#/leads">全部线索</a>
 				</header>
 				<div v-if="recent.length" class="recent-grid">
@@ -115,7 +119,11 @@ function issueText(account: Account) {
 						<Avatar v-else :name="lead.name" :size="39" />
 						<div class="row-copy">
 							<b class="ellipsis" :title="leadDemand(lead)">{{ leadDemand(lead) }}</b>
-							<p class="small muted ellipsis">{{ lead.name }} · {{ taskWhen(lead.at, clock) }}</p>
+							<p class="small muted recent-info" :title="leadTime(lead.published)">
+								<span class="ellipsis">{{ lead.name }}</span>
+								<span v-if="lead.detail?.commentRegion" title="所在区域"><Icon name="pin" :size="12" />{{ lead.detail.commentRegion }}</span>
+								<span>{{ lead.mode === 'live' ? '互动' : '发布' }} {{ leadTime(lead.published, true) }}</span>
+							</p>
 						</div>
 					</a>
 				</div>
@@ -127,9 +135,17 @@ function issueText(account: Account) {
 			<section class="card home-section" aria-labelledby="home-issues">
 				<header>
 					<h2 id="home-issues">需要处理</h2>
-					<span v-if="issues.length + interrupted.length" class="tag bad">{{ issues.length + interrupted.length }}</span>
+					<span v-if="issueCount" class="tag bad">{{ issueCount }}</span>
 				</header>
-				<div v-if="issues.length || interrupted.length" class="home-list">
+				<div v-if="issueCount" class="home-list">
+					<a v-if="unknownDeliveries" class="home-row row-link" :href="workspaceHref('leads', { view: 'outreach', delivery: 'unknown' })">
+						<span class="issue-icon"><Icon name="alert" :size="18" /></span>
+						<div class="row-copy"><b>{{ unknownDeliveries }} 条触达待核实</b><p class="small muted">请先核对平台记录，避免重复发送。</p></div>
+					</a>
+					<a v-if="missedRuns" class="home-row row-link" href="#/schedules?view=history">
+						<span class="issue-icon"><Icon name="clock" :size="18" /></span>
+						<div class="row-copy"><b>错过 {{ missedRuns }} 次定时任务</b><p class="small muted">前往运行记录，按账号补跑或忽略。</p></div>
+					</a>
 					<div v-for="account in issues" :key="account.id" class="home-row issue-row">
 						<a class="row-link" :href="workspaceHref('accounts', { open: account.id })">
 							<Avatar :name="account.name" :platform="account.platform" />
@@ -203,6 +219,9 @@ function issueText(account: Account) {
 .task-empty a { display: inline-flex; align-items: center; gap: 6px; }
 .recent-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); }
 .recent-card { padding: 10px 12px; }
+.recent-info { display: flex; align-items: center; gap: 7px; }
+.recent-info span:nth-child(2):not(:last-child) { display: flex; gap: 3px; align-items: center; flex: none; max-width: 45%; overflow-wrap: anywhere; }
+.recent-info span:last-child { flex: none; }
 .row-copy > b { display: block; }
 .row-copy p { margin-top: 3px; }
 .home-list { padding: 10px 0 4px; }

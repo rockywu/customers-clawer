@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import Icon from '../Icon.vue';
+import { CONTACT_STATES, contactState, leadTime } from '../leadDisplay';
+import LeadDetail from '../LeadDetail.vue';
 import Popconfirm from '../Popconfirm.vue';
 import TaskConfiguration from '../TaskConfiguration.vue';
 import TaskEntry from '../TaskEntry.vue';
 import TaskRadar from '../TaskRadar.vue';
 import TaskRing from '../TaskRing.vue';
 import TaskState from '../TaskState.vue';
-import { DELIVERY, INTENT, progress, workspaceHref } from '../model';
+import { INTENT, progress, workspaceHref } from '../model';
 import { deliveryLimitCheck, taskAfter, taskScreening, taskStage, taskTitle, taskWhen } from '../taskDisplay';
 import { useWorkspace } from '../useWorkspace';
 import { aiTimeLeft, aiWaitMessage } from '../workspaceError';
@@ -24,6 +26,7 @@ const orderedTerms = computed(() => {
 const account = computed(() => task.value ? accounts.value[task.value.account] : undefined);
 const schedule = computed(() => task.value?.schedule ? schedules.value[task.value.schedule] : undefined);
 const leads = computed(() => data.leads.filter(item => String(item.task) === props.id).sort((first, second) => second.at - first.at));
+const selectedLeadId = ref<string>();
 const sourceVideos = computed(() => new Set(leads.value.map(lead => lead.detail?.contentId).filter(Boolean)).size);
 const atDeliveryLimit = computed(() => deliveryLimitCheck(task.value, leads.value));
 const listHref = computed(() => {
@@ -38,10 +41,10 @@ const elapsed = computed(() => {
 	return minutes < 60 ? `${minutes} 分钟` : `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟`;
 });
 const deliverySummary = computed(() => {
-	const counts = { verified: 0, draft: 0, unknown: 0, blocked: 0 };
-	for (const lead of leads.value) if (lead.detail?.delivery) counts[lead.detail.delivery]++;
-	return [counts.verified && `已发送 ${counts.verified}`, counts.draft && `草稿 ${counts.draft}`,
-		counts.unknown && `待核实 ${counts.unknown}`, counts.blocked && `未通过检查 ${counts.blocked}`].filter(Boolean).join(' · ');
+	const counts = { local: 0, untouched: 0, confirmed: 0, verified: 0, draft: 0, unknown: 0, blocked: 0 };
+	for (const lead of leads.value) if (lead.localReply || lead.detail?.delivery) counts[contactState(lead)]++;
+	return [counts.local && `本地草稿 ${counts.local}`, counts.verified && `已发送 ${counts.verified}`, counts.draft && `草稿 ${counts.draft}`,
+		counts.confirmed && `人工核实 ${counts.confirmed}`, counts.unknown && `待核实 ${counts.unknown}`, counts.blocked && `未通过检查 ${counts.blocked}`].filter(Boolean).join(' · ');
 });
 const confirmAi = ref('');
 const hasIssue = computed(() => !!task.value?.diagnosticCode && task.value.state !== 'insufficient' && !(task.value.state === 'stopped' && task.value.diagnosticCode === 'STOP'));
@@ -140,7 +143,7 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 					近 {{ task.commentDays }} 天<template v-if="task.commentStats"> · 本次运行超期 {{ task.commentStats.expired }} · 时间不明 {{ task.commentStats.unknown }} · AI 分析 {{ task.commentStats.analyzed }}<template v-if="task.commentStats.priorRecipients"> · 跳过已发送或待核实客户 {{ task.commentStats.priorRecipients }} 人</template></template>
 				</div>
 				<div v-if="task.commentRegions?.length" class="small muted">
-					属地 {{ task.commentRegions.length > 3 ? task.commentRegions.length + ' 个地区' : task.commentRegions.join('、') }}<template v-if="task.commentStats"> · 不符 {{ task.commentStats.outsideRegion ?? 0 }} · 不明 {{ task.commentStats.unknownRegion ?? 0 }}</template>
+					筛选区域 {{ task.commentRegions.length > 3 ? task.commentRegions.length + ' 个地区' : task.commentRegions.join('、') }}<template v-if="task.commentStats"> · 不符 {{ task.commentStats.outsideRegion ?? 0 }} · 不明 {{ task.commentStats.unknownRegion ?? 0 }}</template>
 				</div>
 				<div v-if="task.mode !== 'live'" class="small muted">
 					<template v-if="task.videos != null">
@@ -236,21 +239,24 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 			<section class="card task-panel">
 				<header><Icon name="users" :size="17" /><h3>本任务线索</h3><span class="tag accent lead-count">{{ leads.length }} 位</span></header>
 				<div class="task-leads">
-					<a v-for="lead in leads" :key="lead.id" class="lead-mini" :href="workspaceHref('leads', { open: String(lead.id) })">
+					<button v-for="lead in leads" :key="lead.id" type="button" class="lead-mini" aria-haspopup="dialog"
+						@click="selectedLeadId = String(lead.id)">
 						<TaskRing v-if="lead.detail?.fit" :percent="lead.detail.fit.total" :label="String(lead.detail.fit.total)" />
 						<span v-else class="tag legacy-score">{{ lead.detail?.score ? INTENT[lead.detail.score] : '未评分' }}</span>
 						<div class="lead-copy">
 							<b class="ellipsis" :title="lead.detail?.demand || lead.comment">{{ lead.detail?.demand || lead.comment || '未取得评论文字' }}</b>
-							<p class="small muted ellipsis">{{ lead.name }} · {{ taskWhen(lead.at, clock) }}</p>
+							<p class="small muted lead-author"><span class="ellipsis">{{ lead.name }}</span><span v-if="lead.detail?.commentRegion" title="所在区域"><Icon name="pin" :size="12" />{{ lead.detail.commentRegion }}</span></p>
+							<p class="small muted" :title="leadTime(lead.published)">{{ task.mode === 'live' ? '互动' : '发布' }} {{ leadTime(lead.published, true) }}</p>
 							<p v-if="atDeliveryLimit(lead)" class="small muted">该作品已达到本次发送上限，保留为草稿。</p>
 						</div>
-						<span v-if="lead.detail?.delivery" class="tag delivery-tag" :class="lead.detail.delivery === 'verified' ? 'ok' : lead.detail.delivery === 'unknown' ? 'warn' : ''">{{ DELIVERY[lead.detail.delivery] }}</span>
-					</a>
+						<span v-if="lead.localReply || lead.detail?.delivery" class="tag delivery-tag" :class="['verified', 'confirmed'].includes(contactState(lead)) ? 'ok' : contactState(lead) === 'unknown' ? 'warn' : ''">{{ CONTACT_STATES[contactState(lead)] }}</span>
+					</button>
 					<p v-if="!leads.length" class="empty">还没有线索</p>
 				</div>
 			</section>
 		</div>
 		<div class="task-configs"><TaskConfiguration :task="task" :account="account" /></div>
+		<LeadDetail v-if="selectedLeadId !== undefined" :id="selectedLeadId" :results="leads" from-task @select="selectedLeadId = $event" @close="selectedLeadId = undefined" />
 	</article>
 	<section v-else class="card empty">
 		<slot />
@@ -294,11 +300,13 @@ const needsVerification = computed(() => task.value?.state === 'running' && /^�
 .task-record { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); overflow-wrap: anywhere; }
 .task-record p { margin-top: 4px; }
 .record-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.lead-mini { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 11px; padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--field); color: var(--text); text-decoration: none; }
+.lead-mini { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 11px; padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--field); color: var(--text); text-align: left; }
 .lead-mini:hover { background: var(--accent-soft); }
 .lead-mini:focus-visible { outline-offset: -2px; }
 .lead-copy { flex: 1 1 104px; min-width: 0; }
 .lead-copy b { display: block; }
+.lead-author { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+.lead-author span + span { display: flex; align-items: center; gap: 3px; border-left: 1px solid var(--line-2); padding-left: 8px; flex: none; max-width: 70%; overflow-wrap: anywhere; }
 .legacy-score { padding-inline: 6px; }
 .delivery-tag { white-space: normal; font-size: 11px; }
 .task-configs { display: flex; flex-wrap: wrap; align-items: start; gap: 16px; }

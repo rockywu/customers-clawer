@@ -2,7 +2,7 @@ import type { CDPSession, Page } from 'playwright';
 
 // One Chrome screencast per visible task. Sampling never changes device metrics,
 // the viewport or page focus. The desktop consumes only the newest frame.
-export function taskPreview(page: Page, platform: 'douyin' | 'kuaishou', active: () => boolean) {
+export function taskPreview(page: Page, platform: 'douyin' | 'kuaishou' | 'xhs', active: () => boolean) {
   let stream: CDPSession | undefined;
   let pending: Promise<void> | undefined;
   let expiry: NodeJS.Timeout | undefined;
@@ -10,6 +10,7 @@ export function taskPreview(page: Page, platform: 'douyin' | 'kuaishou', active:
   let lastSent = -Infinity;
   let latest: string | undefined;
   const available = () => active() && !page.isClosed() && (
+    platform === 'xhs' ? page.url().startsWith('https://www.xiaohongshu.com/') :
     page.url().startsWith('https://www.' + platform + '.com/') ||
     page.url().startsWith('https://live.' + platform + '.com/')
   );

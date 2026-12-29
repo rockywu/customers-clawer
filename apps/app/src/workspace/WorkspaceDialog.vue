@@ -77,6 +77,8 @@ const defaultFields: TaskFields = {
 	accounts: [],
 };
 const original = props.query.new ? task.value : undefined;
+const restoredDraft = props.query.new === 'draft' && !original && !props.query.fromSchedule && !props.query.acc
+	? props.draft : undefined;
 function initialDraft(): Draft {
 	let draft: Draft;
 	if (original?.config && taskAccount.value) {
@@ -98,14 +100,14 @@ function initialDraft(): Draft {
 	} else if (props.query.fromSchedule && props.schedules[props.query.fromSchedule]) {
 		const { platform, mode, source, searchTerms, commentDays, commentRegions, target, accounts, ai } = props.schedules[props.query.fromSchedule];
 		draft = structuredClone({ platform, mode, source, searchTerms: toRaw(searchTerms), commentDays, commentRegions: toRaw(commentRegions), target, accounts: toRaw(accounts), channel: 'manual', perVideo: 1, ai: toRaw(ai ?? defaultFields.ai) });
-	} else if (props.draft && !props.query.acc) {
-		const { platform, mode, source, searchTerms, commentDays, commentRegions, target, accounts, channel, perVideo, ai } = props.draft;
+	} else if (restoredDraft) {
+		const { platform, mode, source, searchTerms, commentDays, commentRegions, target, accounts, channel, perVideo, ai } = restoredDraft;
 		draft = structuredClone({ platform, mode, source, searchTerms: toRaw(searchTerms), commentDays, commentRegions: toRaw(commentRegions), target, accounts: toRaw(accounts), channel, perVideo, ai: toRaw(ai ?? defaultFields.ai) });
 	} else {
 		const selectedPlatform = preselected?.platform ?? 'douyin';
 		const first = props.query.acc ? preselected : availableAccounts.value.find(account => account.platform === selectedPlatform && account.state === 'ok');
 		draft = {
-			...defaultFields, platform: selectedPlatform, accounts: pickableAccount(first) ? [first.id] : [],
+			...defaultFields, platform: selectedPlatform, mode: selectedPlatform === 'xhs' ? 'peer' : 'keyword', accounts: pickableAccount(first) ? [first.id] : [],
 			channel: 'manual', perVideo: 1, ai: structuredClone(defaultFields.ai),
 		};
 	}
@@ -115,7 +117,7 @@ function initialDraft(): Draft {
 }
 const isNewTask = props.page === 'tasks' && !!props.query.new;
 const taskDraft = isNewTask ? initialDraft() : undefined;
-const entryPlatform = computed(() => props.query.pf === 'kuaishou' || props.query.pf === 'douyin' ? props.query.pf : undefined);
+const entryPlatform = computed(() => props.query.pf === 'kuaishou' || props.query.pf === 'douyin' || (props.data.xhsPeer && props.query.pf === 'xhs') ? props.query.pf : undefined);
 const entryMode = computed(() => Object.keys(MODES).find(key => key === props.query.way) as TaskFields['mode'] | undefined);
 const isNewSchedule = props.page === 'schedules' && (props.query.new === '1' || props.query.edit === 'new');
 const editId = props.query.edit ?? '';
@@ -161,8 +163,10 @@ const schedule = ref<Schedule>(
 				missed: 'catch_up',
 				grace: 30,
 				conflict: 'wait',
+				waitMinutes: 15,
 			},
 );
+schedule.value.waitMinutes ??= 15;
 if (isNewSchedule && props.prefill) emit('consumePrefill');
 const scheduleFields: Draft = { ...structuredClone(toRaw(schedule.value)), ai: structuredClone(toRaw(schedule.value.ai ?? defaultFields.ai)), channel: 'manual', perVideo: 1 };
 const ruleTypes: [ScheduleRule['type'], string][] = [
@@ -258,6 +262,7 @@ function keyboard(event: KeyboardEvent) {
 		<AccountDrawer v-if="page === 'accounts' && account" :account="account" @close="$emit('close')" />
 
 		<NewTaskForm v-else-if="taskDraft" :initial="taskDraft" :accounts="availableAccounts" :clone-id="original?.id"
+			:restoring-draft="!!restoredDraft"
 			:clone-send="original?.config?.ai?.send" :session-id="sessionId" :live="live" :busy="busy"
 			:entry-platform="entryPlatform" :entry-mode="entryMode"
 			@entry="$emit('patch', { pf: $event[0], way: $event[1] })"
@@ -322,6 +327,9 @@ function keyboard(event: KeyboardEvent) {
 						>
 							{{ WEEK[day].slice(1) }}
 						</button>
+						<button type="button" style="width: auto; padding-inline: 9px"
+							:aria-pressed="schedule.rule.weekdays.slice().sort().join() === '1,2,3,4,5'"
+							@click="schedule.rule.weekdays = [1, 2, 3, 4, 5]">工作日</button>
 					</div>
 					<div
 						v-if="schedule.rule.type === 'daily' || schedule.rule.type === 'weekly'"
@@ -392,7 +400,7 @@ function keyboard(event: KeyboardEvent) {
 					</div>
 					<label v-if="schedule.missed === 'catch_up'" class="f"
 						>补跑宽限<select v-model.number="schedule.grace" class="input" style="max-width: 260px">
-							<option v-for="minutes in [15, 30, 60, 120]" :key="minutes" :value="minutes">
+							<option v-for="minutes in [10, 15, 30, 60, 120]" :key="minutes" :value="minutes">
 								{{ minutes }} 分钟内
 							</option>
 						</select></label
@@ -404,7 +412,7 @@ function keyboard(event: KeyboardEvent) {
 							:aria-pressed="schedule.conflict === 'wait'"
 							@click="schedule.conflict = 'wait'"
 						>
-							<b>排队等待</b><small>最多等 15 分钟，仍未空闲则跳过</small>
+							<b>排队等待</b><small>最多等 {{ schedule.waitMinutes }} 分钟，仍未空闲则跳过</small>
 						</button>
 						<button
 							class="radio-card"
@@ -414,6 +422,13 @@ function keyboard(event: KeyboardEvent) {
 							<b>直接跳过</b><small>本次不运行，记录原因</small>
 						</button>
 					</div>
+					<label v-if="schedule.conflict === 'wait'" class="f">
+						账号或窗口忙时等待
+						<select v-model.number="schedule.waitMinutes" class="input" style="max-width: 260px">
+							<option :value="15">15 分钟（受补跑宽限限制）</option>
+							<option :value="30">30 分钟（已入队的最近一轮）</option>
+						</select>
+					</label>
 					<p class="note">
 						平台登录失效、需要人工验证、达到账号每日上限时，本次自动跳过并发通知。平台弹出验证后，该账号当天不再自动重试。
 					</p>

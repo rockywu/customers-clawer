@@ -13,6 +13,7 @@ export function taskTitle(task: Task) {
 export function taskStage(task: Task) {
 	if (task.diagnosticCode === 'AI_WAIT_TIMEOUT') return '等待处理 AI 异常超过 5 分钟，本轮任务已结束，已保存的客户仍可查看。';
 	if (task.diagnosticCode === 'PLATFORM_SEND_RESULT_UNKNOWN' || task.stage.startsWith('发送结果未确认')) return '还不能确认消息是否发送。请先核对平台记录，不要重复发送。';
+	if (task.stage.startsWith('本机今日触达已达') || task.stage.startsWith('未满足发送间隔')) return task.stage;
 	if (task.diagnosticCode === 'DELIVERY_DUPLICATE') return '这位客户已有发送记录，或上次结果未确认。请先核对平台记录。';
 	if (!task.diagnosticCode && task.state !== 'failed') return task.stage;
 	if (task.state === 'stopped') return '任务已停止，已保存的线索仍可查看。';
@@ -61,7 +62,8 @@ export function deliveryLimitCheck(task: Task | undefined, leads: Lead[]) {
 	const sent = new Map<string, number>();
 	for (const lead of leads) {
 		const detail = lead.detail;
-		if (lead.task !== task.id || detail?.delivery !== 'verified' || !detail.receipt || !detail.contentId) continue;
+		if (lead.task !== task.id || !detail?.contentId) continue;
+		if (detail.delivery !== 'unknown' && !(detail.delivery === 'verified' && detail.receipt)) continue;
 		sent.set(detail.contentId, (sent.get(detail.contentId) ?? 0) + 1);
 	}
 	return (lead: Lead) => {

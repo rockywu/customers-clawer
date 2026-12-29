@@ -23,6 +23,6 @@ const hue = computed(() => [...props.name].reduce((value, char) => (value * 31 +
 		aria-hidden="true"
 	>
 		{{ [...name][0] }}
-		<span v-if="platform" class="pf" :class="platform">{{ platform === 'douyin' ? '抖' : '快' }}</span>
+		<span v-if="platform" class="pf" :class="platform">{{ platform === 'douyin' ? '抖' : platform === 'xhs' ? '红' : '快' }}</span>
 	</span>
 </template>

@@ -2,8 +2,8 @@ import { computed, inject, onMounted, onUnmounted, provide, reactive, ref, watch
 import { invoke } from '@tauri-apps/api/core';
 import { PREVIEW_DATE, previewData } from './fixtures';
 import {
-	accountIssue, occurrences, type Account, type Draft, type SavedDraft, type Navigate, type Page,
-	type Platform, type Query, type Replacement, type Schedule, type Settings, type WorkspaceData,
+	accountIssue, occurrences, platformOptions, type Account, type Draft, type SavedDraft, type Navigate, type Page,
+	type Platform, type Query, type Replacement, type Schedule, type ScheduleRun, type Settings, type WorkspaceData,
 } from './model';
 import { workspaceError } from './workspaceError';
 import { createWorkspaceRefresh } from './workspaceRefresh';
@@ -25,6 +25,8 @@ interface WorkspaceRoute {
 }
 const workspaceKey: InjectionKey<ReturnType<typeof provideWorkspace>> = Symbol('workspace');
 const actionLabels = {
+	pick_target: '选择来源', resolve_missed: '处理错过的定时任务',
+	local_replies: '保存本地回复', browse: '打开平台页面', confirm_delivery: '记录人工核实结果',
 	verify: '打开账号核验窗口', add: '打开平台登录窗口', update_account: '保存账号设置', remove: '移除账号',
 	settings: '保存设置', toggle: '更新定时任务', start: '启动任务', run_schedule: '启动定时任务',
 	draft: '保存草稿', stop: '停止任务', restart_task: '继续任务', delete_task: '删除任务',
@@ -55,6 +57,8 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 	);
 	const live = computed(() => !props.preview && !!props.sessionId);
 	const ready = ref(!live.value);
+	const availablePlatforms = computed(() => platformOptions(data.xhsPeer));
+	const historyPlatforms = computed(() => platformOptions(data.xhsPeer || data.accounts.some(a => a.platform === 'xhs')));
 	const visibleAccounts = computed(() => data.accounts.filter((account) => !account.removed));
 	const notice = ref('');
 	const actionError = ref('');
@@ -162,8 +166,29 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 			actionError.value = result.tasks.length ? `已启动 ${result.tasks.length} 个任务，另有 ${failed}${next}` : `${failed}${next}`;
 		}
 	}
+	function browseAccount(account: string, request: {kind: 'profile'; job: number; subject: string} | {kind: 'search'; mode: 'peer' | 'live'; keyword: string}, started: (id: number) => void) {
+		return action<{id: number}>('browse', { account, request }, result => started(result.id));
+	}
+	function saveReplies(rows: {job: number; subject: string; revision?: string; reply: {text: string; channel: string} | null}[], saved: () => void) {
+		void action('local_replies', { rows }, () => {
+			notice.value = rows[0]?.reply ? '已保存本地草稿，未发送。' : '已撤销本地草稿。';
+			saved();
+		});
+	}
+	function confirmDelivery(job: number, subject: string) {
+		void action('confirm_delivery', { job, subject });
+	}
 	function startTask(form: Draft) {
 		void action<JobResult>('start', { form: { ...form, words: '' } }, launched);
+	}
+	function pickTarget(account: string, id: number, token: string, applied: boolean) {
+		return action('pick_target', { account, id, token, applied });
+	}
+	function resolveMissed(run: ScheduleRun, ignore: boolean) {
+		void action<JobResult | null>('resolve_missed', { id: run.schedule, account: run.account, at: run.at, ignore }, result => {
+			if (result) launched(result);
+			else notice.value = '已忽略这一次运行。';
+		});
 	}
 	function runSchedule(id: string) {
 		void action<JobResult>('run_schedule', { id }, launched);
@@ -175,6 +200,14 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 			return;
 		}
 		void action('draft', { form: { ...form, words: '' } }, closeDialog);
+	}
+	async function stopBrowse(id: number) {
+		// The picker can disappear before its start action finishes refreshing.
+		try {
+			await invoke('stop', { sessionId: props.sessionId, id });
+		} catch (error) {
+			if (alive && error !== '任务已结束') actionError.value = workspaceError(error, 'action', '关闭浏览窗口');
+		}
 	}
 	function stopTask(id: number) {
 		void perform('stop', () => invoke('stop', { sessionId: props.sessionId, id }));
@@ -326,11 +359,11 @@ export function provideWorkspace(props: WorkspaceIdentity, route: WorkspaceRoute
 		window.removeEventListener('keydown', refreshShortcut);
 	});
 	const workspace = {
-		autoPreview, toggleAutoPreview, showPreview, togglePreview, focusTask,
-		identity: props, accounts, actionError, addAccount, busy, changeSettings, clock, continueAi, data, deleteTask,
-		issues, live, moveAccount, navigate, openAccountFix, openSchedule, patch, query, ready, removeAccount, removeSchedule,
+		availablePlatforms, historyPlatforms, autoPreview, toggleAutoPreview, showPreview, togglePreview, focusTask,
+		identity: props, accounts, actionError, addAccount, browseAccount, busy, changeSettings, clock, confirmDelivery, continueAi, data, deleteTask,
+		issues, live, moveAccount, navigate, openAccountFix, openSchedule, patch, pickTarget, query, ready, resolveMissed, removeAccount, removeSchedule,
 		notice, refresh, refreshing, refreshError, refreshStalled, replacement, restartTask, running, runSchedule, savedDraft, saveDraft,
-		scheduled, schedulePrefill, schedules, startTask, stopTask, storeSchedule, toggleSchedule, updateAccount, verify, visibleAccounts,
+		scheduled, schedulePrefill, schedules, saveReplies, startTask, stopBrowse, stopTask, storeSchedule, toggleSchedule, updateAccount, verify, visibleAccounts,
 	};
 	provide(workspaceKey, workspace);
 	return workspace;

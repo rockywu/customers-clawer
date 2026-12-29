@@ -44,7 +44,7 @@ type RiskEvidence = {
 
 type RiskOptions = {
   mode?: 'manual-recheck' | 'task-pause';
-  loginPlatform?: 'douyin' | 'kuaishou';
+  loginPlatform?: 'douyin' | 'kuaishou' | 'xhs';
   onEvidence?: (source: string, rule: string, inspection?: string) => void;
   onChange?: (value: {
     present: boolean;
@@ -145,17 +145,17 @@ export class PlatformRiskGuard {
     void this.closing.catch(() => {});
   }
 
-  private async inspectLogin(frame: Frame, platform: 'douyin' | 'kuaishou'): Promise<'document' | 'overlay' | null> {
+  private async inspectLogin(frame: Frame, platform: 'douyin' | 'kuaishou' | 'xhs'): Promise<'document' | 'overlay' | null> {
     const url = URL.canParse(frame.url()) ? new URL(frame.url()) : null;
     if (
       url?.protocol !== 'https:' ||
-      !['www', 'live', 'passport'].some(prefix => url.host === prefix + '.' + platform + '.com')
+      !['www', 'live', 'passport'].some(prefix => url.host === prefix + '.' + (platform === 'xhs' ? 'xiaohongshu' : platform) + '.com')
     )
       return null;
     if (/^\/(?:passport\/)?login\/?$/.test(url.pathname)) return 'document';
     const overlay = await frame
       .getByText(
-        /^\s*(?:登录(?:快手|抖音)?|(?:快手|抖音)登录|(?:二维码|扫码)登录|手机(?:号)?登录|验证码登录|使用(?:快手|抖音)\s*(?:APP|App|客户端)\s*扫码登录)\s*$/,
+        /^\s*(?:登录(?:快手|抖音|小红书)?|(?:快手|抖音|小红书)登录|(?:二维码|扫码)登录|手机(?:号)?登录|验证码登录|使用(?:快手|抖音|小红书)\s*(?:APP|App|客户端)\s*扫码登录)\s*$/,
       )
       .filter({ visible: true })
       .evaluateAll((nodes) => {

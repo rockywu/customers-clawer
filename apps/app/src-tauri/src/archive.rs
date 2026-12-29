@@ -9,6 +9,8 @@ const STORE: &str = "读取线索来源失败";
 pub fn migrate(db: &Connection) -> Result<(), String> {
     jobs::add_columns(db, "leads", &[
         ("detail", "TEXT"),
+        ("local_reply", "TEXT"),
+        ("local_path", "TEXT"),
         ("archive", "INTEGER NOT NULL DEFAULT 0"),
         ("workflow_pending", "INTEGER NOT NULL DEFAULT 0"),
         ("workflow_scenario", "INTEGER NOT NULL DEFAULT 0"),
@@ -55,8 +57,11 @@ pub fn sync(current: &Connected, db: &Connection) -> Result<(), String> {
     while let Some(r) = rows.next().map_err(|_| STORE)? {
         let col = |i: usize| r.get::<_, String>(i).map_err(|_| STORE);
         let mut detail: Value = serde_json::from_str(&col(8)?).map_err(|_| STORE)?;
-        // The wire format has one entry per batch. Keep the local hit term out of LeadDetail.
-        let term = detail.as_object_mut().and_then(|d| d.remove("searchTerm"));
+        // Region stays on this device. The wire format has one search term per batch.
+        let term = detail.as_object_mut().and_then(|d| {
+            d.remove("commentRegion");
+            d.remove("searchTerm")
+        });
         let term = term.as_ref().and_then(Value::as_str).unwrap_or(&source);
         if ids.is_empty() {
             entry = term.to_owned();

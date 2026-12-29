@@ -6,8 +6,8 @@ import {join} from 'node:path';
 import {maxScriptBytes,parseWorkflow} from './workflow.mjs';
 
 if (process.argv.length === 3 && process.argv[2] === '--local-workflows') {
-  for (const platform of ['douyin','kuaishou']) {
-    for (const mode of ['keyword','peer','live']) {
+  for (const platform of ['douyin','kuaishou','xhs']) {
+    for (const mode of platform === 'xhs' ? ['peer'] : ['keyword','peer','live']) {
       const entry = platform + '.' + mode;
       prepare(new URL(`../../../docs/workflow/entries/${platform}/${mode}.json`,import.meta.url),
         new URL(`../src-tauri/target/debug/workflows/${entry}.signed.json`,import.meta.url),entry);

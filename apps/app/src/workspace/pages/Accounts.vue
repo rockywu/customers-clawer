@@ -6,12 +6,13 @@ import { ACCOUNT_STATES, MODES, PLATFORMS, accountIssue, localDateTime, progress
 import { useWorkspace } from '../useWorkspace';
 import { taskStage } from '../taskDisplay';
 
-const { accounts, data, moveAccount, navigate, openAccountFix, patch, query, running, visibleAccounts } = useWorkspace();
-const platforms = Object.keys(PLATFORMS) as Platform[];
-const platformFilters = ['all', ...platforms] as const;
-const selectedPlatform = computed(() => platforms.find((key) => key === query.value.platform));
-const groups = computed(() => (selectedPlatform.value ? [selectedPlatform.value] : platforms));
+const { accounts, stopBrowse, historyPlatforms, data, moveAccount, navigate, openAccountFix, patch, query, running, visibleAccounts } = useWorkspace();
+const platforms = computed(() => Object.keys(historyPlatforms.value) as Platform[]);
+const platformFilters = computed(() => ['all', ...platforms.value] as const);
+const selectedPlatform = computed(() => platforms.value.find((key) => key === query.value.platform));
+const groups = computed(() => (selectedPlatform.value ? [selectedPlatform.value] : platforms.value));
 const accountGroups = computed(() => ({
+	xhs: visibleAccounts.value.filter((item) => item.platform === 'xhs'),
 	douyin: visibleAccounts.value.filter((item) => item.platform === 'douyin'),
 	kuaishou: visibleAccounts.value.filter((item) => item.platform === 'kuaishou'),
 }));
@@ -132,7 +133,8 @@ function clearDrag() {
 							<i :style="{ width: progress(task) }"></i>
 						</div>
 					</div>
-					<p v-if="!currentTasks.has(a.id) && a.loginStage" class="acc-run small muted ellipsis">正在核验账号，请留意专用浏览器窗口。</p>
+					<p v-if="a.browse" class="acc-run small muted">{{ a.loginStage || '正在浏览平台页面' }}</p>
+					<p v-else-if="!currentTasks.has(a.id) && a.loginStage" class="acc-run small muted ellipsis">正在核验账号，请留意专用浏览器窗口。</p>
 				</template>
 				<div class="stats">
 					<div v-if="typeof a.today === 'number'"><b>{{ a.today }}</b><small>今日线索</small></div>
@@ -145,8 +147,9 @@ function clearDrag() {
 					<span v-else-if="a.state === 'unverified'">{{ a.loginStage ? '上次核验未完成，请重试。' : '尚未核验' }}</span>
 					<span v-else-if="a.verified">最近核验 {{ localDateTime(a.verified) }}</span>
 					<span class="acc-actions">
+						<button v-if="a.browse" type="button" class="btn sm" @click.stop="stopBrowse(a.browse.id)">关闭浏览窗口</button>
 						<button
-							v-if="accountIssue(a)"
+							v-else-if="accountIssue(a)"
 							class="btn sm"
 							:class="a.state === 'unverified' ? 'primary' : 'warn'"
 							@click.stop="openAccountFix(a)"
@@ -165,7 +168,7 @@ function clearDrag() {
 					</span>
 				</div>
 			</article>
-			<button class="add-card" @click="patch({ add: '1', pf: platform })">
+			<button class="add-card" :disabled="platform === 'xhs' && !data.xhsPeer" @click="patch({ add: '1', pf: platform })">
 				<span aria-hidden="true"><Icon name="plus" :size="20" /></span>添加{{ PLATFORMS[platform] }}账号
 			</button>
 		</div>

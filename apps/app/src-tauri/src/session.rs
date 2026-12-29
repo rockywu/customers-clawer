@@ -72,6 +72,7 @@ pub struct Identity {
 }
 pub struct Connected {
     identity: Identity,
+    pub xhs_peer: bool,
     pub store: DraftStore,
     pub pipe: Transport,
     last: Instant,
@@ -95,7 +96,7 @@ impl Connected {
         self.last = start;
         self.wall = wall;
         if self.release_checked.elapsed() >= Duration::from_secs(30) {
-            self.identity.script_version = release_version(&self.pipe);
+            (self.identity.script_version, self.xhs_peer) = release_version(&self.pipe);
             self.release_checked = Instant::now();
         }
         if !self.fresh() {
@@ -104,11 +105,11 @@ impl Connected {
         Ok(())
     }
 }
-fn release_version(pipe: &Transport) -> Option<i64> {
-    send(pipe, json!({"op":"release"}))
-        .ok()?
-        .get("scriptVersion")?
-        .as_i64()
+fn release_version(pipe: &Transport) -> (Option<i64>, bool) {
+    match send(pipe, json!({"op":"release"})) {
+        Ok(reply) => (reply["scriptVersion"].as_i64(), reply["xhsPeer"] == true),
+        Err(_) => (None, false),
+    }
 }
 fn remaining(reply: &Value) -> Result<Duration, String> {
     let seconds = reply["remaining"]
@@ -159,7 +160,7 @@ fn connect(app: &AppHandle, input: Login) -> Result<Identity, String> {
         .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or(LINK)?;
     let pipe = Arc::new(Mutex::new(pipe));
-    let script_version = release_version(&pipe);
+    let (script_version, xhs_peer) = release_version(&pipe);
     let identity = Identity {
         username: input.username,
         session_id: reply["sessionId"].as_str().ok_or(LINK)?.into(),
@@ -172,6 +173,7 @@ fn connect(app: &AppHandle, input: Login) -> Result<Identity, String> {
         .join("users")
         .join(user);
     *state = Some(Connected {
+        xhs_peer,
         identity: identity.clone(),
         store: DraftStore(root),
         pipe,

@@ -5,8 +5,10 @@ import type { CustomerProfile } from '../../runner/profile';
 import regions from '../../runner/comment-regions.json';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
+import { useWorkspace } from './useWorkspace';
+import TargetPicker from './TargetPicker.vue';
 import ReplyRules from './ReplyRules.vue';
-import { ACCOUNT_STATES, MODES, PLATFORMS, SOURCE_LABELS, pickableAccount, taskSourceError, taskSourcePlaceholder, type Account,
+import { ACCOUNT_STATES, MODES, PLATFORMS, modeOptions, SOURCE_LABELS, pickableAccount, taskSourceError, taskSourcePlaceholder, type Account,
 	type Draft, type Mode, type Platform, type TaskFields } from './model';
 import { profileDimensions, profileLevels, requestProfile, validProfile } from './taskProfile';
 
@@ -15,6 +17,7 @@ const props = defineProps<{
 	accounts: Account[];
 	cloneId?: number;
 	cloneSend?: boolean;
+	restoringDraft?: boolean;
 	sessionId?: string;
 	live: boolean;
 	busy: boolean;
@@ -24,6 +27,7 @@ const props = defineProps<{
 	scheduleTitle?: string;
 }>();
 const emit = defineEmits<{ close: []; start: [Draft]; draft: [Draft]; schedule: [Draft]; saveSchedule: [TaskFields]; entry: [[Platform, Mode]] }>();
+const { availablePlatforms } = useWorkspace();
 const baseEntry = { platform: props.initial.platform, mode: props.initial.mode };
 const form = ref<Draft>(props.initial);
 const commentDays = ref(props.initial.commentDays ?? 7);
@@ -94,11 +98,13 @@ function stepTarget(amount: number) {
 
 function switchEntry(platform: Platform, mode: Mode) {
 	chooseEntry.value = false;
+	if (platform === 'xhs') mode = 'peer';
 	if (platform === form.value.platform && mode === form.value.mode) return;
 	if (platform !== form.value.platform) {
 		const first = !props.scheduleTitle && props.accounts.find(account => account.platform === platform && account.state === 'ok' && pickableAccount(account));
 		form.value.accounts = first ? [first.id] : [];
 	}
+	form.value.perVideo = 1;
 	form.value.platform = platform;
 	form.value.mode = mode;
 	form.value.source = '';
@@ -210,7 +216,7 @@ function useRaw() {
 }
 
 const sendReset = ref(false);
-watch([() => form.value.platform, () => form.value.mode, () => form.value.channel, commentDays, commentRegions,
+watch([() => form.value.platform, () => form.value.mode, () => form.value.channel, () => form.value.source, commentDays, commentRegions,
 	() => selected.value.join(','), () => ai.value.target], () => {
 	if (ai.value.send) {
 		ai.value.send = false;
@@ -283,7 +289,7 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 	Object.assign(snapshot, searchFields());
 	snapshot.accounts = [...selected.value];
 	if (snapshot.mode === 'live' || kind === 'schedule') snapshot.channel = 'manual';
-	if (snapshot.channel === 'manual' || snapshot.mode !== 'keyword' || snapshot.platform !== 'douyin') snapshot.perVideo = 1;
+	if (snapshot.channel === 'manual') snapshot.perVideo = 1;
 	if (standard.value) {
 		if (!validProfile(standard.value)) { error.value = '请检查筛选标准。'; return; }
 		snapshot.ai.profile = { ...standard.value, industry: standard.value.industry.trim(), description: standard.value.description.trim() };
@@ -300,7 +306,7 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 	<header class="nt-head" :class="{ 'schedule-head': scheduleTitle }">
 		<div class="nt-title">
 			<div class="nt-eyebrow">{{ scheduleTitle ? 'SCHEDULE' : `NEW MISSION · ${form.platform.toUpperCase()} · ${form.mode.toUpperCase()}` }}</div>
-			<h2 id="dialog-title">{{ scheduleTitle || (cloneId ? `克隆任务 #${cloneId}` : '新建获客任务') }}</h2>
+			<h2 id="dialog-title">{{ scheduleTitle || (cloneId ? `克隆任务 #${cloneId}` : restoringDraft ? '继续编辑任务草稿' : '新建获客任务') }}</h2>
 			<p class="small muted" v-if="!scheduleTitle && cloneId">按原配置新建独立任务，进度从零开始。{{ cloneSend ? '自动发送需重新开启。' : '' }}</p>
 			<p class="small muted" v-else-if="!scheduleTitle">{{ entryDescription[form.mode] }}。先说清楚想找谁，确认筛选标准后开始。默认只保存客户，不发送消息。</p>
 		</div>
@@ -313,8 +319,8 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 		<button class="x" aria-label="关闭" @mousedown.prevent @click="$emit('close')"><Icon name="x" :size="18" /></button>
 	</header>
 	<div v-show="chooseEntry" id="nt-entries" class="nt-entries" role="group" aria-label="选择找客入口">
-		<template v-for="(platformName, platform) in PLATFORMS" :key="platform">
-			<button v-for="(modeName, mode) in MODES" :key="mode" class="btn sm" type="button"
+		<template v-for="(platformName, platform) in availablePlatforms" :key="platform">
+			<button v-for="(modeName, mode) in modeOptions(platform)" :key="mode" class="btn sm" type="button"
 				:aria-pressed="form.platform === platform && form.mode === mode" @click="chooseTaskEntry(platform, mode)">{{ platformName }} · {{ modeName }}</button>
 		</template>
 	</div>
@@ -326,12 +332,12 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 				<div class="schedule-entry-groups">
 					<div class="form-group">平台
 						<div class="seg" role="group" aria-label="平台">
-							<button v-for="(name, platform) in PLATFORMS" :key="platform" :aria-pressed="form.platform === platform" @click="switchEntry(platform, form.mode)">{{ name }}</button>
+							<button v-for="(name, platform) in availablePlatforms" :key="platform" :aria-pressed="form.platform === platform" @click="switchEntry(platform, form.mode)">{{ name }}</button>
 						</div>
 					</div>
 					<div class="form-group">找客方式
 						<div class="seg" role="group" aria-label="找客方式">
-							<button v-for="(name, mode) in MODES" :key="mode" :aria-pressed="form.mode === mode" @click="switchEntry(form.platform, mode)"><Icon :name="entryIcons[mode]" :size="13" /> {{ name }}</button>
+							<button v-for="(name, mode) in modeOptions(form.platform)" :key="mode" :aria-pressed="form.mode === mode" @click="switchEntry(form.platform, mode)"><Icon :name="entryIcons[mode]" :size="13" /> {{ name }}</button>
 						</div>
 					</div>
 				</div>
@@ -343,6 +349,10 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 				<p id="nt-source-hint" class="small" :class="sourceError ? 'warn-text' : 'muted'" :role="sourceError && touchedSource ? 'alert' : undefined">
 					{{ sourceError || `已填写${PLATFORMS[form.platform]}${sourceLabel}。` }}
 				</p>
+				<TargetPicker v-if="live && form.platform === 'douyin' && form.mode !== 'keyword'"
+					:key="form.mode + selected.join(',')" :mode="form.mode" :source="form.source"
+					:account="selected.length === 1 ? accounts.find(a => a.id === selected[0]) : undefined"
+					@pick="form.source = $event; touchedSource = true" />
 			</section>
 			<div class="nt-field-head">
 				<label for="nt-target">你想找什么样的客户？</label>
@@ -459,11 +469,11 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 				</div>
 				<details v-if="supportsRegions" class="nt-regions">
 					<summary>
-						<strong>评论属地</strong>
+						<strong>所在区域</strong>
 						<span :class="commentRegions.length ? 'nt-picked' : 'muted'">{{ commentRegions.join('、') || '不限地区' }}</span>
 					</summary>
-					<p class="small muted" id="nt-region-hint">按评论 IP 属地筛选，可多选。选定后会跳过属地不明的评论。</p>
-					<div class="nt-region-grid" role="group" aria-label="选择评论属地" aria-describedby="nt-region-hint">
+					<p class="small muted" id="nt-region-hint">按抖音评论显示的省份或地区筛选，可多选。选定后会跳过区域不明的评论。</p>
+					<div class="nt-region-grid" role="group" aria-label="选择所在区域" aria-describedby="nt-region-hint">
 						<button type="button" :aria-pressed="!commentRegions.length" @click="commentRegions = []">不限</button>
 						<button v-for="region in regions" :key="region" type="button" :aria-pressed="commentRegions.includes(region)"
 							@click="commentRegions = commentRegions.includes(region) ? commentRegions.filter(r => r !== region) : [...commentRegions, region]">{{ region }}</button>
@@ -495,7 +505,7 @@ function submit(kind: 'start' | 'draft' | 'schedule') {
 				<p v-else-if="termCount && !manualTerms && suggestedTerms.length" class="small muted" role="status">AI 已填入，可直接修改。</p>
 				<p v-if="termCount > 1" class="small muted">首轮按填写顺序搜索，后续按获客和筛选结果调整顺序，保留全部搜索词。每个账号共找 {{ form.target }} 人。同一任务跳过已处理的视频，跨词按客户去重，达标即停。</p>
 			</section>
-			<ReplyRules v-if="!scheduleTitle" v-model="form" :can-send="!!selected.length" />
+			<ReplyRules v-if="!scheduleTitle" v-model="form" :can-send="!!selected.length && form.platform !== 'xhs'" />
 			<p v-if="!scheduleTitle && sendReset && form.mode !== 'live'" class="small warn-text" role="status">自动发送已取消，需要时请重新开启。</p>
 		</div>
 		<slot name="rules" :selected="selected" />

@@ -55,8 +55,8 @@ test('线索汇总、客户列表与详情抽屉', { timeout: 40000 }, async sui
 
     await suite.test('1440 宽下筛选项、客户计数和导出在同一行', async () => {
       await open('?view=list');
-      const toolbar = page.locator('.lead-toolbar');
-      await toolbar.getByText('共 300 位客户').waitFor();
+      const toolbar = page.locator('.lead-toolbar').filter({ has: page.getByRole('button', { name: '导出表格', exact: true }) });
+      await toolbar.getByText('300 位客户 · 300 条记录', { exact: true }).waitFor();
       const positions = await toolbar.locator(':scope > *').evaluateAll(elements => elements.map(element => {
         const rect = element.getBoundingClientRect();
         return rect.top + rect.height / 2;
@@ -112,7 +112,10 @@ test('线索汇总、客户列表与详情抽屉', { timeout: 40000 }, async sui
       await row.getByRole('cell').nth(2).click();
       await dialog.waitFor();
       assert.match(new URL(page.url()).hash, /[?&]open=\d+/);
-      assert.deepEqual(await dialog.getByRole('heading', { level: 3 }).allTextContents(), ['客户需求', '原评论和匹配依据', '意向', '来源']);
+      await dialog.getByRole('heading', { name: '客户需求' }).waitFor();
+      await dialog.getByRole('heading', { name: /来源作品|来源直播间/ }).waitFor();
+      assert.match(await dialog.locator('.facts').innerText(), /评论发布时间|互动时间/);
+      assert.doesNotMatch(await dialog.innerText(), /IP\s*(?:属地|所属)/);
       await dialog.getByText('未评估', { exact: true }).waitFor();
       await page.reload();
       await dialog.waitFor();
@@ -131,12 +134,17 @@ test('线索汇总、客户列表与详情抽屉', { timeout: 40000 }, async sui
       const link = rows.nth(initial).getByRole('link');
       await link.press('Enter');
       await dialog.waitFor();
+      const first = page.url();
+      await dialog.getByRole('button', { name: '下一条' }).click();
+      await page.waitForURL(url => url.href !== first);
+      await dialog.getByRole('button', { name: '上一条' }).click();
+      await page.waitForURL(first);
       await dialog.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
       assert.ok(await rows.count() >= loaded, '关闭详情不应重置自动加载的列表');
       assert.ok(await link.evaluate(element => element === document.activeElement), '关闭详情应归还键盘焦点');
       const times = await page.locator('.lead-time').allTextContents();
-      assert.ok(times.some(value => /^今天 \d{2}:\d{2}$/.test(value)));
+      assert.ok(times.length && times.every(value => /^(发布|互动).*(采集|任务创建)/.test(value)));
       assert.equal(await page.getByRole('button', { name: '加载更多' }).count(), 0);
       for (const viewport of [{ width: 1440, height: 900 }, { width: 2560, height: 1080 }]) {
         await page.setViewportSize(viewport);

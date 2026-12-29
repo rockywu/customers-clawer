@@ -1,4 +1,4 @@
-import type { Lead } from './model';
+import { hm, type Lead } from './model.ts';
 
 export const LEAD_DAYS = { today: '今天', yesterday: '昨天', '3d': '最近 3 天', '7d': '最近 7 天', week: '本周' } as const;
 export const HIGH_LEAD_SCORE = 80;
@@ -54,6 +54,31 @@ export function leadDateKey(date: number | Date) {
 	return `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, '0')}-${String(local.getDate()).padStart(2, '0')}`;
 }
 
+export function leadTime(value?: string | number | null, compact = false) {
+	if (!value) return '未记录';
+	const date = new Date(value);
+	if (!Number.isFinite(+date)) return '时间不明';
+	const day = leadDateKey(date);
+	if (compact) return day.slice(5) + ' ' + hm(date);
+	return day + ' ' + hm(date) + ':' + String(date.getSeconds()).padStart(2, '0');
+}
+
+export function leadRegion(lead: Lead) {
+	const region = lead.detail?.commentRegion;
+	return region === null ? '未知' : region || '未记录';
+}
+
+// A Douyin search card includes metadata around the title. Preserve other formats verbatim.
+export function sourceCard(raw = '') {
+	const lines = raw.split(/\r?\n/);
+	const [duration, count, title, author, date] = lines.slice(-5);
+	if ((lines.length === 5 || lines.length === 6) && /^\d+:\d{2}(:\d{2})?$/.test(duration)
+		&& /^[\d.万亿wW+]+$/.test(count) && title && author.startsWith('@') && date) {
+		return { title, author, date, metadata: [...lines.slice(0, -5), duration, count].join(' · ') };
+	}
+	return { title: raw };
+}
+
 export function leadDateBounds(day: string | undefined, now: Date): [number, number] | undefined {
 	switch (day) {
 		case 'today': return [+leadLocalDay(now), +leadLocalDay(now, 1)];
@@ -102,4 +127,29 @@ export function highlightLeadComment(comment: string, evidence: readonly (string
 	}
 	if (plainStart < comment.length) parts.push({ text: comment.slice(plainStart), hit: false });
 	return parts;
+}
+
+export const CONTACT_STATES = {
+	untouched: '未触达', local: '本地草稿', draft: '草稿', blocked: '未通过检查', unknown: '待核实', verified: '平台已确认', confirmed: '人工已核实',
+} as const;
+
+export function contactState(lead: Lead) {
+	const state = lead.detail?.delivery;
+	if (lead.localReply && (!state || state === 'draft')) return 'local';
+	return state === 'unknown' && lead.confirmedAt ? 'confirmed' : state ?? 'untouched';
+}
+
+export function customerKey(lead: Lead) {
+	return lead.platform && lead.subject ? lead.platform + ':' + lead.subject : 'lead:' + lead.id;
+}
+
+export function customerSources(leads: readonly Lead[]) {
+	const groups = new Map<string, Lead[]>();
+	for (const item of leads) {
+		const key = customerKey(item);
+		const group = groups.get(key);
+		if (group) group.push(item);
+		else groups.set(key, [item]);
+	}
+	return groups;
 }

@@ -7,9 +7,9 @@ import { useWorkspace } from './useWorkspace';
 
 const props = defineProps<{ account?: Account }>();
 const emit = defineEmits<{ close: [] }>();
-const { addAccount, busy, live, navigate, patch, query, verify, visibleAccounts } = useWorkspace();
+const { addAccount, availablePlatforms, busy, live, navigate, patch, query, verify, visibleAccounts } = useWorkspace();
 const adding = computed(() => query.value.add === '1');
-const platform = computed<Platform>(() => props.account?.platform ?? (query.value.pf === 'kuaishou' ? 'kuaishou' : 'douyin'));
+const platform = computed<Platform>(() => props.account?.platform ?? (query.value.pf === 'kuaishou' ? 'kuaishou' : query.value.pf === 'xhs' && availablePlatforms.value.xhs ? 'xhs' : 'douyin'));
 const mode = computed(() => {
 	if (query.value.login === 'captcha' || query.value.login === 'relogin' || query.value.login === 'check') return query.value.login;
 	return props.account?.state === 'captcha' ? 'captcha' : props.account?.state === 'relogin' ? 'relogin' : 'check';
@@ -25,7 +25,7 @@ const stage = computed(() => tracked.value?.loginStage);
 const verifiedBefore = computed(() => Number(query.value.verifiedBefore ?? 0));
 const complete = computed(() => tracked.value?.state === 'ok' && tracked.value.verified > verifiedBefore.value && stage.value === '授权成功');
 const steps = ['打开登录页', '扫码登录', '读取账号资料', '核验账号'];
-const loginStages = ['请在 Chrome 官方页面登录并确认设备', '请在 Chrome 官方页面确认设备', '请在 Chrome 的抖音页面扫码登录', '请在 Chrome 的快手页面扫码登录', '请返回官方登录页'];
+const loginStages = ['请在 Chrome 官方页面登录并确认设备', '请在 Chrome 官方页面确认设备', '请在 Chrome 的抖音页面扫码登录', '请在 Chrome 的快手页面扫码登录', '请在 Chrome 的小红书页面扫码登录', '请返回官方登录页'];
 const currentStep = computed(() => {
 	if (complete.value) return steps.length;
 	if (active.value && stage.value === '已核验账号') return 3;
@@ -67,8 +67,8 @@ function openDetails() {
 		<template v-if="adding">
 			<p class="muted">会打开一个全新的浏览器窗口，请在平台的官方网页登录要添加的账号。软件不会读取你平时使用的浏览器。</p>
 			<div class="pf-cards" role="group" aria-label="选择平台">
-				<button v-for="(label, key) in PLATFORMS" :key="key" class="pfc" :aria-pressed="platform === key" :disabled="busy" @click="patch({ pf: key })">
-					<span class="platform-logo" :class="key" aria-hidden="true">{{ label[0] }}</span>
+				<button v-for="(label, key) in availablePlatforms" :key="key" class="pfc" :aria-pressed="platform === key" :disabled="busy" @click="patch({ pf: key })">
+					<span class="platform-logo" :class="key" aria-hidden="true">{{ PLATFORMS[key][0] }}</span>
 					<span><b>{{ label }}</b><small>已添加 {{ visibleAccounts.filter(item => item.platform === key).length }} 个</small></span>
 				</button>
 			</div>

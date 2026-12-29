@@ -55,7 +55,7 @@ test('任务列表和整页详情', { timeout: 40000 }, async (suite) => {
       await row.waitFor();
     });
 
-    await suite.test('筛选、返回列表、线索详情和来源链接沿用浏览器路由', async () => {
+    await suite.test('任务内打开和关闭线索抽屉时保留筛选、详情和滚动位置', async () => {
       await page.getByRole('button', { name: '运行中', exact: true }).click();
       await page.waitForURL(current => current.hash === '#/tasks?state=running');
       await page.getByRole('combobox', { name: '按账号筛选' }).selectOption('a4');
@@ -72,12 +72,24 @@ test('任务列表和整页详情', { timeout: 40000 }, async (suite) => {
       await detail.getByRole('link', { name: '返回任务列表' }).click();
       await page.waitForURL(current => current.hash === `#/tasks${search}`);
       await link.click();
-      const lead = detail.locator('.lead-mini').first();
+      const lead = detail.locator('button.lead-mini').first();
+      await lead.scrollIntoViewIfNeeded();
+      const scrollPosition = () => page.locator('main').evaluate(element => element.scrollTop);
+      const before = await scrollPosition();
       await lead.click();
-      await page.waitForURL(current => /^#\/leads\?open=\d+$/.test(current.hash));
       const leadDetail = page.getByRole('dialog', { name: '客户详情' });
-      await leadDetail.getByRole('link', { name: /查看任务 #/ }).click();
-      await page.waitForURL(current => current.hash === selected.split('?')[0]);
+      await leadDetail.getByRole('heading', { name: '客户需求' }).waitFor();
+      assert.equal(new URL(page.url()).hash, selected);
+      assert.equal(await page.locator('.lead-navigation').count(), 0);
+      await leadDetail.getByRole('button', { name: '返回任务', exact: true }).click();
+      await leadDetail.waitFor({ state: 'hidden' });
+      assert.equal(await scrollPosition(), before);
+      await lead.press('Enter');
+      await leadDetail.waitFor();
+      await page.keyboard.press('Escape');
+      await leadDetail.waitFor({ state: 'hidden' });
+      assert.equal(new URL(page.url()).hash, selected);
+      assert.equal(await scrollPosition(), before);
       await detail.waitFor();
       assert.equal(await detail.locator('.radar-sweep').evaluate(element => getComputedStyle(element).animationName), 'none');
       assert.equal(await detail.locator('.radar-point').count(), await detail.locator('.lead-mini').count());
@@ -85,6 +97,7 @@ test('任务列表和整页详情', { timeout: 40000 }, async (suite) => {
 
     await suite.test('三套主题在两个桌面尺寸均不横向溢出，详情保持三栏', async () => {
       await page.goto(`${url}#/tasks/${id}`);
+      await page.reload();
       await detail.waitFor();
       for (const viewport of [{ width: 1440, height: 900 }, { width: 2560, height: 1080 }]) {
         await page.setViewportSize(viewport);

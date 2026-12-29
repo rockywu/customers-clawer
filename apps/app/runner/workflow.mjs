@@ -123,7 +123,7 @@ export function parseWorkflow(source, expectedEntry) {
   checkJSON(source);
   keys(doc, words('schemaVersion id name version minEngineVersion inputs settings handlers nodes edges'), ['layout'], '$');
   assert(doc.schemaVersion === 1 && (expectedEntry === undefined || doc.id === expectedEntry) &&
-    typeof doc.id === 'string' && /^(douyin|kuaishou)\.(keyword|peer|live)$/.test(doc.id) &&
+    typeof doc.id === 'string' && /^(?:(?:douyin|kuaishou)\.(?:keyword|peer|live)|xhs\.peer)$/.test(doc.id) &&
     text(doc.name, 120) && versionPattern.test(doc.version) && typeof doc.version === 'string' &&
     ['1.0.0','2.0.0'].includes(doc.minEngineVersion) && (!Object.hasOwn(doc, 'layout') || plain(doc.layout)), '$.metadata');
   const engine = Number(doc.minEngineVersion[0]);
@@ -242,10 +242,11 @@ export function parseWorkflow(source, expectedEntry) {
       assert(wait.exits.get('ok').target === search.id && search.incoming.length === 1, 'verification.wait');
       assert(!wait.timeoutMs && !wait.onError, 'verification.wait');
     }
-    if (live) {
-      unique('live.read');
+    if (live || doc.id === 'xhs.peer') {
+      unique(live ? 'live.read' : 'comments.read');
+      assert(doc.nodes.every(n => !['delivery.select','comment.reply','message.send'].includes(n.type)), 'delivery');
       const completed = nodes.get(unique('lead.progress').exits.get('reached').target);
-      assert(completed.type === 'end' && completed.config.result === 'completed' && completed.incoming.length === 1, 'live.read');
+      assert(completed.type === 'end' && completed.config.result === 'completed' && completed.incoming.length === 1, 'lead.progress');
       return {doc, nodes, start, engine};
     }
     const dispatch = unique('delivery.select');
@@ -316,7 +317,7 @@ export async function executeWorkflow(plan, inputs, operations, control) {
     integer(targetCount, doc.inputs.targetCount.min, doc.inputs.targetCount.max) &&
     doc.inputs.channel.values.includes(channel) &&
     plain(ai) && text(ai.target, 1000) &&
-    (ai.send === false || (ai.send === true && plan.engine === 2 && channel !== 'manual')), 'inputs');
+    (ai.send === false || (ai.send === true && doc.id !== 'xhs.peer' && plan.engine === 2 && channel !== 'manual')), 'inputs');
   let data = new Map(Object.entries({[sourceKey]:keyword, targetCount, ai, channel}).map(([k,v]) => ['inputs.'+k,v]));
   data.set('inputs.ai.target', ai.target);
   // Older signed graphs branch on this flag before classification.

@@ -7,7 +7,7 @@ import { RUN_STATES, WEEK, hm, midnight, occurrences, ruleText, when, workspaceH
 import { scheduleRunMessage } from '../taskDisplay';
 import { useWorkspace } from '../useWorkspace';
 
-const { accounts, busy, clock, data, patch, query, scheduled, schedules, toggleSchedule } = useWorkspace();
+const { accounts, busy, clock, data, patch, query, resolveMissed, scheduled, schedules, toggleSchedule } = useWorkspace();
 const scheduleTabs = [
 	['list', '规则列表'],
 	['week', '未来 7 天'],
@@ -86,7 +86,7 @@ function sourceText(item: Schedule) {
 					<p class="muted small ellipsis" :title="sourceText(item)">
 						{{ ruleText(item.rule, clock)
 						}}{{ item.jitter ? ` · 随机延后 0–${item.jitter} 分钟` : '' }} · {{ sourceText(item) }} · 目标
-						{{ item.target }} 人<template v-if="item.commentRegions?.length"> · 属地 {{ item.commentRegions.join('、') }}</template><template v-if="item.mode !== 'live'"> · {{ item.commentDays ? '近 ' + item.commentDays + ' 天评论' : '旧评论时间规则' }}</template>
+						{{ item.target }} 人<template v-if="item.commentRegions?.length"> · 筛选区域 {{ item.commentRegions.join('、') }}</template><template v-if="item.mode !== 'live'"> · {{ item.commentDays ? '近 ' + item.commentDays + ' 天评论' : '旧评论时间规则' }}</template>
 					</p>
 				</div>
 				<div class="schedule-avatars" role="group" aria-label="绑定账号">
@@ -156,7 +156,14 @@ function sourceText(item: Schedule) {
 				<span class="small muted"> · {{ accounts[run.account]?.name ?? '已移除的账号' }}</span>
 			</span>
 			<span class="small muted ellipsis" :title="scheduleRunMessage(run.state, run.reason)">{{ scheduleRunMessage(run.state, run.reason) }}</span>
-			<span class="tag" :class="RUN_STATES[run.state][1]">{{ RUN_STATES[run.state][0] }}</span>
+			<div class="run-actions">
+				<span class="tag" :class="RUN_STATES[run.state][1]">{{ RUN_STATES[run.state][0] }}</span>
+				<template v-if="run.state === 'missed'">
+					<button v-if="schedules[run.schedule]?.enabled && (schedules[run.schedule].savedAt ?? 0) * 1000 <= run.at"
+						class="btn sm" :disabled="busy || accounts[run.account]?.state !== 'ok'" title="仅用本行账号采集一次" @click="resolveMissed(run, false)">补跑</button>
+					<button class="btn sm" :disabled="busy" @click="resolveMissed(run, true)">忽略</button>
+				</template>
+			</div>
 		</div>
 		<p v-if="!history.length" class="empty">暂无运行记录</p>
 	</section>
@@ -180,6 +187,7 @@ function sourceText(item: Schedule) {
 .schedule-next { text-align: right; }
 .schedule-next b { display: block; }
 .schedule-next-time, .schedule-history-row time { font-family: var(--mono); }
+.run-actions { display: flex; align-items: center; gap: 8px; }
 .schedule-history-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 20px; }
 @media (max-width: 900px) {
 	.schedule-row { grid-template-columns: 38px minmax(0, 1fr) 155px; gap: 10px; }

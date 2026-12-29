@@ -1,4 +1,5 @@
 pub mod preview;
+pub(super) mod browse;
 use super::{
     session::{self, Account, Connected},
     Draft, DraftStore, Platform,
@@ -21,6 +22,7 @@ struct Active {
     profile: String,
     input: ChildStdin,
     preview: Option<Arc<Mutex<preview::Frame>>>,
+    browse: Option<browse::Candidate>,
     account_lease: Option<Value>,
     cancelled: bool,
     stopping: bool,
@@ -100,6 +102,7 @@ impl Platform {
         match self {
             Self::Douyin => "douyin",
             Self::Kuaishou => "kuaishou",
+            Self::Xhs => "xhs",
         }
     }
 }
@@ -611,6 +614,7 @@ pub(super) fn launch_authorized(
         draft,
         schedule_id,
         None,
+        None,
     )
 }
 
@@ -728,6 +732,7 @@ pub(super) fn restart(
             root,
             replace: mode == RestartMode::Replace,
         }),
+        None,
     )?;
     Ok(json!({"tasks":[job],"failures":[]}))
 }
@@ -797,6 +802,13 @@ fn local_workflow(draft: Option<&Draft>, scheduled: bool) -> Result<Option<Value
     Ok(Some(package))
 }
 
+pub(super) fn browse_account(
+    app: &tauri::AppHandle, current: &Connected, workers: &Workers,
+    account: &str, request: browse::Browse,
+) -> Result<i64, String> {
+    launch(app, current, workers, account, false, None, None, None, Some(request))
+}
+
 fn launch(
     app: &tauri::AppHandle,
     current: &Connected,
@@ -806,6 +818,7 @@ fn launch(
     mut draft: Option<Draft>,
     schedule_id: Option<&str>,
     restart: Option<Restart>,
+    browse: Option<browse::Browse>,
 ) -> Result<i64, String> {
     let store = &current.store;
     let db = open(store)?;
@@ -826,11 +839,19 @@ fn launch(
     let platform = match platform.as_str() {
         "douyin" => Platform::Douyin,
         "kuaishou" => Platform::Kuaishou,
+        "xhs" => Platform::Xhs,
         _ => return Err(STORAGE.into()),
     };
+    if platform == Platform::Xhs && !current.xhs_peer {
+        return Err("当前生效脚本尚不支持小红书同行主页。".into());
+    }
     if adding && (owner.is_some() || draft.is_some()) {
         return Err("账号状态已变化，请刷新后重试。".into());
     }
+    if browse.is_some() && (owner.is_none() || draft.is_some() || adding) {
+        return Err("请先核验平台账号。".into());
+    }
+    let destination = browse.as_ref().map(|b| b.destination(&db, platform, account_id)).transpose()?;
     // Preserve the requested target before applying the account's daily cap.
     let requested_target = draft.as_ref().map(|d| d.target);
     let auto_search = draft.as_ref().map(|_| false);
@@ -1010,7 +1031,7 @@ fn launch(
         .arg(&store.0)
         .arg(id.to_string())
         .stdin(Stdio::piped())
-        .stdout(if collecting {
+        .stdout(if collecting || destination.is_some() {
             Stdio::piped()
         } else {
             Stdio::null()
@@ -1020,6 +1041,7 @@ fn launch(
     let Ok(mut child) = child else {
         return fail_start("采集组件启动失败", Some(true), "无法启动采集组件，请检查安装包。".into());
     };
+    let browse = if destination.is_some() { child.stdout.take().map(browse::receive) } else { None };
     let preview = child.stdout.take().map(preview::receive);
     let mut input = child.stdin.take().ok_or(LOCK)?;
     let account_lease = (!collecting).then(|| {
@@ -1031,7 +1053,7 @@ fn launch(
         let (mut grant, deadline) = grant;
         let scripts = grant["scripts"].take();
         let frame = json!({"op":if collecting{"start"}else{"authorize"},"scriptVersion":grant["scriptVersion"],
-            "scripts":scripts,"adding":adding,"leaseMs":deadline.saturating_duration_since(Instant::now()).as_millis() as u64});
+            "scripts":scripts,"adding":adding,"browse":destination,"leaseMs":deadline.saturating_duration_since(Instant::now()).as_millis() as u64});
         let mut payload = serde_json::to_vec(&frame).map_err(|_| LOCK)?;
         payload.push(b'\n');
         // A worker may not start its browser before its PID is durable.
@@ -1050,6 +1072,7 @@ fn launch(
             profile: account_id.to_owned(),
             input,
             preview,
+            browse,
             account_lease,
             cancelled: false,
             stopping: false,
@@ -1152,29 +1175,6 @@ mod tests {
         assert!(!profile_released(&store, "douyin", "legacy-kuaishou", None));
     }
 
-    #[test]
-    fn restart_requires_confirmation_for_the_current_release_only() {
-        use RestartMode::*;
-        assert_eq!(restart_mode("a", "a", None), Ok(Resume));
-        assert_eq!(restart_mode("a", "b", None), Ok(ConfirmChange));
-        assert_eq!(restart_mode("a", "b", Some("b")), Ok(Replace));
-        assert_eq!(restart_mode("a", "c", Some("b")), Ok(ConfirmChange));
-        assert!(restart_mode("a", "a", Some("b")).is_err());
-    }
-
-    #[test]
-    fn worker_disables_inherited_node_disk_output() {
-        use std::ffi::OsStr;
-        let command = worker_command(PathBuf::from("node"));
-        let env: HashMap<_, _> = command.get_envs().collect();
-        assert_eq!(env.get(OsStr::new("NODE_V8_COVERAGE")), Some(&None));
-        assert_eq!(env.get(OsStr::new("NODE_COMPILE_CACHE")), Some(&None));
-        assert_eq!(
-            env.get(OsStr::new("NODE_DISABLE_COMPILE_CACHE")),
-            Some(&Some(OsStr::new("1")))
-        );
-    }
-
     #[cfg(target_os = "macos")]
     #[test]
     fn exit_check_requires_dead_local_chrome_owner() {
@@ -1200,6 +1200,29 @@ mod tests {
             fs::remove_file(&lock).unwrap();
         }
         fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn restart_requires_confirmation_for_the_current_release_only() {
+        use RestartMode::*;
+        assert_eq!(restart_mode("a", "a", None), Ok(Resume));
+        assert_eq!(restart_mode("a", "b", None), Ok(ConfirmChange));
+        assert_eq!(restart_mode("a", "b", Some("b")), Ok(Replace));
+        assert_eq!(restart_mode("a", "c", Some("b")), Ok(ConfirmChange));
+        assert!(restart_mode("a", "a", Some("b")).is_err());
+    }
+
+    #[test]
+    fn worker_disables_inherited_node_disk_output() {
+        use std::ffi::OsStr;
+        let command = worker_command(PathBuf::from("node"));
+        let env: HashMap<_, _> = command.get_envs().collect();
+        assert_eq!(env.get(OsStr::new("NODE_V8_COVERAGE")), Some(&None));
+        assert_eq!(env.get(OsStr::new("NODE_COMPILE_CACHE")), Some(&None));
+        assert_eq!(
+            env.get(OsStr::new("NODE_DISABLE_COMPILE_CACHE")),
+            Some(&Some(OsStr::new("1")))
+        );
     }
 
     #[test]

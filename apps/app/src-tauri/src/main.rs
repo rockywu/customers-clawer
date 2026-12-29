@@ -17,6 +17,7 @@ use url::Url;
 enum Platform {
     Douyin,
     Kuaishou,
+    Xhs,
 }
 
 #[derive(Serialize, Deserialize, Copy, Clone, PartialEq, Eq)]
@@ -89,6 +90,8 @@ impl Draft {
             })
         };
         match (&self.platform, &self.mode, url.host_str()) {
+            (Platform::Xhs, Mode::Peer, Some("www.xiaohongshu.com")) =>
+                identifier("/user/profile/") && url.query().is_none(),
             (Platform::Douyin, Mode::Peer, Some("www.douyin.com")) => identifier("/user/"),
             (Platform::Douyin, Mode::Peer, Some("v.douyin.com")) => identifier("/"),
             (Platform::Douyin, Mode::Peer, Some("www.iesdouyin.com")) => identifier("/share/user/"),
@@ -105,6 +108,9 @@ impl Draft {
     }
 
     fn normalize(&mut self) -> Result<(), String> {
+        if self.platform == Platform::Xhs && (self.mode != Mode::Peer || self.ai.as_ref().is_some_and(|ai| ai.send)) {
+            return Err("小红书仅支持同行主页筛选和生成草稿。".into());
+        }
         if self.comment_days.is_some_and(|days| self.mode == Mode::Live || !matches!(days, 1 | 3 | 7)) {
             return Err("评论时间应选一天内、三天内或一周内，直播间无需设置。".into());
         }

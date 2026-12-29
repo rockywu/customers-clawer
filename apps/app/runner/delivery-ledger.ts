@@ -1,8 +1,13 @@
+import { randomInt } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AISettings } from './semantic.js';
 
 type Candidate = { subject: string; id: string; text: string; item: string };
 type Task = { channel: string; mode: string; ai?: AISettings };
+
+export function dayKey(now: number) {
+  return 'delivery-day:' + new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+}
 
 export function deliveryLedger(
   db: DatabaseSync,
@@ -49,6 +54,24 @@ export function deliveryLedger(
       .run(job,c.subject,c.id,c.text,c.item);
     if (!result.changes) throw Error('INVALID_JOB');
   }
+  // The database belongs to one software user. All platforms share the
+  // daily allowance, while only the same platform owner shares a cooldown.
+  function budget(owner: string, now: number) {
+    const daily = dayKey(now);
+    const next = 'delivery-next:' + platform + ':' + owner;
+    const read = db.prepare('SELECT value FROM workspace_meta WHERE key=?');
+    const counter = (key: string) => {
+      const value = Number(read.get(key)?.value ?? 0);
+      if (!Number.isSafeInteger(value) || value < 0) throw Error('INVALID_JOB');
+      return value;
+    };
+    const used = counter(daily);
+    if (used >= 50) throw Error('DELIVERY_DAILY_LIMIT');
+    return { daily, next, used, wait: Math.max(0, counter(next) - now) };
+  }
+  function remainingDelay(owner: string) {
+    return budget(owner, Date.now()).wait;
+  }
   // Reserving and marking unknown is atomic. A crash or an ambiguous platform
   // receipt never permits a duplicate send, even from a different task.
   async function reserve(c: Candidate, text: string) {
@@ -75,6 +98,15 @@ export function deliveryLedger(
           .run(job, c.subject, c.id, c.text, c.item, text, task.channel).changes
       )
         throw Error('INVALID_JOB');
+      const now = Date.now();
+      const { daily, next, used, wait } = budget(owner, now);
+      // Never hold a database transaction or an already prepared page action
+      // open while waiting. The caller waits before locating the recipient.
+      if (wait) throw Error('DELIVERY_INTERVAL');
+      const store = db.prepare(`INSERT INTO workspace_meta(key,value) VALUES(?,?)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value`);
+      store.run(daily, String(used + 1));
+      store.run(next, String(now + randomInt(50_000, 100_001)));
       db.exec('COMMIT');
     } catch (e) {
       db.exec('ROLLBACK');
@@ -96,5 +128,5 @@ export function deliveryLedger(
     )
       throw Error('PLATFORM_SEND_RESULT_UNKNOWN');
   }
-  return { draft, blockDraft, reserve, verify };
+  return { draft, blockDraft, reserve, verify, remainingDelay };
 }

@@ -16,6 +16,12 @@ for (const name of provinces) {
   regions.set(name + suffix, name);
 }
 
+export function commentRegion(label?: string|null) {
+  const value = label?.trim();
+  if (!value || value.length > 64 || ['未知','未知地区','属地未知','IP未知','暂未显示'].includes(value)) return null;
+  return regions.get(value) ?? value;
+}
+
 export function selectedRegions(data:unknown): string[] {
   if (!Array.isArray(data) || data.some(name => !provinces.includes(name)) ||
       new Set(data).size !== data.length) throw Error('INVALID_JOB');
@@ -53,14 +59,12 @@ export class CommentWindow {
       if (entry.at!==undefined && at!==entry.at) entry.conflict=true;
       else entry.at=at;
     }
-    if (this.selected.length) {
-      if (comment.commentRegion === null) entry.region = null;
-      const label = comment.commentRegion?.trim();
-      if (label && !['未知','未知地区','属地未知','IP未知','暂未显示'].includes(label)) {
-        const region = regions.get(label) ?? label;
-        if (entry.region === undefined) entry.region = region;
-        else if (entry.region !== region) entry.region = null;
-      }
+    // Keep the same evidence for display and filtering, even for unrestricted tasks.
+    if (comment.commentRegion === null) entry.region = null;
+    const region = commentRegion(comment.commentRegion);
+    if (region) {
+      if (entry.region === undefined) entry.region = region;
+      else if (entry.region !== region) entry.region = null;
     }
     const excluded = entry.conflict || entry.at===undefined || entry.at>now ? 'unknown' :
       entry.at < now-this.duration ? 'expired' :
@@ -76,6 +80,7 @@ export class CommentWindow {
     }
     if (excluded) return false;
     if (entry.at!==at) comment.published=new Date(entry.at!).toISOString();
+    if (entry.region !== undefined) comment.commentRegion = entry.region;
     return true;
   }
 }
