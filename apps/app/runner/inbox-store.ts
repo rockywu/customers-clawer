@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { containsKeyword, normalizeKeyword } from './keyword-text.js';
 
 export type InboxMessage = {
   conversationId: string; serverId: string; clientId: string; peer: string;
@@ -13,6 +14,7 @@ export type Outbound = {conversationId: string; peer: string; clientId: string; 
 const waitMs = 15_000;
 const waitMax = 128;
 const maxAge = 30 * 60_000;
+const maxClockSkew = 5 * 60_000;
 const day = 24 * 60 * 60_000;
 
 export function recordOutbound(db: DatabaseSync, account: string, event: Outbound) {
@@ -31,7 +33,7 @@ export class InboxStore {
   private readonly secToUid = new Map<string, string>();
   private readonly conflictedUids = new Set<string>();
   private readonly conflictedSec = new Set<string>();
-  private readonly pending = new Map<string, {until: number; message: InboxMessage}>();
+  private readonly pending = new Map<string, {receivedAt: number; until: number; message: InboxMessage}>();
   private readonly activatedAt: number;
   private readonly resumedAt: number;
   private readonly customers: boolean;
@@ -46,7 +48,7 @@ export class InboxStore {
     const settings = row && JSON.parse(String(row.settings));
     if (settings?.mode !== 'draft' || !['all','leads'].includes(settings.audience)) throw Error('off');
     this.customers = settings.audience === 'leads';
-    this.humanWords = settings.humanWords ?? [];
+    this.humanWords = (settings.humanWords ?? []).map(normalizeKeyword);
     this.activatedAt = Number(row!.activated_at);
     this.resumedAt = Math.max(0, Number(row!.last_active));
     this.version = Number(row!.version);
@@ -121,17 +123,18 @@ export class InboxStore {
       }
     }
     for (const [key, item] of this.pending) {
-      if (this.accept(item.message)) this.pending.delete(key);
+      if (this.accept(item.message, item.receivedAt)) this.pending.delete(key);
     }
   }
 
   receive(message: InboxMessage) {
     this.expire();
-    if (!message.serverId || this.accept(message)) return;
+    const receivedAt = this.now();
+    if (!message.serverId || this.accept(message, receivedAt)) return;
     const key = `${message.conversationId}/${message.serverId}`;
     if (this.pending.has(key)) return;
     if (this.pending.size >= waitMax) this.countUnmatched(1);
-    else this.pending.set(key, {message, until: this.now() + waitMs});
+    else this.pending.set(key, {message, receivedAt, until: receivedAt + waitMs});
   }
 
   private leadEvidence(secUid: string, uid: string, receipt: string | null) {
@@ -151,7 +154,7 @@ export class InboxStore {
     return {found,program,conflict:false};
   }
 
-  private accept(message: InboxMessage) {
+  private accept(message: InboxMessage, receivedAt: number) {
     if (this.conflictedUids.has(message.peer)) return true;
     const secUid = this.uidToSec.get(message.peer);
     if (!secUid) return false;
@@ -174,29 +177,31 @@ export class InboxStore {
       const checkpointAt = (message.historical ? conversation?.checkpoint_at :
         conversation?.candidate_at ?? conversation?.checkpoint_at) as number | null | undefined;
       const now = this.now();
-      const baseline = !this.resumedAt && at !== null && at < this.activatedAt;
-      const stale = at === null || at > now || now-at > maxAge ||
-        (this.resumedAt > 0 && at < this.resumedAt) || (checkpointAt != null && at <= checkpointAt);
+      const beforeActivation = at !== null && at < this.activatedAt;
+      const baseline = !this.resumedAt && beforeActivation;
+      const timeConflict = at !== null && at > now + maxClockSkew;
+      const stale = at === null || timeConflict || now-at > maxAge ||
+        (this.resumedAt > 0 && at < this.resumedAt) || (checkpointAt != null && at < checkpointAt);
       const program = ownReceipt || evidence?.program;
-      const other = message.direction === 'out' && !program && !baseline &&
-        !(message.historical && at !== null && (at < this.resumedAt || now-at > maxAge));
+      const other = message.direction === 'out' && !program && !beforeActivation && !timeConflict &&
+        !(message.historical && at !== null && at < this.resumedAt);
       const human = !baseline && message.direction === 'in' && (message.type !== 'text' ||
-        this.humanWords.some(word => message.text.includes(word)));
+        containsKeyword(message.text, this.humanWords));
       const disposition = program ? 'program' : other ? 'other_reply' : baseline ? 'baseline' :
         (human || stale || message.direction === 'out') ? 'manual' : 'new';
       this.db.prepare(`INSERT OR IGNORE INTO inbox_conversations(account,conversation,peer,sec_uid) VALUES(?,?,?,?)`)
         .run(...key,message.peer,secUid);
       this.db.prepare(`INSERT INTO inbox_messages(account,conversation,server_id,direction,kind,platform_at,body,disposition)
         VALUES(?,?,?,?,?,?,?,?)`).run(...key,message.serverId,message.direction,message.kind ?? message.type,at,
-          message.type === 'text' && message.direction === 'in' ? message.text : null,disposition);
+          message.type === 'text' ? message.text : null,disposition);
       const position = this.recovering ? 'candidate' : 'checkpoint';
       this.db.prepare(`UPDATE inbox_conversations SET
         ${position}=CASE WHEN ?1>max(coalesce(checkpoint_at,0),coalesce(candidate_at,0)) THEN ?2 ELSE ${position} END,
         ${position}_at=CASE WHEN ?1>max(coalesce(checkpoint_at,0),coalesce(candidate_at,0)) THEN ?1 ELSE ${position}_at END,
         manual=max(manual,?3),other_until=CASE WHEN ?4 IS NULL THEN other_until ELSE max(coalesce(other_until,0),?4) END,
         version=version+1 WHERE account=?5 AND conversation=?6`)
-        .run(at !== null && at <= now ? at : null,message.serverId,Number(human),other ? now+day : null,...key);
-      if (other) this.db.prepare("UPDATE inbox_drafts SET state='obsolete',body=NULL WHERE account=? AND conversation=? AND state<>'obsolete'").run(...key);
+        .run(timeConflict ? null : at,message.serverId,Number(human),other ? (at ?? receivedAt)+day : null,...key);
+      if (other) this.db.prepare("UPDATE inbox_drafts SET state='obsolete',body=NULL,reason='other_reply' WHERE account=? AND conversation=? AND state<>'obsolete'").run(...key);
     });
     return true;
   }

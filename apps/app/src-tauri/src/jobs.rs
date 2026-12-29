@@ -1,5 +1,6 @@
 pub mod preview;
 pub(super) mod browse;
+pub(super) mod inbox;
 use super::{
     platform_accounts,
     session::{self, Account, Connected},
@@ -30,7 +31,7 @@ struct Active {
     workflow: bool,
 }
 #[derive(Default)]
-pub struct Workers(Arc<Mutex<HashMap<i64, Active>>>);
+pub struct Workers(Arc<Mutex<HashMap<i64, Active>>>, pub(super) inbox::Listeners);
 pub(super) fn scalar<T: rusqlite::types::FromSql>(
     db: &Connection, sql: &str, params: impl rusqlite::Params,
 ) -> rusqlite::Result<T> {
@@ -70,7 +71,7 @@ fn apply_renewal_stop_stage(db: &Connection, id: i64) -> rusqlite::Result<usize>
 }
 impl Workers {
     pub fn idle(&self) -> bool {
-        self.0.lock().is_ok_and(|active| active.is_empty())
+        self.0.lock().is_ok_and(|active| active.is_empty()) && self.1.idle()
     }
     pub fn interrupt(&self) {
         if let Ok(mut active) = self.0.lock() {
@@ -222,6 +223,7 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
         ("exit_clean", "INTEGER"),
         ("exit_sync", "TEXT"),
         ("renewal_stop", "INTEGER NOT NULL DEFAULT 0"),
+        ("verification_seen", "INTEGER NOT NULL DEFAULT 0"),
         ("keyword_stats_ack", "TEXT"),
         ("keyword_stats_final", "INTEGER NOT NULL DEFAULT 1"),
         ("keyword_stats_retry", "INTEGER NOT NULL DEFAULT 0"),
@@ -278,6 +280,8 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
         }
         tx.commit().map_err(|_| STORAGE)?;
     }
+    db.execute_batch(include_str!("../../runner/inbox-schema.sql"))
+        .map_err(|_| STORAGE)?;
     Ok(db)
 }
 
@@ -480,6 +484,15 @@ fn profile_released(store: &DraftStore, platform: &str, account: &str, pid: Opti
         #[cfg(target_os = "macos")]
         Ok(meta) if meta.is_symlink() && stale_chrome_lock(&lock) => {}
         _ => return false,
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        match fs::OpenOptions::new().read(true).write(true).share_mode(0).open(path.join("lockfile")) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return false,
+        }
     }
     let Some(pid) = pid else { return true; };
     #[cfg(unix)]
@@ -888,6 +901,15 @@ fn launch(
     if browse.is_some() && (owner.is_none() || draft.is_some() || adding) {
         return Err("请先核验平台账号。".into());
     }
+    let windows = super::workspace::read_settings(&db)?.windows as usize;
+    let foreground = {
+        let active = workers.0.lock().map_err(|_| LOCK)?;
+        if active.values().any(|run| run.profile == account_id) { return Err(BUSY.into()); }
+        active.len()
+    };
+    if foreground >= windows { return Err("浏览器窗口已达到上限。".into()); }
+    workers.1.handoff(account_id, foreground, windows, inbox::STOP_WAIT)?;
+    if current.closing() { return Err("软件会话正在退出。".into()); }
     let server_account = if owner.is_some() {
         let mut policies = platform_accounts::require(current, &db, &[account_id.to_owned()])?;
         Some(policies.remove(account_id).ok_or(platform_accounts::MISSING)?.id)
@@ -942,7 +964,6 @@ fn launch(
     if active.values().any(|run| run.profile == account_id) {
         return Err(BUSY.into());
     }
-    let windows = super::workspace::read_settings(&db)?.windows as usize;
     if active.len() >= windows {
         return Err("浏览器窗口已达到上限。".into());
     }
@@ -956,7 +977,7 @@ fn launch(
     let nonce = uuid::Uuid::new_v4().simple().to_string();
     let id = if let Some(resume) = same {
         if db.execute(
-            "UPDATE jobs SET state='running',ai_wait=NULL,stage='正在重新领取脚本',claim_nonce=coalesce(claim_nonce,?)
+            "UPDATE jobs SET state='running',ai_wait=NULL,stage='正在重新领取脚本',verification_seen=0,claim_nonce=coalesce(claim_nonce,?)
              WHERE id=? AND deleted_at IS NULL AND state IN ('failed','stopped') AND worker_exited=1 AND (exit_sync IS NULL OR exit_sync='interrupted') AND workflow_sha=? AND owner=?",
             params![nonce,resume.id,resume.sha,owner],
         ).map_err(|_| STORAGE)? != 1 { return Err("任务状态已变化，请刷新。".into()); }
@@ -1085,6 +1106,7 @@ fn launch(
     let local_draft = grant.0["workflowRevision"]
         .as_str()
         .is_some_and(|v| v.starts_with("local:"));
+    if current.closing() { return fail_start("软件会话正在退出", Some(true), "软件会话正在退出。".into()); }
     let child = worker_command(dir.join(if cfg!(windows) { "node.exe" } else { "node" }))
         .arg(dir.join("worker.js"))
         .arg(&store.0)
@@ -1141,11 +1163,20 @@ fn launch(
     let store = DraftStore(store.0.clone());
     let profile = account_id.to_owned();
     let pool = workers.0.clone();
+    let listeners = workers.1.clone();
+    let explicit_verify = !collecting && !adding && destination.is_none();
     std::thread::spawn(move || {
         let result = child.wait();
         let exited = result.is_ok();
         let clean = result.is_ok_and(|s| s.success());
         let released = exited && profile_released(&store,platform.key(),&profile,None);
+        if platform == Platform::Douyin {
+            if let Some(server) = server_account.as_deref() {
+                if inbox::foreground_result(&db, &listeners, &profile, server, id, explicit_verify, released && clean).is_err() {
+                    eprintln!("inbox: interrupted");
+                }
+            }
+        }
         if let Ok(mut active) = pool.lock() {
             if local_draft && finish_local_draft(&db, id).is_err() {
                 eprintln!("job {id}: could not release pending local drafts");

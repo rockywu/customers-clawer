@@ -68,6 +68,81 @@ test('对应晚到、双向冲突、等待过期及其他账号的线索不写�
   db.close();
 });
 
+test('平台快五分钟仍是新消息并推进检查点，超出才待人工', async () => {
+  const {db, store, messages} = await fixture();
+  store.peers([contact]);
+  const boundary = time + 10 + 5 * 60_000;
+  store.receive(row('101', boundary));
+  store.receive(row('102', boundary + 1));
+  store.history({status:'complete', coverage:{}}, {});
+  assert.deepEqual(messages().map(message => message.slice(0, 2)), [['101','new'],['102','manual']]);
+  assert.equal(store.checkpoints()[conversationId], '101');
+  db.close();
+});
+
+test('同一时间但平台编号不同的消息不是旧消息', async () => {
+  const {db, store, messages} = await fixture();
+  store.peers([contact]);
+  store.receive(row('101'));
+  store.history({status:'complete', coverage:{}}, {});
+  store.receive(row('102', time + 1, {historical:true}));
+  store.receive(row('103'));
+  store.receive(row('103'));
+  assert.deepEqual(messages().map(message => message.slice(0, 2)), [['101','new'],['102','new'],['103','new']]);
+  db.close();
+});
+
+test('仅范围内的本人文字保存正文', async () => {
+  const {db, store, messages} = await fixture();
+  store.peers([contact, {uid:'55', secUid:'test_outside_33'}]);
+  store.receive(row('101', time + 1, {direction:'out', text:'self'}));
+  store.receive(row('102', time + 1, {direction:'out', peer:'55', conversationId:'0:1:11:55', text:'outside'}));
+  assert.deepEqual(messages(), [['101','other_reply','self']]);
+  assert.equal(db.prepare('SELECT direction FROM inbox_messages').get().direction, 'out');
+  db.close();
+});
+
+test('转人工词复用归一比较，忽略大小写与多余空格', async () => {
+  const {db, open, messages} = await fixture();
+  db.prepare('UPDATE inbox_settings SET settings=?').run(JSON.stringify({mode:'draft', audience:'leads', humanWords:['  VIP\u3000Help  ']}));
+  const store = open();
+  store.peers([contact]);
+  store.receive(row('101', time + 1, {text:'need vip   HELP please'}));
+  assert.equal(messages()[0][1], 'manual');
+  assert.equal(db.prepare('SELECT manual FROM inbox_conversations').get().manual, 1);
+  db.close();
+});
+
+test('中断期间超过三十分钟的本人回复仍按回复时间暂停，无时间用收到时间', async () => {
+  const day = 24 * 60 * 60_000;
+  const {db, store, messages, advance} = await fixture('resume');
+  store.peers([contact]);
+  const now = advance(60 * 60_000);
+  store.receive(row('101', time + 1, {historical:true, direction:'out'}));
+  const pause = () => db.prepare('SELECT other_until FROM inbox_conversations').get().other_until;
+  assert.equal(pause(), time + 1 + day);
+  store.receive(row('102', time, {direction:'out', timestamp:null}));
+  assert.equal(pause(), now + day);
+  assert.deepEqual(messages().map(message => message[1]), ['other_reply','other_reply']);
+  db.close();
+  const first = await fixture();
+  first.store.peers([contact]);
+  first.store.receive(row('101', time - 1, {historical:true, direction:'out'}));
+  assert.equal(first.db.prepare('SELECT other_until FROM inbox_conversations').get().other_until, null);
+  first.store.history({status:'complete', coverage:{}}, {});
+  const restarted = first.open();
+  restarted.peers([contact]);
+  restarted.receive(row('102', time - 2, {direction:'out'}));
+  assert.equal(first.db.prepare('SELECT other_until FROM inbox_conversations').get().other_until, null);
+  first.db.close();
+  const pending = await fixture();
+  pending.store.receive(row('101', time, {direction:'out', timestamp:null}));
+  pending.advance(1000);
+  pending.store.peers([contact]);
+  assert.equal(pending.db.prepare('SELECT other_until FROM inbox_conversations').get().other_until, time + 10 + day);
+  pending.db.close();
+});
+
 test('关闭并重新打开 SQLite 后，实时和历史重放仍只留一条记录', async () => {
   const directory = await mkdtemp(join(tmpdir(),'clawer-a3-sqlite-'));
   const path = join(directory,'collection.sqlite');
@@ -103,7 +178,7 @@ test('临时恢复保留缺口、非文字无正文、只承认精确的程序�
   assert.equal(state.gap, 1);
   assert.equal(state.manual, 1);
   assert.ok(state.other_until >= time + 24*60*60*1000);
-  assert.deepEqual(messages(), [['101','program',null],['102','other_reply',null],['103','manual',null],['104','manual','test text']]);
+  assert.deepEqual(messages(), [['101','program','test text'],['102','other_reply','test text'],['103','manual',null],['104','manual','test text']]);
   db.close();
 });
 
@@ -169,7 +244,7 @@ test('旧签名主动私信允许按本账号已确认的原始平台回执归�
   db.prepare('UPDATE leads SET detail=? WHERE job=1').run(JSON.stringify({channel:'private_message',delivery:'verified',receipt:'101'}));
   store.peers([contact]);
   store.receive(row('101', time+1, {direction:'out'}));
-  assert.deepEqual(messages(), [['101','program',null]]);
+  assert.deepEqual(messages(), [['101','program','test text']]);
   assert.equal(db.prepare('SELECT other_until FROM inbox_conversations').get().other_until,null);
   db.close();
 });

@@ -172,8 +172,21 @@ const recovery = {
   },
 };
 trace.stage('领取脚本');
-const onEvidence = (source: string, rule: string, inspection?: string) =>
+let encounteredVerification = false;
+let recordedVerification = false;
+function markVerification() {
+  if (platform !== 'douyin' || recordedVerification) return;
+  encounteredVerification = true;
+  try {
+    recordedVerification = db.prepare('UPDATE jobs SET verification_seen=1 WHERE id=?').run(job).changes === 1;
+  } catch {
+    console.error('VERIFICATION_STATE_UNAVAILABLE');
+  }
+}
+const onEvidence = (source: string, rule: string, inspection?: string) => {
   trace.detection(source, rule, inspection);
+  markVerification();
+};
 const status = db.prepare(
   "UPDATE jobs SET stage=?, reads=max(reads,?), diagnostic=? WHERE id=? AND state='running'",
 );
@@ -964,6 +977,7 @@ try {
   finishing = true;
   preview?.('preview-off');
   try {
+    if (encounteredVerification && !recordedVerification) markVerification();
     // Persist the actual interruption even if browser cleanup fails afterwards.
     if ((task || browsing) && state !== 'done') {
       // The filter can finish a page before the next progress callback.

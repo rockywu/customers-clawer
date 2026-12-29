@@ -100,7 +100,7 @@ export async function runInbox(directory: string, local: string, account: string
     const execute = await loadProgram(frame.scripts, frame.scriptVersion, 'douyin.verify');
     authorized();
     db = new DatabaseSync(join(directory,'collection.sqlite'));
-    db.exec('PRAGMA busy_timeout=200');
+    db.exec('PRAGMA busy_timeout=3000');
     const policy = db.prepare('SELECT server_id,paused FROM platform_account_policies WHERE account_id=?');
     const profileAccount = db.prepare("SELECT owner FROM platform_accounts WHERE id=? AND platform='douyin' AND removed=0");
     const owner = profileAccount.get(local)?.owner;

@@ -2,13 +2,15 @@ CREATE TABLE IF NOT EXISTS inbox_settings (
   account TEXT PRIMARY KEY, settings TEXT NOT NULL, activation TEXT NOT NULL,
   activated_at INTEGER NOT NULL, last_active INTEGER NOT NULL DEFAULT 0,
   version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'off',
-  history TEXT, unmatched INTEGER NOT NULL DEFAULT 0
+  history TEXT, unmatched INTEGER NOT NULL DEFAULT 0,
+  verification_required INTEGER NOT NULL DEFAULT 0, paused_revision INTEGER
 );
 CREATE TABLE IF NOT EXISTS inbox_conversations (
   account TEXT NOT NULL, conversation TEXT NOT NULL, peer TEXT NOT NULL, sec_uid TEXT NOT NULL,
   checkpoint TEXT, checkpoint_at INTEGER, candidate TEXT, candidate_at INTEGER,
   gap INTEGER NOT NULL DEFAULT 0,
   manual INTEGER NOT NULL DEFAULT 0, other_until INTEGER,
+  wait_started_at INTEGER, wait_until INTEGER, manual_reason TEXT,
   version INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(account, conversation)
 );
@@ -21,6 +23,7 @@ CREATE TABLE IF NOT EXISTS inbox_messages (
 CREATE TABLE IF NOT EXISTS inbox_drafts (
   account TEXT NOT NULL, conversation TEXT NOT NULL, last_server_id TEXT NOT NULL,
   version INTEGER NOT NULL, state TEXT NOT NULL, body TEXT,
+  model_request_id TEXT, reason TEXT, created_at INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(account, conversation, last_server_id, version)
 );
 CREATE TABLE IF NOT EXISTS inbox_outbound (
