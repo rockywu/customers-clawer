@@ -52,7 +52,8 @@ type claimInput struct {
 }
 type run struct {
 	receipt
-	deadline time.Time
+	deadline          time.Time
+	progressUncertain bool
 }
 type client struct {
 	http   *http.Client
@@ -166,7 +167,18 @@ func (c *client) request(path string, body, out any) error {
 			_ = dec.Decode(&reason)
 			return errors.New(inboxErrorCode(res.StatusCode, reason.Error))
 		}
+		heartbeat := path == "/me" || path == "/auth/refresh" || path == "/platform-accounts/renew" ||
+			strings.HasSuffix(path, "/events") || (method == "GET" && strings.HasPrefix(path, "/acquisitions/") && validID(strings.TrimPrefix(path, "/acquisitions/")))
 		if dec.Decode(&reason) != nil {
+			if !heartbeat {
+				return unavailable
+			}
+			if res.StatusCode == 401 || res.StatusCode == 403 {
+				return revoked
+			}
+			if res.StatusCode < 500 {
+				return invalid
+			}
 			return unavailable
 		}
 		switch reason.Error {
@@ -186,6 +198,9 @@ func (c *client) request(path string, body, out any) error {
 		}
 		if res.StatusCode == 401 || res.StatusCode == 403 {
 			return revoked
+		}
+		if heartbeat && res.StatusCode >= 500 {
+			return unavailable
 		}
 		return invalid
 	}
@@ -442,7 +457,7 @@ func (c *client) claim(in command, reply fields) error {
 		return invalid
 	}
 	job.Envelope = ""
-	c.runs[in.runKey()] = &run{job, deadline}
+	c.runs[in.runKey()] = &run{receipt: job, deadline: deadline}
 	reply["scriptVersion"] = m.Version
 	reply["leaseMs"] = time.Until(deadline).Milliseconds()
 	reply["acquisitionId"] = job.ID
@@ -527,6 +542,28 @@ func (c *client) event(in command, reply fields) error {
 	if !time.Now().Before(job.deadline) {
 		return invalid
 	}
+	// A timed-out POST may already have advanced the sequence. A status
+	// read never renews the local lease, nor acknowledges a physical stop.
+	if job.progressUncertain {
+		var current control.Status
+		if err := c.request(path, nil, &current); err != nil {
+			return err
+		}
+		if current.ID != job.ID || current.Attempt != job.Attempt || current.Deleted ||
+			current.WorkflowSHA != job.WorkflowSHA || current.WorkflowRevision != job.WorkflowRevision || current.Version != job.Version ||
+			current.Seq < job.Seq || current.Seq > job.Seq+1 || current.Saved < job.Saved || current.Saved > in.Saved {
+			return invalid
+		}
+		if current.State == "stopping" && in.Op == "progress" {
+			reply["stopPending"] = true
+			return nil
+		}
+		if current.State != "running" || !time.Now().Before(job.deadline) {
+			return invalid
+		}
+		job.Status = current
+		job.progressUncertain = false
+	}
 	kind := "progress"
 	if in.Op == "finish" {
 		kind = "failed"
@@ -541,6 +578,7 @@ func (c *client) event(in command, reply fields) error {
 	start := time.Now()
 	err := c.request(path+"/events", fields{"attemptId": job.Attempt, "seq": job.Seq + 1, "saved": in.Saved, "platformVerified": in.Verified, "type": kind}, &status)
 	if err != nil {
+		job.progressUncertain = kind == "progress" && err == unavailable
 		return err
 	}
 	if kind == "progress" && status.ID == job.ID && status.Attempt == job.Attempt &&
@@ -549,7 +587,10 @@ func (c *client) event(in command, reply fields) error {
 		return nil
 	}
 	if status.ID != job.ID || status.Attempt != job.Attempt || status.Seq != job.Seq+1 ||
-		(kind == "progress" && status.State != "running") || (kind != "progress" && (status.State != kind || status.Saved != in.Saved)) {
+		status.Saved != in.Saved || status.Deleted || status.Version != job.Version ||
+		status.WorkflowSHA != job.WorkflowSHA || status.WorkflowRevision != job.WorkflowRevision ||
+		(kind == "progress" && (status.State != "running" || !time.Now().Before(job.deadline))) ||
+		(kind != "progress" && status.State != kind) {
 		return invalid
 	}
 	if in.Op == "finish" {

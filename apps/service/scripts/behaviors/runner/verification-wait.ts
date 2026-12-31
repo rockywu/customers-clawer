@@ -9,6 +9,8 @@ import type { Host } from './account.js';
 type Observation = { present: boolean; revision: number };
 type Guard = {
   observe(): Promise<Observation>;
+  observeChanges(): Promise<Observation>;
+  readonly observationTimedOut: boolean;
   state(): Observation;
   enableTaskPause(change: (value: {present: boolean}) => void, checkpoint: () => Promise<void>): void;
   disableTaskPause(): void;
@@ -151,10 +153,12 @@ export function verificationWait(host: VerificationHost, owner: string, maxWaitM
   }
   async function checkpoint() {
     host.signal.throwIfAborted();
-    if (!timer && (await guard.observe()).present) requireUser();
+    if (!timer && (await guard.observeChanges()).present) requireUser();
     while (timer) {
       // Search and its timeout handler can reach the same checkpoint concurrently.
-      if (!waiting) host.report(host.platform === 'xhs' ? '请在 Chrome 手动完成小红书安全验证' : host.platform === 'kuaishou' ? '请在 Chrome 手动完成快手安全验证' : '请在 Chrome 手动完成抖音安全验证');
+      if (!waiting) host.report(guard.observationTimedOut
+        ? '页面检查较慢，已暂停操作，请在 Chrome 查看是否需要验证'
+        : host.platform === 'xhs' ? '请在 Chrome 手动完成小红书安全验证' : host.platform === 'kuaishou' ? '请在 Chrome 手动完成快手安全验证' : '请在 Chrome 手动完成抖音安全验证');
       waiting ??= manualResume(host, guard, owner).then(() => {
         host.signal.throwIfAborted();
         if (guard.state().present) return;

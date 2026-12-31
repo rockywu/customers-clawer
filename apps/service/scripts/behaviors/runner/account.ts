@@ -61,11 +61,25 @@ export async function login(
   const { page, platform, signal, report } = host;
   const probe = new LocalPlatformLoginProbe(platform, page, () => signal.throwIfAborted());
   const deadline = Date.now() + timeoutMs;
-  const navigate = () =>
-    page.goto(authorizationUrls[platform], {
-      waitUntil: 'domcontentloaded',
-      timeout: Math.max(1, Math.min(openTimeout, deadline - Date.now())),
+  const navigate = async () => {
+    // Only wait longer after Chrome has committed the official page. A
+    // timeout before that must not accept a previous page's ready state.
+    const until = Math.min(Date.now() + openTimeout, deadline);
+    await page.goto(authorizationUrls[platform], {
+      waitUntil: 'commit', timeout: Math.max(1, until - Date.now()),
     });
+    signal.throwIfAborted();
+    try {
+      await page.waitForLoadState('domcontentloaded', { timeout: Math.max(1, until - Date.now()) });
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof Error) || error.name !== 'TimeoutError' || page.isClosed() ||
+          Date.now() >= deadline || new URL(page.url()).origin !== new URL(authorizationUrls[platform]).origin)
+        throw error;
+      report('官方页面加载较慢，正在等待原页面');
+      await page.waitForLoadState('domcontentloaded', { timeout: Math.max(1, Math.min(10000, deadline - Date.now())) });
+    }
+  };
   // The self endpoint may need a retry, but a navigation would destroy an
   // outstanding QR or device challenge. Keep this observer separate from
   // collection, which requires a committed identity before it can resume.

@@ -336,7 +336,7 @@ pub fn start(app: AppHandle) {
                 }
                 if let Err(error) = current.check() {
                     if error == UNAVAILABLE && current.valid_for(current.remaining) {
-                        app.state::<jobs::Workers>().interrupt();
+                        app.state::<jobs::Workers>().hold_for_network();
                         continue;
                     }
                     let id = current.identity.session_id.clone();

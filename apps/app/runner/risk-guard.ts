@@ -43,14 +43,16 @@ type RiskEvidence = {
 };
 
 type RiskOptions = {
+  beforeObserve?: () => Promise<number>;
   mode?: 'manual-recheck' | 'task-pause';
   loginPlatform?: 'douyin' | 'kuaishou' | 'xhs';
   onEvidence?: (source: string, rule: string, inspection?: string) => void;
   onChange?: (value: {
     present: boolean;
-    source: 'document' | 'frame' | 'dialog' | 'element' | 'text' | 'clear';
+    source: 'document' | 'frame' | 'dialog' | 'element' | 'text' | 'timeout' | 'clear';
   }) => void;
 };
+const observationTimeout = 'PLATFORM_RISK_OBSERVATION_TIMEOUT';
 const detachedFrameError = (error: unknown) =>
   error instanceof Error &&
   /(?:^|: )(?:Frame has been detached\.?|Element is not attached to the DOM\.?)$/.test(
@@ -73,6 +75,9 @@ export class PlatformRiskGuard {
   private riskPages = new Set<Page>();
   private scanRevision = 0;
   private scanGeneration = 0;
+  private clearRevision = -1;
+  private clearUntil = 0;
+  private probing: Promise<boolean> | undefined;
   private readonly documentDiagnostics = new WeakMap<Frame, string>();
   private readonly shadowDiagnostics = new WeakMap<Page, string>();
   private readonly riskWaiters = new Set<() => void>();
@@ -126,8 +131,11 @@ export class PlatformRiskGuard {
   private readonly inspect = () => {
     // The pause is latched. Leave the document alone until the operator requests
     // a fresh observation. Explicit observe() still scans before resuming.
-    if (this.options.mode === 'task-pause' && this.checkpoint && this.risk) return;
-    void this.poll().catch(() => {});
+    if (this.disposing || this.stopped || (this.checkpoint && this.risk)) return;
+    void this.inspectChanges().catch(() => {
+      // A failed background read must never leave a reusable clear result.
+      this.invalidate();
+    });
   };
   private timer: ReturnType<typeof setInterval>;
   constructor(
@@ -206,7 +214,8 @@ export class PlatformRiskGuard {
     if (terminal && !page) this.unattributedDialog = true;
     if (this.stopped) return;
     if (page) this.riskPages.add(page);
-    if (this.risk) {
+    // A real challenge takes precedence over a previous inconclusive scan.
+    if (this.risk && !this.observationTimedOut) {
       if (
         terminal &&
         !['task-pause', 'manual-recheck'].includes(this.options.mode ?? '') &&
@@ -354,6 +363,48 @@ export class PlatformRiskGuard {
       clearTimeout(timeout);
     }
   }
+  invalidate(): void {
+    this.scanRevision++;
+  }
+
+  // This is only a hint to run the original checks. Never use page JS to
+  // clear a latched risk or authorize identity, storage or delivery.
+  private async hasCandidate(): Promise<boolean> {
+    const frames = [...this.pages].filter(page => !page.isClosed()).flatMap(page => page.frames());
+    if (!frames.length) return true;
+    const hints = await Promise.all(frames.map(frame => {
+      if (/captcha|verifycenter|verify-center|security-verification/i.test(frame.url())) return true;
+      return frame.evaluate(() => {
+        if (!document.body) return true;
+        const nodes = document.querySelectorAll(
+          '[id*="captcha"], [class*="captcha"], [id*="verify-bar"], [class*="verify-dialog"], ' +
+          'input[type="tel"], input[type="password"], input[autocomplete="one-time-code"], ' +
+          'input[placeholder*="手机号"], img[src*="qrcode"], [class*="qr-code"], [class*="qrcode"]',
+        );
+        for (const node of nodes) {
+          if (node.getClientRects().length) return true;
+        }
+        return /设备验证|安全验证|扫码验证|短信验证码|拖动滑块|操作过于频繁|访问异常|请完成下方验证|扫码登录|二维码登录|验证码登录/.test(document.body.innerText);
+      });
+    }));
+    return hints.some(Boolean);
+  }
+
+  private async inspectChanges(): Promise<void> {
+    if (this.checkpoint && this.risk && !this.checking) return;
+    if (!this.options.mode || this.checking || this.risk || this.clearRevision !== this.scanRevision ||
+        performance.now() >= this.clearUntil) return this.poll();
+    // A slow probe falls back to a bounded full read, never to a clear result.
+    this.probing ??= boundedOperation(this.hasCandidate(), 500, observationTimeout)
+      .catch(() => true).finally(() => { this.probing = undefined; });
+    const candidate = await this.probing;
+    if (this.disposing || this.stopped) return;
+    if (this.checking) return this.checking;
+    if (this.checkpoint && this.risk) return;
+    if (candidate || this.clearRevision !== this.scanRevision ||
+        performance.now() >= this.clearUntil) await this.poll();
+  }
+
   private poll(): Promise<void> {
     if (this.checking) return this.checking;
     if (
@@ -365,19 +416,43 @@ export class PlatformRiskGuard {
     )
       return Promise.resolve();
     // Publish the in-flight operation before callbacks can request cleanup.
-    const generation = ++this.scanGeneration;
-    const pending = boundedOperation(
-      Promise.resolve().then(() => this.inspectPages(generation)),
-      2500,
-      'PLATFORM_RISK_OBSERVATION_TIMEOUT',
-    ).catch((error: unknown) => {
-      if (generation === this.scanGeneration) this.scanGeneration++;
-      throw error;
-    });
+    this.clearUntil = 0;
+    const pending = Promise.resolve().then(() => this.scan());
     this.checking = pending;
     return pending.finally(() => {
       if (this.checking === pending) this.checking = null;
     });
+  }
+  get observationTimedOut(): boolean {
+    return this.risk?.message === observationTimeout;
+  }
+  private async scan(): Promise<void> {
+    // A busy renderer can miss the first snapshot deadline during navigation.
+    // Retry only the read, never a search, click, submission or delivery.
+    for (const retry of [false, true]) {
+      const generation = ++this.scanGeneration;
+      try {
+        await boundedOperation(this.inspectPages(generation, retry), retry ? 5000 : 2500, observationTimeout);
+        return;
+      } catch (error) {
+        // Late CDP replies from the expired attempt cannot clear a newer risk.
+        this.scanGeneration++;
+        if (!(error instanceof Error) || !this.options.mode ||
+            (error.message !== observationTimeout && !detachedFrameError(error) &&
+             !/Execution context was destroyed|Cannot find context with specified id/.test(error.message))) throw error;
+        if (!this.risk) {
+          // Keep the page blocked until a complete, stable scan proves it clear.
+          // In particular, reset v5's two-second search-result stability check.
+          this.risk = error.message === observationTimeout ? error : new Error(observationTimeout, {cause:error});
+          this.revision++;
+        }
+        if (!this.observationTimedOut || this.disposing) return;
+      }
+    }
+    // No positive captcha evidence. Keep the original five-minute wait and
+    // require the normal ownership checks when the operator resumes.
+    this.options.onChange?.({ present: true, source: 'timeout' });
+    console.warn(observationTimeout);
   }
   /** Inspect every displayed document, including SDK frames with opaque URLs. */
   private async inspectDocumentText(frame: Frame): Promise<RiskEvidence | null> {
@@ -593,13 +668,13 @@ export class PlatformRiskGuard {
     return true;
   }
   /** Compose visible overlay instructions, including the SDK's closed shadow tree. */
-  private async inspectSnapshotText(page: Page): Promise<RiskEvidence | null> {
+  private async inspectSnapshotText(page: Page, retry: boolean): Promise<RiskEvidence | null> {
     const session = await this.context.newCDPSession(page);
     let expired = false;
     const timeout = setTimeout(() => {
       expired = true;
       void session.detach().catch(() => {});
-    }, 1000);
+    }, retry ? 3500 : 1000);
     try {
       const snapshot = await captureVerificationSnapshot(session);
       if (expired) throw new Error('PLATFORM_RISK_OBSERVATION_TIMEOUT');
@@ -627,7 +702,7 @@ export class PlatformRiskGuard {
       await session.detach().catch(() => {});
     }
   }
-  private async inspectPages(generation: number): Promise<void> {
+  private async inspectPages(generation: number, retry: boolean): Promise<void> {
     const scanRevision = this.scanRevision;
     const detect: typeof this.detect = (...args) => {
       if (generation === this.scanGeneration) this.detect(...args);
@@ -644,7 +719,7 @@ export class PlatformRiskGuard {
         continue;
       }
       if (this.options.mode === 'task-pause' || this.options.loginPlatform) {
-        const evidence = await this.inspectSnapshotText(page);
+        const evidence = await this.inspectSnapshotText(page, retry);
         if (evidence) {
           detect('visible-verification-text', evidence, false, page);
           return;
@@ -1073,13 +1148,14 @@ export class PlatformRiskGuard {
       )
         complete = false;
     }
+    if (generation !== this.scanGeneration || this.stopped) return;
+    if (!complete || scanRevision !== this.scanRevision) {
+      if (this.options.mode && !this.disposing) throw new Error(observationTimeout);
+      return;
+    }
     if (
-      complete &&
-      generation === this.scanGeneration &&
-      scanRevision === this.scanRevision &&
-      !this.stopped &&
       this.risk &&
-      ['manual-recheck', 'task-pause'].includes(this.options.mode ?? '') &&
+      this.options.mode &&
       this.terminalDialogs.size === 0 &&
       !this.unattributedDialog
     ) {
@@ -1091,6 +1167,11 @@ export class PlatformRiskGuard {
         'PLATFORM_RISK_CLEARED',
         JSON.stringify({ at: new Date().toISOString(), revision: this.revision }),
       );
+    }
+    if (!this.risk && this.options.mode) {
+      // Closed shadow roots and CSS-only changes still get a full scan.
+      this.clearRevision = scanRevision;
+      this.clearUntil = performance.now() + 5000;
     }
   }
   state(): { present: boolean; revision: number } {
@@ -1111,6 +1192,7 @@ export class PlatformRiskGuard {
       },
     };
     this.checkpoint = checkpoint;
+    this.clearUntil = 0;
   }
   /** Restore ordinary fail-closed execution before a different delivery path. */
   disableTaskPause(): void {
@@ -1131,9 +1213,18 @@ export class PlatformRiskGuard {
     this.scanRevision++;
     this.inspect();
   }
-  async observe(): Promise<{ present: boolean; revision: number }> {
-    await this.poll();
+  async observeChanges(): Promise<{ present: boolean; revision: number }> {
+    await this.inspectChanges();
     return this.state();
+  }
+  async observe(): Promise<{ present: boolean; revision: number }> {
+    const before = this.options.beforeObserve;
+    for (;;) {
+      const revision = before && await before();
+      await this.poll();
+      if (!before || revision === await before()) return this.state();
+      // A recovery during preflight requires a fresh check before proceeding.
+    }
   }
   async check(): Promise<void> {
     if (this.checkpoint) {

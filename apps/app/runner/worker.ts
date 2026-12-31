@@ -101,6 +101,24 @@ const messages = createInterface({ input: process.stdin, crlfDelay: Infinity });
 let lease: ReturnType<typeof setTimeout> | undefined;
 let leaseWall = 0;
 let leaseMono = 0;
+let holding: 'lease-wait' | 'storage-wait' | undefined;
+let renewalRevision = 0;
+let deliveryStarted = false;
+let deadline = Infinity;
+const holdMessage = () => holding === 'storage-wait'
+  ? '本机记录暂时不可用，已暂停，正在复查'
+  : '授权服务暂时不可用，已暂停，正在重新连接';
+function updateHoldStage() {
+  if (finishing || signal.aborted) return;
+  try {
+    db.prepare("UPDATE jobs SET stage=? WHERE id=? AND state='running' AND ai_wait IS NULL")
+      .run(holding ? holdMessage() : lastLabel, job);
+  } catch (error) {
+    // A locked store is itself a reason to wait, never a new lease.
+    if (!(error instanceof Error && 'errcode' in error && [5,6].includes(Number(error.errcode)))) abort(Error('STORAGE'));
+  }
+}
+
 type Frame = {
   adding: boolean;
   browse?: Destination;
@@ -131,6 +149,10 @@ function setLease(ms: unknown) {
   leaseWall = Date.now() + ms;
   leaseMono = performance.now() + ms;
   lease = setTimeout(() => abort(Error('SCRIPT_EXPIRED')), ms);
+  if (holding) {
+    holding = undefined;
+    updateHoldStage();
+  }
   return true;
 }
 signal.addEventListener('abort', () => rejectRelease(signal.reason), { once: true });
@@ -140,6 +162,15 @@ messages.on('line', (line) => {
   if (received && !task && /^(pick|applied):/.test(line)) return picker.command(line);
   if (line === 'preview' || line === 'focus' || line === 'preview-off') {
     preview?.(line);
+    return;
+  }
+  if (received && (line === 'lease-wait' || line === 'storage-wait')) {
+    if (deliveryStarted) return abort(Error('LEASE_LOST'));
+    if (!holding) renewalRevision++;
+    if (holding !== line) {
+      holding = line;
+      updateHoldStage();
+    }
     return;
   }
   if (line === 'lease-lost') return abort(Error('LEASE_LOST'));
@@ -191,6 +222,7 @@ const status = db.prepare(
   "UPDATE jobs SET stage=?, reads=max(reads,?), diagnostic=? WHERE id=? AND state='running'",
 );
 let lastStage = '领取脚本';
+let lastLabel = lastStage;
 let commentWindow: CommentWindow | undefined;
 let search:SearchProgress|undefined;
 let legacySearch: ReturnType<typeof legacyKeywordProgress> | undefined;
@@ -222,7 +254,8 @@ function report(stage: string, count = 0) {
   } else if (round && round.count > 1) {
     label += ` · 搜索词 ${round.index+1}/${round.count}`;
   }
-  if (!status.run(label, readCount(), task || browsing ? trace.encode() : null, job).changes) throw Error('STOP');
+  lastLabel = label;
+  if (!status.run(holding ? holdMessage() : label, readCount(), task || browsing ? trace.encode() : null, job).changes) throw Error('STOP');
 }
 async function run() {
   if (
@@ -271,7 +304,7 @@ async function run() {
   });
   signal.throwIfAborted();
   const page = browser.pages()[0] ?? (await browser.newPage());
-  const deadline = Date.now() + (plan?.doc.settings.timeoutMs ?? (task ? 3600000 : 330000));
+  deadline = Date.now() + (plan?.doc.settings.timeoutMs ?? (task ? 3600000 : 330000));
   function authorized() {
     signal.throwIfAborted();
     if (Date.now() >= leaseWall || performance.now() >= leaseMono) throw Error('SCRIPT_EXPIRED');
@@ -297,8 +330,30 @@ async function run() {
     );
   };
 
-  async function commitIdentity(identity: Identity, webUserId?: string) {
+  // The native side never extends a lease on a failed heartbeat. Pause at
+  // authorization boundaries, including signed v5's separate search preflight.
+  let checkedRevision = 0;
+  async function waitForRenewal() {
+    while (holding || checkedRevision !== renewalRevision) {
+      authorized();
+      if (holding) {
+        await delay(200, undefined, {signal});
+        continue;
+      }
+      const revision = renewalRevision;
+      if (verified) {
+        if (await session() !== verified.initial) throw Error('CHANGED');
+        if (!db.prepare("SELECT 1 FROM jobs WHERE id=? AND state='running' AND verified=1 AND owner=?")
+          .get(job, verified.identity.web_id)) throw Error('STOP');
+      }
+      guard?.invalidate();
+      checkedRevision = revision;
+    }
     authorized();
+    return checkedRevision;
+  }
+  async function commitIdentity(identity: Identity, webUserId?: string) {
+    await waitForRenewal();
     const origin = new URL(page.url());
     if (
       origin.origin !== 'https://www.' + domain + '.com' ||
@@ -307,8 +362,11 @@ async function run() {
       (expectedOwner && expectedOwner !== identity.web_id)
     )
       throw Error('CHANGED');
+    const revision = renewalRevision;
     const initial = await session();
     authorized();
+    // An identity read spanning an interruption cannot establish ownership.
+    if (holding || revision !== renewalRevision) throw Error('CHANGED');
     if (!initial || (platform === 'kuaishou' && initial !== webUserId))
       throw Error('PLATFORM_LOGIN_REQUIRED');
     if (verified) {
@@ -364,11 +422,15 @@ async function run() {
     });
   }
   async function check() {
-    authorized();
     if (!guard) throw Error('INVALID_JOB');
-    await guard.check();
-    if (legacyRegions) await legacyRegions.ready();
-    authorized();
+    for (;;) {
+      await waitForRenewal();
+      const revision = renewalRevision;
+      await guard.check();
+      if (legacyRegions) await legacyRegions.ready();
+      authorized();
+      if (!holding && revision === renewalRevision) return;
+    }
   }
   const insert =
     db.prepare(`INSERT INTO leads(job, subject, name, comment, profile, source, comment_id, published, detail,
@@ -463,13 +525,20 @@ async function run() {
     return accepted;
   }
   async function recheck(beforeGuard = false) {
-    if (beforeGuard) authorized();
-    else await check();
-    const origin = new URL(page.url()).origin;
-    const liveOrigin = task?.mode === 'live' && origin === 'https://live.'+platform+'.com';
-    if (!verified || (plan && origin !== 'https://www.'+domain+'.com' && !liveOrigin) ||
-        (await session()) !== verified.initial) throw Error('CHANGED');
-    authorized();
+    for (;;) {
+      if (beforeGuard) await waitForRenewal();
+      else {
+        guard?.invalidate();
+        await check();
+      }
+      const revision = renewalRevision;
+      const origin = new URL(page.url()).origin;
+      const liveOrigin = task?.mode === 'live' && origin === 'https://live.'+platform+'.com';
+      if (!verified || (plan && origin !== 'https://www.'+domain+'.com' && !liveOrigin) ||
+          (await session()) !== verified.initial) throw Error('CHANGED');
+      authorized();
+      if (!holding && revision === renewalRevision) break;
+    }
     if (
       !db
         .prepare("SELECT 1 FROM jobs WHERE id=? AND state='running' AND verified=1 AND owner=?")
@@ -527,7 +596,12 @@ async function run() {
     if (!verified) throw Error('CHANGED');
     return verified.identity.web_id;
   }, account);
-  const { blockDraft, reserve, verify, remainingDelay } = ledger;
+  const { blockDraft, verify, remainingDelay } = ledger;
+  async function reserve(...args: Parameters<typeof ledger.reserve>) {
+    await waitForRenewal();
+    deliveryStarted = true;
+    return ledger.reserve(...args);
+  }
   async function draft(candidate: Candidate, text: string) {
     try {
       await ledger.draft(candidate,text);
@@ -556,10 +630,8 @@ async function run() {
     if (lineage.has(candidate.subject)) return {event:randomUUID(),added:false};
     const pending = savedDecision(candidate);
     if (!verified || (!pending && saved >= task.target)) throw Error('INVALID_JOB');
-    const { identity, webUserId, initial } = verified;
-    await check();
-    if ((await session()) !== initial) throw Error('CHANGED');
-    authorized();
+    const { identity, webUserId } = verified;
+    await recheck();
     confirmSource?.();
     if (
       candidate.uid === identity.web_id ||
@@ -627,6 +699,8 @@ async function run() {
   }
   async function waitForDelivery(active: AbortSignal) {
     if (!verified || !manualStart || !task?.ai.send) throw Error('INVALID_JOB');
+    await waitForRenewal();
+    deliveryStarted = true;
     for (;;) {
       active.throwIfAborted();
       await recheck();
@@ -711,7 +785,7 @@ async function run() {
           async (reason) => {
             throw reason;
           },
-          { onEvidence, mode: 'manual-recheck', loginPlatform: platform },
+          { onEvidence, mode: 'manual-recheck', loginPlatform: platform, beforeObserve: waitForRenewal },
         ),
       remaining: () =>
         Math.max(
@@ -722,12 +796,12 @@ async function run() {
   const verificationHost = {
     ...host,
     report(stage:string,count?:number) {
-      if (stage.startsWith('请在 Chrome 手动完成')) search?.pause();
+      if (stage.startsWith('请在 Chrome 手动完成') || stage.startsWith('页面检查较慢')) search?.pause();
       else if (stage.startsWith('已完成验证')) search?.resume();
       report(stage,count);
     },
     startVerificationGuard() { startGuard(); return guard!; },
-    abortVerification: () => abort(Error('RECHECK_VERIFICATION_PENDING')),
+    abortVerification: () => abort(Error(guard?.observationTimedOut ? 'PLATFORM_RISK_OBSERVATION_TIMEOUT' : 'RECHECK_VERIFICATION_PENDING')),
   };
   const runtime = new URL('./workflow-platform.mjs',import.meta.url).href;
   if (plan) {
@@ -747,6 +821,8 @@ async function run() {
     try {
       const budget = db.prepare('SELECT workflow_steps,workflow_ms FROM jobs WHERE id=?').get(job)!;
       const usedMs = Number(budget.workflow_ms);
+      // Waiting for renewal also consumes the remaining resumed workflow budget.
+      deadline = Math.min(deadline, Date.now() + plan.doc.settings.timeoutMs - usedMs);
       const checkpoint = db.prepare("UPDATE jobs SET workflow_steps=?,workflow_ms=?,workflow_node=? WHERE id=? AND state='running'");
       const started = performance.now();
       const result = await executeWorkflow(plan,adapter.inputs,adapter.operations,{
@@ -754,8 +830,9 @@ async function run() {
         usedMs,
         usedSteps: Number(budget.workflow_steps),
         aiAttempts: true,
-        before: (node: {id: string; timeoutMs?: number}, _current: AbortSignal, steps: number) => {
-          authorized();
+        before: async (node: {id: string; timeoutMs?: number}, current: AbortSignal, steps: number) => {
+          await waitForRenewal();
+          if (current.aborted) return; // executeWorkflow checks cancellation before running the node.
           aiTimeout = Math.min(node.timeoutMs ?? 98000,98000);
           if (!checkpoint.run(steps,usedMs+Math.floor(performance.now()-started),node.id,job).changes)
             throw Error('STOP');
@@ -789,6 +866,7 @@ async function run() {
         authorized();
         const target = round!.limit - saved;
         const current = Object.freeze({...host.task!,source:round!.term,target});
+        let preflight: PlatformRiskGuard | undefined;
         try {
           // v5 has no explicit queue hook. Its delivery stage is followed
           // by check() before target lookup. reserve() enforces both limits
@@ -797,6 +875,9 @@ async function run() {
           await execute!(Object.freeze({
             ...host,
             task:current,
+            observer() {
+              return preflight = host.observer();
+            },
             startGuard() {
               if (!verified) throw Error('INVALID_JOB');
               pause = verificationWait(verificationHost,verified.identity.web_id,300000);
@@ -806,6 +887,8 @@ async function run() {
                 finishCollection();
                 beforeSend = stage;
               }
+              if (preflight?.observationTimedOut && stage.startsWith('请在 Chrome 手动完成'))
+                stage = '页面检查较慢，已暂停操作，请在 Chrome 查看是否需要验证';
               report(stage,count);
             },
             async check() {
@@ -824,6 +907,8 @@ async function run() {
           }));
           if (saved !== round!.limit) throw Error('INSUFFICIENT');
         } catch (error) {
+          if (error instanceof Error && error.message === 'RECHECK_TIMEOUT' && preflight?.observationTimedOut)
+            throw Error('PLATFORM_RISK_OBSERVATION_TIMEOUT');
           if (error instanceof ReplyBlocked && saved === task.target) {
             replyBlocked = true;
             break;
@@ -856,7 +941,7 @@ async function run() {
         startVerificationGuard: () => guard!,
         report(stage: string) {
           picker.offer('', -1);
-          report(stage.startsWith('请在 Chrome')
+          report(stage.startsWith('页面检查较慢') ? stage : stage.startsWith('请在 Chrome')
             ? '请在 Chrome 完成本人验证，再点击「重新开始任务」继续查找'
             : '已完成验证，正在继续查找');
         },
@@ -880,7 +965,7 @@ async function run() {
       await delay(Math.max(1, Math.min(500, lastReceipt + 5000 - performance.now())), undefined, {signal});
     }
   }
-  authorized();
+  await waitForRenewal();
   if (!verified || (task && saved !== task.target)) throw Error('INSUFFICIENT');
 }
 const errors: Record<string, string> = {
@@ -908,7 +993,8 @@ const errors: Record<string, string> = {
   DELIVERY_DUPLICATE: '该客户已有发送记录或结果未确认，未重复发送',
   PLATFORM_SEND_RESULT_UNKNOWN: '发送结果未确认，请核实平台记录，勿重复发送',
   CHROME: '无法打开 Chrome，请检查是否已安装或该平台窗口仍被占用',
-  CLOSED: '浏览器已关闭',
+  CLOSED: 'Chrome 窗口已关闭或连接已断开，已保留进度',
+  STORAGE: '本机任务记录无法写入，已停止操作',
   LOGIN_TIMEOUT: '登录超时，请重新授权',
   ACCOUNT_EXISTS: '这个平台账号已添加，请使用原账号。',
   CHANGED: '登录账号或会话发生变化，请重新授权',
@@ -918,6 +1004,7 @@ const errors: Record<string, string> = {
     platform === 'douyin' && task?.mode === 'keyword'
       ? '平台要求验证，任务已中断。请在下次手动搜索时完成验证'
       : '平台要求验证，任务已中断',
+  PLATFORM_RISK_OBSERVATION_TIMEOUT: '未能及时确认页面验证状态，已停止任务，请检查 Chrome 后重试',
   RISK_UNCONFIRMED: '页面验证状态未能确认，任务已安全中断',
   RECHECK_TIMEOUT: '搜索结果预检超时，请核对页面状态',
   RECHECK_INPUT_UNAVAILABLE: '搜索预检超时：搜索框不可用或不唯一',
@@ -928,7 +1015,7 @@ const errors: Record<string, string> = {
   RECHECK_RESULTS_UNSTABLE: '搜索预检超时：结果区域未连续稳定 2 秒',
   RECHECK_VERIFICATION_PENDING: '平台要求验证，等待人工验证超时，已保留本地结果',
   RECHECK_PAGE_CHANGED: '搜索预检超时：页面已离开抖音官方站点',
-  TIMEOUT: '任务超时',
+  TIMEOUT: '任务剩余时间不足，已保留进度',
   INSUFFICIENT: '可用线索不足',
   WORKFLOW_REVIEW_REQUIRED: '部分已保存线索的草稿尚待处理。',
   LIMIT_REACHED: '脚本达到执行上限，已保留当前进度',
@@ -937,7 +1024,7 @@ const errors: Record<string, string> = {
   STOP: '已停止',
   SCRIPT_INVALID: '服务端脚本无效，任务已停止',
   LEASE_LOST: '任务续期未获确认，已停止',
-  SCRIPT_EXPIRED: '服务端脚本授权已到期',
+  SCRIPT_EXPIRED: '任务授权已到期或剩余时间不足，已保留进度',
 };
 let state = 'done',
   message = task ? '已完成' : '授权成功';
@@ -949,10 +1036,14 @@ try {
   if (browsing) message = lastStage.startsWith('链接已回填') ? '链接已回填' : '浏览已结束';
 } catch (err) {
   const reason = signal.reason ?? err;
-  const category = trace.failure(reason);
+  // The signed v5 pacing helper uses SEND_EXPIRED for reads too.
+  const timeLimit = reason instanceof Error && reason.message === 'SEND_EXPIRED'
+    ? (deadline - Date.now() <= Math.min(leaseWall - Date.now(), leaseMono - performance.now()) ? 'TIMEOUT' : 'SCRIPT_EXPIRED')
+    : undefined;
+  const category = trace.failure(timeLimit ? Error(timeLimit) : reason);
   if (search && category!=='STOP' && category!=='INSUFFICIENT')
     search.failure(category || 'UNEXPECTED','已暂停，请核对任务详情');
-  const code = reason instanceof Error ? ('code' in reason && typeof reason.code === 'string' ? reason.code : reason.message) : '';
+  const code = timeLimit ?? (reason instanceof Error ? ('code' in reason && typeof reason.code === 'string' ? reason.code : reason.message) : '');
   const network = code.match(/net::(ERR_[A-Z_]+)/)?.[1];
   const detail = network
     ? '访问官方页面失败 · ' + network

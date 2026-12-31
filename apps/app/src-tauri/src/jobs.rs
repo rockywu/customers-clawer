@@ -80,6 +80,14 @@ impl Workers {
             }
         }
     }
+    // Keep the existing worker deadline. Only a verified renewal can wake it.
+    pub fn hold_for_network(&self) {
+        if let Ok(mut active) = self.0.lock() {
+            for run in active.values_mut().filter(|run| !run.stopping) {
+                let _ = run.input.write_all(b"lease-wait\n");
+            }
+        }
+    }
     pub fn heartbeat(&self, current: &Connected, db: Option<&Connection>) {
         if let Ok(mut active) = self.0.lock() {
             for (id, run) in active.iter_mut() {
@@ -94,11 +102,17 @@ impl Workers {
                     .and_then(|db| counts(db,*id))
                     .and_then(|(saved,verified)|session::send(&current.pipe,json!({"op":"progress","job":id.to_string(),"platform":run.platform,"saved":saved,"verified":verified})))
                 };
+                if let Err(reason) = &result {
+                    if reason == session::UNAVAILABLE || reason == STORAGE {
+                        let command: &[u8] = if reason == STORAGE { b"storage-wait\n" } else { b"lease-wait\n" };
+                        if run.input.write_all(command).is_ok() { continue; }
+                    }
+                }
                 let stop_pending = result.as_ref().is_ok_and(|reply| reply["stopPending"].as_bool() == Some(true));
                 if stop_pending || result.and_then(|reply| write_lease(&mut run.input, &reply, sent)).is_err() {
                     let _ = run.input.write_all(b"lease-lost\n");
+                    run.stopping = true;
                     if stop_pending {
-                        run.stopping = true;
                         if let Some(db) = db {
                             let _ = record_renewal_stop(db, *id, &run.profile);
                         }
@@ -365,8 +379,11 @@ fn fallback_code(stage: &str) -> &'static str {
         "采集组件启动失败" => "START_FAILED",
         "无法传递本次任务脚本" => "PIPE_FAILED",
         "已停止" => "STOP",
-        "服务端脚本授权已到期" => "SCRIPT_EXPIRED",
-        "任务超时" => "TIMEOUT",
+        "服务端脚本授权已到期" | "任务授权已到期或剩余时间不足，已保留进度" => "SCRIPT_EXPIRED",
+        "任务超时" | "任务剩余时间不足，已保留进度" => "TIMEOUT",
+        "Chrome 窗口已关闭或连接已断开，已保留进度" => "CLOSED",
+        "本机任务记录无法写入，已停止操作" => "STORAGE",
+        LOST_STAGE => "LEASE_LOST",
         "页面响应超时，请重试" => "PAGE_TIMEOUT",
         "可用线索不足" => "INSUFFICIENT",
         _ => "HISTORY_UNKNOWN",
