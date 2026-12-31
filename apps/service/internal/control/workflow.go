@@ -148,9 +148,9 @@ func fetchWorkflow(b *bolt.Bucket, sha string) (*workflowRelease, error) {
 
 func (s *Server) adminWorkflow(w http.ResponseWriter, r *http.Request) {
 	actor := s.admin.Name
-	if s.devSession(r, false) {
+	if s.adminSession(r, false) {
 		actor = "admin"
-	} else if r.TLS == nil || bearer(r) == "" || !same(s.admin.Hash, digest([]byte(bearer(r)))) {
+	} else if s.admin.Hash == "" || r.TLS == nil || bearer(r) == "" || !same(s.admin.Hash, digest([]byte(bearer(r)))) {
 		respond(w, nil, problem{403, "admin_required"})
 		return
 	}

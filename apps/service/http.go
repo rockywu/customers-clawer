@@ -72,7 +72,7 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/receipt" {
-		s.lookup(w, body)
+		s.lookup(w, body, r.Header.Get("X-Model-User"))
 		return
 	}
 	var id, model string
@@ -146,7 +146,7 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 		failure(w, 400, "invalid_input")
 		return
 	}
-	key := r.URL.Path + "/" + id
+	key := r.Header.Get("X-Model-User") + r.URL.Path + "/" + id
 	digest := sha256.Sum256(normalized)
 
 	// Reserve before invoking the paid API. A lost HTTP response can be read back with the same input.
@@ -220,7 +220,7 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 
 // A read-only probe cannot reserve a slot or trigger a paid request, even
 // after process restart. Bind it to the exact bytes sent by this worker.
-func (s *server) lookup(w http.ResponseWriter, body []byte) {
+func (s *server) lookup(w http.ResponseWriter, body []byte, user string) {
 	var probe struct {
 		Op     string `json:"op"`
 		ID     string `json:"requestId"`
@@ -232,7 +232,7 @@ func (s *server) lookup(w http.ResponseWriter, body []byte) {
 		return
 	}
 	s.mu.Lock()
-	rec := s.receipts["/api/"+probe.Op+"/"+probe.ID]
+	rec := s.receipts[user+"/api/"+probe.Op+"/"+probe.ID]
 	if rec == nil || (rec.status != 0 && !time.Now().Before(rec.expires)) {
 		s.mu.Unlock()
 		failure(w, 404, "receipt_missing")

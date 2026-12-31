@@ -1,0 +1,11 @@
+{
+	"name": "radar-api-check",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "node test.mjs"
+	},
+	"dependencies": {
+		"jose": "6.3.1"
+	}
+}

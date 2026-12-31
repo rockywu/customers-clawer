@@ -109,9 +109,9 @@ func revoke(b *bolt.Bucket, ss *session, reason string, now int64) error {
 func (s *Server) adminRoute(w http.ResponseWriter, r *http.Request) {
 	token := bearer(r)
 	actor := s.admin.Name
-	if s.devSession(r, false) {
+	if s.adminSession(r, false) {
 		actor = "admin"
-	} else if r.TLS == nil || token == "" || !same(s.admin.Hash, digest([]byte(token))) {
+	} else if s.admin.Hash == "" || r.TLS == nil || token == "" || !same(s.admin.Hash, digest([]byte(token))) {
 		respond(w, nil, problem{403, "admin_required"})
 		return
 	}

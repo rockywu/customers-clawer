@@ -136,7 +136,7 @@ func (s *Server) authorize(b *bolt.Bucket, r *http.Request, d *device, now int64
 	if err := load(b, "user/"+ss.User, &u); err != nil {
 		return ss, err
 	}
-	if (u.Development && s.dev == nil) || !u.Enabled || u.Change || u.Version != ss.Version {
+	if (u.Development && !s.development()) || !u.Enabled || u.Change || u.Version != ss.Version {
 		return ss, denied
 	}
 	if (grant || len(r.Header.Values("X-Grant-Id")) > 0) && header(r, "X-Grant-Id") != ss.Grant {
@@ -296,7 +296,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash := hashPassword(in.Password, u.Salt)
-	if u.ID == "" || (u.Development && s.dev == nil) || !same(hash, u.Hash) {
+	if u.ID == "" || (u.Development && !s.development()) || !same(hash, u.Hash) {
 		respond(w, nil, denied)
 		return
 	}

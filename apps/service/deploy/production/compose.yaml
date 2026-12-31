@@ -1,0 +1,43 @@
+name: customers-clawer
+x-service: &service
+  image: customers-clawer:${RELEASE:?set RELEASE}
+  network_mode: host
+  restart: unless-stopped
+  user: "27137:27137"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: local
+    options: {max-size: "10m", max-file: "3"}
+x-check: &check
+  interval: 15s
+  timeout: 4s
+  retries: 3
+  start_interval: 1s
+  start_period: 5s
+services:
+  control:
+    <<: *service
+    entrypoint: ["/clawer/control"]
+    command:
+      - -scripts=/scripts
+      - -db=/state/control.db
+      - -admin-host=radar.wujialei.com:8000
+      - -admin-password-file=/home/clawer/.config/codex/secrets/admin-password
+    volumes:
+      - ./releases/${RELEASE}/scripts:/scripts:ro
+      - ./secrets/control:/home/clawer/.config/codex/secrets:ro
+      - ./${STATE_DIR:-data}:/state:rw
+    healthcheck:
+      <<: *check
+      test: ["CMD", "/clawer/loopback", "health", "control"]
+  model:
+    <<: *service
+    entrypoint: ["/clawer/model"]
+    volumes:
+      - ./secrets/model:/home/clawer/.config/codex/secrets:ro
+      - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    healthcheck:
+      <<: *check
+      test: ["CMD", "/clawer/loopback", "health", "model"]

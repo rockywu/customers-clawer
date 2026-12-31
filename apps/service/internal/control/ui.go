@@ -22,7 +22,7 @@ func (s *Server) mountUI() {
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			if path == "index.html" {
-				if err := adminPage.Execute(w, s.dev != nil); err != nil {
+				if err := adminPage.Execute(w, s.web != nil); err != nil {
 					http.Error(w, "Cannot render admin page", http.StatusInternalServerError)
 				}
 				return

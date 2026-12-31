@@ -25,7 +25,7 @@ var bucket = []byte("control-v1")
 type Server struct {
 	db        *bolt.DB
 	admin     administrator
-	dev       *devAdmin
+	web       *webAdmin
 	hashSlots chan struct{}
 	legacy    bool
 	dir       string
@@ -82,12 +82,21 @@ var (
 )
 
 func Open(dir, path, signer, devices, admin string) (*Server, error) {
-	return openServer(dir, path, signer, devices, admin, false)
+	return openServer(dir, path, signer, devices, admin, "", false)
 }
+
+// OpenProduction enables only password sessions for the single administrator.
+func OpenProduction(dir, path, signer, devices, password, host string) (*Server, error) {
+	if host == "" || password == "" {
+		return nil, errors.New("administrator host and password file required")
+	}
+	return openServer(dir, path, signer, devices, password, host, false)
+}
+
 func OpenLegacy(dir, path, signer, devices string) (*Server, error) {
-	return openServer(dir, path, signer, devices, "", true)
+	return openServer(dir, path, signer, devices, "", "", true)
 }
-func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server, error) {
+func openServer(dir, path, signer, devices, admin, adminHost string, legacy bool) (*Server, error) {
 	creds, err := loadCredentials(signer, devices)
 	if err != nil {
 		return nil, err
@@ -100,7 +109,12 @@ func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server,
 	s.legacy = legacy
 	routes := root
 	if !legacy {
-		if err := s.configureAdmin(admin); err != nil {
+		if adminHost != "" {
+			err = s.enablePassword(admin, adminHost)
+		} else {
+			err = s.configureAdmin(admin)
+		}
+		if err != nil {
 			db.Close()
 			return nil, err
 		}
@@ -137,6 +151,19 @@ func openServer(dir, path, signer, devices, admin string, legacy bool) (*Server,
 			s.mux.HandleFunc(path, s.adminWorkflow)
 		}
 		s.mountUI()
+		if adminHost != "" {
+			// Nginx auth_request checks the same live device, session and grant as task APIs.
+			s.mux.HandleFunc("GET /internal/model-auth", func(w http.ResponseWriter, r *http.Request) {
+				s.withDevice(w, r, nil, func(b *bolt.Bucket, d device, now int64) (any, error) {
+					ss, err := s.authorize(b, r, &d, now, true)
+					if err != nil {
+						return nil, err
+					}
+					w.Header().Set("X-Model-User", ss.User)
+					return struct{}{}, nil
+				})
+			})
+		}
 	}
 	s.mux.HandleFunc("GET "+routes+"/release", s.release)
 	s.mux.HandleFunc("POST "+routes, s.create)

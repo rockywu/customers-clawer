@@ -3,9 +3,12 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -16,6 +19,35 @@ func main() {
 		log.Fatal("expected listen or check and one or more ports")
 	}
 	switch os.Args[1] {
+	case "health":
+		target := "http://127.0.0.1:17836/healthz"
+		client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{}}
+		switch os.Args[2] {
+		case "control":
+			target = "https://127.0.0.1:17837/admin/"
+			cert, err := os.ReadFile("/home/clawer/.config/codex/secrets/customers-clawer-tls.crt")
+			if err != nil {
+				log.Fatal(err)
+			}
+			roots := x509.NewCertPool()
+			if !roots.AppendCertsFromPEM(cert) {
+				log.Fatal("invalid control certificate")
+			}
+			client.Transport = &http.Transport{TLSClientConfig: &tls.Config{
+				RootCAs: roots, ServerName: "radar-control.internal", MinVersion: tls.VersionTLS12,
+			}}
+		case "model":
+		default:
+			log.Fatal("unknown service")
+		}
+		response, err := client.Get(target)
+		if err != nil {
+			log.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			log.Fatal(response.Status)
+		}
 	case "check":
 		for _, port := range os.Args[2:] {
 			conn, err := dial(port)

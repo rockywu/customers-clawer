@@ -28,7 +28,12 @@ func main() {
 	key := flag.String("tls-key", filepath.Join(secrets, "customers-clawer-tls.key"), "HTTPS private key")
 	legacy := flag.Bool("dev-v1", false, "only serve legacy protocol on a separate development port and database")
 	devAdmin := flag.Bool("dev-admin", false, "enable local password login and the loopback admin website")
+	adminHost := flag.String("admin-host", "", "production administrator host including public port")
+	password := flag.String("admin-password-file", "", "production administrator password file")
 	flag.Parse()
+	if (*adminHost != "" || *password != "") && (*legacy || *devAdmin || *adminHost == "" || *password == "") {
+		log.Fatal("production mode requires both admin flags and forbids development flags")
+	}
 	if *legacy && *devAdmin {
 		log.Fatal("-dev-admin cannot be combined with -dev-v1")
 	}
@@ -42,6 +47,8 @@ func main() {
 			log.Fatal("-dev-v1 requires separate -signing-key and -devices files")
 		}
 		handler, err = control.OpenLegacy(*scripts, *storage+".dev-v1", *signing, *registry)
+	} else if *adminHost != "" {
+		handler, err = control.OpenProduction(*scripts, *storage, *signing, *registry, *password, *adminHost)
 	} else {
 		handler, err = control.Open(*scripts, *storage, *signing, *registry, *admin)
 	}

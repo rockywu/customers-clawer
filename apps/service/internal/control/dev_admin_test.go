@@ -175,3 +175,58 @@ func TestDevelopmentUserNameCollision(t *testing.T) {
 		t.Fatal("ordinary account replaced")
 	}
 }
+
+func TestProductionAdmin(t *testing.T) {
+	c := prepareFixture(t, true)
+	const host = "radar.wujialei.com:8000"
+	pw := secret()
+	path := c.path + "/admin-pass"
+	must(t, os.WriteFile(path, []byte(pw), 0600))
+	open := func() (*Server, error) {
+		return OpenProduction(c.dir, c.path+"/db", c.path+"/key", c.path+"/devices", path, host)
+	}
+	api, err := open()
+	must(t, err)
+	c.api = api
+	if api.development() || api.EnsureDevUser(path) == nil || api.admin.Hash != "" {
+		t.Fatal("production enabled development credentials or token access")
+	}
+	admin, _, _ := c.actors()
+	admin.get("/admin/users", 403)
+	admin.get("/admin/workflows", 403)
+	login := func(target, origin string, want int) {
+		data, err := json.Marshal(map[string]string{"username": "admin", "password": pw})
+		must(t, err)
+		r := httptest.NewRequest("POST", target+v2+"/admin/login", strings.NewReader(string(data)))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("admin login got %d, want %d", w.Code, want)
+		}
+	}
+	login("http://"+host, "https://"+host, 426)
+	login("https://other.invalid", "https://"+host, 403)
+	login("https://"+host, "https://other.invalid", 403)
+	login("https://"+host, "https://"+host, 200)
+	must(t, api.db.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket(adminAccounts)
+		if b.Stats().KeyN != 1 || b.Get([]byte("admin")) == nil {
+			t.Fatal("wrong administrator bootstrap")
+		}
+		if b := tx.Bucket(controlled); b != nil {
+			users, err := list[user](b, "user/")
+			if err != nil || len(users) != 0 {
+				t.Fatal("unexpected software users")
+			}
+		}
+		return nil
+	}))
+	must(t, api.Close())
+	must(t, os.WriteFile(path, []byte(secret()), 0600))
+	if reopened, err := open(); err == nil {
+		reopened.Close()
+		t.Fatal("accepted mismatched production password")
+	}
+}

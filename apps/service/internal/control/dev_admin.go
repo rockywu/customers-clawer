@@ -24,7 +24,8 @@ type adminPassword struct {
 	Salt, Hash string
 }
 
-type devAdmin struct {
+type webAdmin struct {
+	host     string
 	mu       sync.Mutex
 	db       *bolt.DB
 	failures attempts
@@ -33,44 +34,9 @@ type devAdmin struct {
 
 // EnableDevAdmin is called only at startup, before either listener starts.
 func (s *Server) EnableDevAdmin(path string) (http.Handler, error) {
-	if s.legacy || s.dev != nil {
-		return nil, errors.New("invalid development admin mode")
-	}
-	password, err := privatePassword(path, 8)
-	if err != nil {
+	if err := s.enablePassword(path, ""); err != nil {
 		return nil, err
 	}
-	defer clear(password)
-	// Bootstrap the local administrator only. Software users remain in control-v2.
-	if err := s.db.Update(func(tx *bolt.Tx) error {
-		b, err := tx.CreateBucketIfNotExists(adminAccounts)
-		if err != nil {
-			return err
-		}
-		if b.Get([]byte("admin")) != nil {
-			var stored adminPassword
-			if err := load(b, "admin", &stored); err != nil {
-				return err
-			}
-			if !same(stored.Hash, hashPassword(string(password), stored.Salt)) {
-				return errors.New("local administrator password does not match the configured account")
-			}
-			return nil
-		}
-		var salt [16]byte
-		if _, err := rand.Read(salt[:]); err != nil {
-			return err
-		}
-		record := adminPassword{Salt: hex.EncodeToString(salt[:])}
-		record.Hash = hashPassword(string(password), record.Salt)
-		return save(b, "admin", record)
-	}); err != nil {
-		return nil, err
-	}
-	s.dev = &devAdmin{db: s.db, sessions: make(map[string]int64)}
-	s.mux.HandleFunc("POST "+v2+"/admin/login", s.devLogin)
-	s.mux.HandleFunc("POST "+v2+"/admin/logout", s.devLogout)
-
 	// Never expose device, software login or acquisition endpoints over HTTP.
 	web := http.NewServeMux()
 	web.Handle("/admin/", s.mux)
@@ -83,6 +49,65 @@ func (s *Server) EnableDevAdmin(path string) (http.Handler, error) {
 		}
 		web.ServeHTTP(w, r)
 	}), nil
+}
+
+func (s *Server) enablePassword(path, host string) error {
+	if s.legacy || s.web != nil {
+		return errors.New("invalid password admin mode")
+	}
+	minimum := 8
+	if host != "" {
+		minimum = 16
+	}
+	password, err := privatePassword(path, minimum)
+	if err != nil {
+		return err
+	}
+	defer clear(password)
+	// Bootstrap the administrator only. Software users remain in control-v2.
+	if err := s.db.Update(func(tx *bolt.Tx) error {
+		b, err := tx.CreateBucketIfNotExists(adminAccounts)
+		if err != nil {
+			return err
+		}
+		if b.Get([]byte("admin")) != nil {
+			var stored adminPassword
+			if err := load(b, "admin", &stored); err != nil {
+				return err
+			}
+			if !same(stored.Hash, hashPassword(string(password), stored.Salt)) {
+				return errors.New("administrator password does not match the configured account")
+			}
+			return nil
+		}
+		var salt [16]byte
+		if _, err := rand.Read(salt[:]); err != nil {
+			return err
+		}
+		record := adminPassword{Salt: hex.EncodeToString(salt[:])}
+		record.Hash = hashPassword(string(password), record.Salt)
+		return save(b, "admin", record)
+	}); err != nil {
+		return err
+	}
+	s.web = &webAdmin{host: host, db: s.db, sessions: make(map[string]int64)}
+	s.mux.HandleFunc("POST "+v2+"/admin/login", s.adminLogin)
+	s.mux.HandleFunc("POST "+v2+"/admin/logout", s.adminLogout)
+
+	return nil
+}
+
+func (s *Server) development() bool { return s.web != nil && s.web.host == "" }
+
+func (s *Server) adminOrigin(r *http.Request) bool {
+	if s.development() {
+		return devOrigin(r)
+	}
+	if s.web == nil || r.TLS == nil || r.Host != s.web.host {
+		return false
+	}
+	origins := r.Header.Values("Origin")
+	return len(origins) == 0 || len(origins) == 1 && origins[0] == "https://"+s.web.host
 }
 
 func devOrigin(r *http.Request) bool {
@@ -98,8 +123,8 @@ func devOrigin(r *http.Request) bool {
 	return r.Host == addr && (len(origins) == 0 || len(origins) == 1 && origins[0] == scheme+addr)
 }
 
-func (s *Server) devLogin(w http.ResponseWriter, r *http.Request) {
-	if !devOrigin(r) {
+func (s *Server) adminLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.adminOrigin(r) {
 		respond(w, nil, problem{403, "admin_required"})
 		return
 	}
@@ -107,11 +132,11 @@ func (s *Server) devLogin(w http.ResponseWriter, r *http.Request) {
 	if !readRequest(w, r, &in) {
 		return
 	}
-	token, err := s.dev.login(in.Username, in.Password, s.now().Unix())
+	token, err := s.web.login(in.Username, in.Password, s.now().Unix())
 	respond(w, map[string]string{"token": token}, err)
 }
 
-func (d *devAdmin) login(name, password string, now int64) (string, error) {
+func (d *webAdmin) login(name, password string, now int64) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if now >= d.failures.Until {
@@ -145,9 +170,9 @@ func (d *devAdmin) login(name, password string, now int64) (string, error) {
 	return token, nil
 }
 
-func (s *Server) devSession(r *http.Request, revoke bool) bool {
-	d := s.dev
-	if d == nil || !devOrigin(r) || bearer(r) == "" {
+func (s *Server) adminSession(r *http.Request, revoke bool) bool {
+	d := s.web
+	if d == nil || !s.adminOrigin(r) || bearer(r) == "" {
 		return false
 	}
 	key := digest([]byte(bearer(r)))
@@ -161,11 +186,11 @@ func (s *Server) devSession(r *http.Request, revoke bool) bool {
 	return valid
 }
 
-func (s *Server) devLogout(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminLogout(w http.ResponseWriter, r *http.Request) {
 	if !readRequest(w, r, nil) {
 		return
 	}
-	if !s.devSession(r, true) {
+	if !s.adminSession(r, true) {
 		respond(w, nil, problem{403, "admin_required"})
 		return
 	}
@@ -175,7 +200,7 @@ func (s *Server) devLogout(w http.ResponseWriter, r *http.Request) {
 func privatePassword(path string, minimum int) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 258 {
-		return nil, errors.New("development password requires a private file (0600)")
+		return nil, errors.New("password requires a private file (0600)")
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -184,13 +209,13 @@ func privatePassword(path string, minimum int) ([]byte, error) {
 	defer clear(raw)
 	password := bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte("\n")), []byte("\r"))
 	if len(password) < minimum || len(password) > 256 || !utf8.Valid(password) || bytes.ContainsAny(password, "\r\n") {
-		return nil, errors.New("invalid development password file")
+		return nil, errors.New("invalid password file")
 	}
 	return bytes.Clone(password), nil
 }
 
 func (s *Server) EnsureDevUser(path string) error {
-	if s.dev == nil {
+	if !s.development() {
 		return errors.New("development mode required")
 	}
 	password, err := privatePassword(path, 7)
