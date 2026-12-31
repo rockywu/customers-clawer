@@ -658,6 +658,67 @@ html[data-theme="light"] .entry.kuaishou{color:#d45a00}
 .toast .ic{color:var(--accent)}
 .toast.warn .ic{color:var(--warn)}
 @keyframes toastIn{from{opacity:0;transform:translateY(-10px) scale(.97)}}
+/* ---------- 私信收件箱 ---------- */
+.view[data-page^="inbox"]{display:flex;flex-direction:column;overflow:hidden;padding-bottom:22px}
+.ib-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;flex:none}
+.ib-acc{display:flex;align-items:center;gap:10px;height:46px;padding:0 14px 0 8px;border-radius:12px;border:1px solid var(--line);background:var(--panel);text-align:left;transition:border-color .2s,background .2s}
+.ib-acc:hover{border-color:var(--line-2)}
+.ib-acc[aria-pressed="true"]{border-color:rgba(var(--accent-rgb),.5);background:rgba(var(--accent-rgb),.08)}
+.ib-acc b{display:block;font-size:13px;line-height:1.35}.ib-acc small{display:flex;align-items:center;gap:5px;font-size:11.5px;line-height:1.35;color:var(--muted)}
+.ib-acc small i{width:6px;height:6px;border-radius:50%;background:var(--faint)}
+.ib-acc small.ok i{background:var(--ok);box-shadow:0 0 7px var(--ok)}.ib-acc small.warn i{background:var(--warn)}.ib-acc small.bad i{background:var(--danger)}.ib-acc small.acc i{background:var(--accent)}
+.ib-acc .n{min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:rgba(var(--accent-rgb),.16);color:var(--accent);font:700 11px/18px var(--mono);text-align:center}
+.ib{flex:1;min-height:0;display:grid;grid-template-columns:minmax(290px,340px) minmax(0,1fr) minmax(270px,320px);overflow:hidden}
+.ib-col{min-width:0;min-height:0;display:flex;flex-direction:column}
+.ib-col+.ib-col{border-left:1px solid var(--line)}
+.ib-f{padding:12px 12px 10px;border-bottom:1px solid var(--line)}
+.ib-f .seg{display:flex}.ib-f .seg button{flex:1;padding:0 6px}
+.ib-list{flex:1;overflow:auto;padding:6px}
+.ib-row{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:2px 11px;width:100%;padding:11px 10px;border:0;border-radius:12px;background:none;text-align:left;position:relative}
+.ib-row:hover{background:var(--panel-hi)}
+.ib-row[aria-current="true"]{background:rgba(var(--accent-rgb),.1)}
+.ib-row:focus-visible,.ib-acc:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.ib-row .av{grid-row:1/4;width:38px;height:38px}
+.ib-row .nm{font-weight:600;font-size:13.5px}.ib-row time{font-size:11.5px;color:var(--faint)}
+.ib-row .tx{grid-column:2/4;font-size:12.5px;color:var(--muted)}
+.ib-row .ibs{grid-column:2/4;font-size:12px;color:var(--faint);display:flex;align-items:center;gap:6px;min-width:0}
+.ib-row .ibs.acc{color:var(--accent)}.ib-row .ibs.warn{color:var(--warn)}
+.ib-row .new{position:absolute;left:42px;top:9px;width:9px;height:9px;border-radius:50%;background:var(--danger);border:2px solid var(--panel-solid);box-sizing:content-box}
+.ib-h{display:flex;align-items:center;gap:12px;padding:13px 20px;border-bottom:1px solid var(--line)}
+.ib-h b{font-size:15px}
+.ib-log{flex:1;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:12px}
+.ib-log>:first-child{margin-top:auto}
+.ib-sep{align-self:center;max-width:90%;font-size:11.5px;color:var(--faint);text-align:center}
+.ib-sep.warn{color:var(--warn)}
+.ib-m{max-width:min(74%,620px);display:grid;gap:4px;align-self:flex-start}
+.ib-m p{margin:0;padding:9px 14px;border-radius:4px 14px 14px 14px;background:var(--panel-hi);border:1px solid var(--line);word-break:break-word}
+.ib-m small{font-size:11px;color:var(--faint)}
+.ib-m.me{align-self:flex-end;justify-items:end}
+.ib-m.me p{border-radius:14px 4px 14px 14px;background:rgba(var(--accent-rgb),.13);border-color:rgba(var(--accent-rgb),.22)}
+.ib-m.nt p{color:var(--muted);border-style:dashed}
+.ib-dock{margin:0 20px 18px;padding:14px 16px;border-radius:14px;border:1px solid var(--line-2);background:var(--field);flex:none}
+.ib-dock.acc{border-color:rgba(var(--accent-rgb),.4);background:rgba(var(--accent-rgb),.06)}
+.ib-dock.warn{border-color:color-mix(in srgb,var(--warn) 40%,transparent);background:color-mix(in srgb,var(--warn) 6%,transparent)}
+.ib-dock .hd{display:flex;align-items:center;gap:9px;font-weight:650;font-size:13.5px}
+.ib-dock.acc .hd .ic{color:var(--accent)}.ib-dock.warn .hd .ic{color:var(--warn)}
+.ib-dock .why{margin:5px 0 0;font-size:12.5px;color:var(--muted)}
+.ib-dock .dt{margin:10px 0 0;font-size:15px;line-height:1.75;word-break:break-word}
+.ib-dock .bt{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ib-info{overflow:auto;padding:18px 18px 24px}
+.ib-info dl{display:grid;grid-template-columns:64px minmax(0,1fr);gap:9px 12px;margin:0;font-size:12.5px}
+.ib-info dt{color:var(--faint)}.ib-info dd{margin:0;word-break:break-word}
+.ib-blank{margin:auto;max-width:440px;padding:30px;text-align:center;color:var(--muted)}
+.ib-blank h2{margin:14px 0 6px;font-size:17px;color:var(--text)}.ib-blank p{margin:0 0 18px}
+.ib-blank .ic{margin:0 auto;color:var(--accent)}
+.ib-words{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border-radius:10px;border:1px solid var(--line-2);background:var(--field)}
+.ib-words .tag{height:26px;color:var(--text)}.ib-words .tag button{display:grid;place-items:center;border:0;background:none;padding:0;margin-right:-3px;color:var(--faint)}.ib-words .tag button:hover{color:var(--danger)}
+.ib-words input{flex:1;min-width:130px;height:26px;border:0;background:none;outline:none;font-size:13px}
+.ib-words:focus-within{border-color:rgba(var(--accent-rgb),.6)}
+.ib-opt{display:grid;grid-template-columns:18px 1fr;gap:2px 10px;padding:11px 13px;border-radius:12px;border:1px solid var(--line);background:var(--field);cursor:pointer;margin-bottom:8px}
+.ib-opt:has(input:checked){border-color:rgba(var(--accent-rgb),.5);background:rgba(var(--accent-rgb),.07)}
+.ib-opt input{margin:4px 0 0;accent-color:var(--accent)}.ib-opt small{grid-column:2;color:var(--muted);font-size:12px}
+@media (max-width:1360px){.ib{grid-template-columns:minmax(270px,310px) minmax(0,1fr)}.ib-col.ib-side,.ib-hint{display:none}.ib-top{gap:8px}.ib-acc{padding-right:10px}}
+@media (min-width:2200px){.ib{grid-template-columns:420px minmax(0,1fr) 420px}.ib-m{max-width:min(66%,760px)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 html.calm *,html.calm *::before,html.calm *::after{animation-duration:.01ms!important;animation-iteration-count:1!important}
 @media (max-width:1280px){.td-hud{grid-template-columns:repeat(3,minmax(0,1fr))}.td-main{grid-template-columns:1fr 1fr}.td-main>:first-child{grid-column:1/-1}.td-foot{grid-template-columns:1fr 1fr}.hud-row{grid-template-columns:repeat(2,1fr)}.home-grid{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr)}.sum-row{grid-template-columns:1fr 1fr}.lrow{grid-template-columns:60px minmax(200px,1.4fr) 150px 170px 96px}.lrow>:nth-child(3){display:none}.rrow{grid-template-columns:110px minmax(240px,1.6fr) 120px 56px 60px 60px}.rrow>:nth-child(7){display:none}.trow{grid-template-columns:60px 1fr 1.6fr 1fr 130px}.trow>:nth-child(6){display:none}}
@@ -1040,7 +1101,7 @@ let nt = null; // 新建任务表单
 let nextId = 19;
 
 /* ---------------- 路由 ---------------- */
-const PAGES = { home: ['工作台', 'home', 'OVERVIEW'], accounts: ['平台账号', 'users', 'ACCOUNTS'], tasks: ['获客任务', 'radar', 'MISSIONS'], schedules: ['定时任务', 'clock', 'SCHEDULE'], leads: ['线索', 'leads', 'LEADS'], settings: ['设置', 'gear', 'SETTINGS'] };
+const PAGES = { home: ['工作台', 'home', 'OVERVIEW'], accounts: ['平台账号', 'users', 'ACCOUNTS'], tasks: ['获客任务', 'radar', 'MISSIONS'], schedules: ['定时任务', 'clock', 'SCHEDULE'], leads: ['线索', 'leads', 'LEADS'], inbox: ['私信', 'msg', 'INBOX'], settings: ['设置', 'gear', 'SETTINGS'] };
 function route() {
   const h = location.hash.replace(/^#\/?/, '');
   const [path, qs = ''] = h.split('?');
@@ -1073,18 +1134,23 @@ function render() {
   const q = { ...r.q };
   if (q.new) { delete q.new; delete q.clone; delete q.acc; delete q.pf; delete q.way; delete q.from; }
   if (q.add) { delete q.add; delete q.pf; }
-  delete q.open; delete q.fix; delete q.edit;
+  if (r.page !== 'inbox') delete q.open;
+  delete q.fix; delete q.edit; delete q.set;
   const key = r.page + '/' + (r.id || '') + '?' + JSON.stringify(q);
   if (key !== lastKey) {
     lastKey = key;
     const v = $('#view');
     const keep = v.dataset.page === r.page + (r.id || '') ? v.scrollTop : 0;
-    v.innerHTML = ({ home: viewHome, accounts: viewAccounts, tasks: r.id ? viewTask : viewTasks, schedules: viewSchedules, leads: viewLeads, settings: viewSettings })[r.page](r);
+    if (!(r.page === 'inbox' && v.dataset.page === 'inbox')) v.innerHTML = ({ home: viewHome, accounts: viewAccounts, tasks: r.id ? viewTask : viewTasks, schedules: viewSchedules, leads: viewLeads, inbox: viewInbox, settings: viewSettings })[r.page](r);
+    if ((r.page === 'inbox') !== (v.dataset.page === 'inbox')) { // 私信页先收起任务画面小窗，避免挡住草稿，离开后还原
+      if (r.page === 'inbox') { ui.miniWas = ui.mini.open; ui.mini.open = false; syncMini(); } else if (ui.miniWas) { ui.mini.open = true; ui.miniWas = false; syncMini(); }
+    }
     v.dataset.page = r.page + (r.id || '');
     v.scrollTop = ui.keepScroll ? keep : 0; ui.keepScroll = false;
     afterView(r);
   }
   syncOverlay(r);
+  navBadge();
   chrome();
 }
 /* 弹层：每个弹层都对应网址参数，刷新和前进后退都能还原 */
@@ -1098,6 +1164,7 @@ function syncOverlay(r) {
   else if (r.page === 'accounts' && q.add) k = 'add:' + (q.pf || '');
   else if (r.page === 'accounts' && q.open) k = 'acct:' + q.open;
   else if (r.page === 'schedules' && q.edit) k = 'sched:' + q.edit;
+  else if (r.page === 'inbox' && q.set) k = 'iset:' + (INBOX[q.acc] ? q.acc : ibAccs()[0].id);
   if (k === 'nt') { if (ovKey !== 'nt') closeOv(); ovKey = 'nt'; openNT(q); return; }
   if (k === ovKey) return;
   const scroll = $('#overlay .ov .db')?.scrollTop || 0;
@@ -1108,7 +1175,7 @@ function syncOverlay(r) {
   host.className = 'ov' + (ui.still === k ? ' still' : '');
   host.style.cssText = 'position:absolute;inset:0';
   $('#overlay').append(host);
-  ({ fix: openFix, lead: openLead, add: openAdd, acct: openAcct, sched: openSched })[kind](host, id, q);
+  ({ fix: openFix, lead: openLead, add: openAdd, acct: openAcct, sched: openSched, iset: openInboxSet })[kind](host, id, q);
   if (ui.still === k) { const db = $('.db', host); if (db) db.scrollTop = scroll; }
 }
 function closeOv() {
@@ -1128,6 +1195,7 @@ function closeOverlay() {
   const r = route(), q = { ...r.q };
   if (q.fix) delete q.fix;
   else if (q.add) { delete q.add; delete q.pf; }
+  else if (q.set) delete q.set;
   else { delete q.open; delete q.edit; delete q.from; }
   location.hash = href(r.page, q, r.id);
 }
@@ -1144,6 +1212,7 @@ function afterView(r) {
   if (r.page === 'tasks' && r.id) startRadar(task(r.id));
   else stopRadar();
   if (r.page === 'leads') setupLeadScroll();
+  if (r.page === 'inbox') paintInbox(r);
 }
 
 /* ---------------- 小组件 ---------------- */
@@ -1858,6 +1927,7 @@ function openAcct(host, id) {
       ${ban ? `<div style="margin-bottom:20px">${ban}</div>` : ''}
       <div class="dsec"><h4>账号设置</h4><div class="fr"><label class="f">备注名<input class="input" data-accset="remark" data-id="${id}" value="${esc(a.remark)}" placeholder="例如：主号" maxlength="20"></label><label class="f">每日线索上限<input class="input" type="number" min="1" max="10000" data-accset="cap" data-id="${id}" value="${a.cap}"><small>达到上限后当天的定时任务自动跳过</small></label></div>
         <p class="small faint" style="margin:12px 0 0">浏览器资料单独保存在本机，与其他账号互不影响。最近核验 ${a.verified ? agoText(a.verified) : '—'}。“最近核验”只表示上次成功，不保证现在仍在线。</p></div>
+      ${INBOX[id] ? `<div class="dsec"><h4>私信回复</h4><div class="mrow" data-href="#/inbox?acc=${id}"><div class="mc"><b>${IB_STATE[INBOX[id].state][0]}</b><div class="small muted">${ibTodo(id).length ? `${ibTodo(id).length} 个会话等你处理` : '没有等你处理的会话'}</div></div><button class="btn sm" data-href="#/inbox?acc=${id}&set=1">设置</button></div></div>` : ''}
       <div class="dsec"><h4>绑定的定时任务（${binds.length}）</h4>${binds.map((s) => `<div class="mrow" data-href="#/schedules?edit=${s.id}"><div class="mc"><b>${esc(s.name)}</b><div class="small muted">${ruleText(s.rule)}</div></div><span class="tag ${s.on ? 'ok' : ''}">${s.on ? '启用' : '暂停'}</span></div>`).join('') || '<p class="empty" style="padding:14px">还没有绑定定时任务</p>'}</div>
       <div class="dsec"><h4>最近任务</h4>${recent.map(taskMini).join('') || '<p class="empty" style="padding:14px">还没有任务</p>'}</div>
     </div>
@@ -2438,6 +2508,7 @@ function demoMenu(btn) {
     <button data-act="verify" ${run ? '' : 'disabled'}>${icon('shield', 15)}${run?.verify ? '解除' : '模拟'}平台安全验证${run ? `（#${run.id}）` : ''}</button>
     <button data-act="aiwait" ${run ? '' : 'disabled'}>${icon('wait', 15)}${run?.aiWait ? '解除' : '模拟'}等待 AI 服务${run ? `（#${run.id}）` : ''}</button>
     <button data-act="force-change">${icon('lock', 15)}${ui.forceChange ? '取消：' : ''}下次登录要求设置新密码</button>
+    ${route().page === 'inbox' && route().q.open ? `<hr><button data-act="ib-sim-in">${icon('msg', 15)}客户又发来一条私信</button><button data-act="ib-sim-word">${icon('msg', 15)}客户提到「微信」</button><button data-act="ib-sim-me">${icon('users', 15)}你在手机上回复了客户</button>` : ''}
     <hr><button data-href="#/tasks?new=1&clone=15">${icon('clone', 15)}克隆 #15（自动发私信的任务）</button>
     <button data-href="#/tasks?new=1&pf=kuaishou&way=live">${icon('live', 15)}新建快手直播找客</button>
     <button data-href="#/accounts?add=1">${icon('plus', 15)}添加平台账号（扫码流程）</button>
@@ -2459,6 +2530,7 @@ function act(k, el, e) {
   e.stopPropagation?.();
   const t = el.dataset?.id && task(el.dataset.id);
   const id = el.dataset?.id;
+  if (k.startsWith('ib-')) { ibAct(k, el); return; }
   switch (k) {
     case 'toast': case 'copy': toast(el.dataset.text); break;
     case 'demo-menu': demoMenu(el); break;
@@ -2628,6 +2700,176 @@ function aiAsk(text) {
 }
 document.addEventListener('submit', (e) => { if (e.target.id === 'aiForm') { e.preventDefault(); aiAsk($('#aiIn').value); } });
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-ai]'); if (b) { $('#aiIn').value = b.dataset.ai; aiAsk(b.dataset.ai); } });
+
+/* ---------------- 私信收件箱 ----------------
+   只写草稿，不发送。设置和消息都只保存在本机。 */
+const IB_STATE = { on: ['正在监听', 'ok'], sync: ['正在补查漏掉的消息', 'acc'], busy: ['采集中，结束后自动恢复', 'acc'], off: ['未开启', ''], captcha: ['需要你完成平台验证', 'warn'], relogin: ['需要重新登录', 'bad'] };
+const IB_WORDS = ['电话', '微信', '投诉', '退款', '人工'];
+const ibSet = (o) => ({ mode: 'draft', aud: 'leads', req: '我们做整装和全屋设计，可以先按户型免费出一版平面方案。语气亲切，用「您」称呼，不报具体价格，先问面积和所在城市。', words: [...IB_WORDS], from: '22:00', to: '08:00', state: 'on', unmatched: 0, ...o });
+const INBOX = { a1: ibSet({ unmatched: 2 }), a2: ibSet({ state: 'busy' }), a3: ibSet({ mode: 'off', req: '', state: 'off' }), a4: ibSet({ state: 'captcha' }), a5: ibSet({ mode: 'off', req: '', state: 'relogin' }) };
+const IB_ST = { draft: ['草稿待查看', 'acc', 1], wait: ['等客户说完', ''], gen: ['正在写草稿', ''], manual: ['需要你回复', 'warn', 1], gap: ['可能漏了消息', 'warn', 1], expired: ['消息放久了，请你查看', 'warn', 1], other: ['你已回复，暂停中', ''], quiet: ['不回复时段', ''], done: ['已处理', ''] };
+const IB_DRAFTS = ['您好！可以的，我们先按您家户型免费出一版平面方案。方便说一下房子的面积和所在城市吗？', '您好，这个要看户型和用料。您可以先告诉我面积、几室几厅和所在城市，我帮您整理一份清单。', '可以的，老房翻新我们做过不少。您家大概多少平？有没有想保留的家具或者墙面？'];
+const CONVS = [];
+(() => {
+  const m = (min, text, me, x = {}) => ({ at: ago(min), text, me, ...x });
+  const pool = {}; for (const a of ['a1', 'a2', 'a4']) pool[a] = LEADS.filter((l) => l.acc === a).sort((x, y) => y.at - x.at);
+  const add = (a, st, msgs, x = {}) => { const l = pool[a].shift(); CONVS.push({ id: 'c' + (CONVS.length + 1), acc: a, lead: x.stranger ? null : l, name: x.stranger ? '抖音用户' : l?.nick || '抖音用户', h: l?.h ?? 210, st, msgs, unread: !!IB_ST[st][2], ...x }); };
+  const hi = (min) => m(min, DRAFT_PM, 1, { by: '获客任务发出' });
+  add('a1', 'draft', [hi(190), m(6, '在的，我家 120 平，刚交房'), m(5, '你们全屋方案大概怎么收费？')], { draft: IB_DRAFTS[1] });
+  add('a1', 'wait', [hi(95), m(1, '你好，看到你私信了')], { left: 10 });
+  add('a1', 'manual', [hi(240), m(20, '方便留个电话吗，我让我老公联系你')], { why: '客户提到了「电话」', tip: '你设置了遇到这个词由本人回复。' });
+  add('a1', 'manual', [hi(300), m(26, '', 0, { kind: '图片' })], { why: '客户发来一张图片', tip: '程序不看图片，请到抖音里查看。' });
+  add('a1', 'draft', [hi(420), m(14, '爸妈的老房子想翻新，90 平，能做吗')], { draft: IB_DRAFTS[2] });
+  add('a1', 'other', [hi(600), m(130, '周末能上门量房吗？'), m(118, '可以的，周六上午 10 点您在家吗？', 1, { by: '你在抖音里回复' }), m(40, '在的，到时候联系')], { until: new Date(Date.now() + 22 * 36e5) });
+  add('a1', 'gap', [hi(900), m(210, '你们在杭州有店吗')], { gapAt: 1 });
+  add('a1', 'expired', [hi(1100), m(320, '预算 20 万够吗')]);
+  add('a1', 'manual', [hi(1500), m(400, '最便宜能做到多少？给个最低价')], { why: '写出的草稿里有禁用词「最低价」', tip: '草稿没有保留，这条也不会再写一次。' });
+  const old = ['好的，谢谢', '我先考虑一下', '方案收到了，和家里人商量下', '下个月再联系', '嗯嗯，明白了'];
+  for (let i = 0; i < 26 && pool.a1.length; i++) { const t = 1600 + i * 420; add('a1', 'done', [hi(t + 180), m(t + 20, old[i % old.length]), m(t, '好的，您有需要随时找我。', 1, { by: '你在抖音里回复' })]); }
+  add('a2', 'draft', [hi(200), m(22, '两室一厅能做日式风吗')], { draft: '您好！可以的，两室一厅很适合日式风。方便告诉我房子的面积和所在城市吗？' });
+  add('a2', 'done', [hi(800), m(600, '好的，谢谢')]);
+  add('a4', 'expired', [hi(1800), m(1500, '能发几套案例看看吗')]);
+})();
+const ibAccs = () => ACCOUNTS.filter((a) => a.pf === 'douyin' && INBOX[a.id]);
+const ibTodo = (a) => CONVS.filter((c) => (!a || c.acc === a) && IB_ST[c.st][2]);
+const ibUnread = () => CONVS.filter((c) => c.unread).length;
+const ibLast = (c) => c.msgs.filter((x) => !x.sep).at(-1);
+const ibText = (x) => x.kind ? `［${x.kind}］` : x.text;
+const ibQuiet = (s) => { const n = hm(new Date()); return s.from < s.to ? n >= s.from && n < s.to : n >= s.from || n < s.to; };
+const ibWhen = (d) => { const n = Math.round((dayStart(new Date()) - dayStart(d)) / 864e5); return n === 0 ? hm(d) : n === 1 ? '昨天' : `${d.getMonth() + 1}月${d.getDate()}日`; };
+let ibShown = 14, ibSeenKey = '', ibForm = null;
+function viewInbox() { return `<div class="ib-top" id="ibTop"></div><section class="card ib" id="ibBox" aria-label="私信"></section>`; }
+function paintInbox(r) {
+  const list = ibAccs(), a = list.find((x) => x.id === r.q.acc) || list[0]; if (!a) return;
+  const s = INBOX[a.id], view = r.q.view || '', all = CONVS.filter((c) => c.acc === a.id).sort((x, y) => ibLast(y).at - ibLast(x).at);
+  const rows = all.filter((c) => view === 'todo' ? IB_ST[c.st][2] : view === 'draft' ? c.st === 'draft' : true);
+  const c = all.find((x) => x.id === r.q.open);
+  if (c?.unread) { c.unread = false; navBadge(); }
+  $('#ibTop').innerHTML = `${list.map((x) => { const st = IB_STATE[INBOX[x.id].state], n = ibTodo(x.id).length; return `<button class="ib-acc" aria-pressed="${x === a}" data-href="${href('inbox', { acc: x.id })}">${avatar(x)}<span><b>${esc(x.name)}</b><small class="${st[1]}"><i></i>${st[0]}</small></span>${n ? `<span class="n" title="${n} 个会话等你处理">${n}</span>` : ''}</button>`; }).join('')}
+    <span class="grow"></span><span class="small faint ib-hint">目前只支持抖音，只写草稿，不会自动发送</span><button class="btn sm" data-act="ib-set">${icon('gear', 15)}回复设置</button>`;
+  const key = a.id + view; if (key !== ibSeenKey) { ibSeenKey = key; ibShown = 14; }
+  if (!all.length) { $('#ibBox').style.display = 'flex'; $('#ibBox').innerHTML = ibIntro(a, s); return; }
+  $('#ibBox').style.display = '';
+  const oldTop = $('.ib-list')?.dataset.k === key ? $('.ib-list').scrollTop : 0;
+  const note = s.state === 'captcha' ? ['warn', 'shield', '平台要求验证，私信监听已停止。完成验证后会自动恢复。', `<button class="btn sm warn" data-act="fix" data-id="${a.id}">去验证</button>`] : s.state === 'off' ? ['', 'msg', '私信监听已关闭。以前的会话仍可查看。', `<button class="btn sm" data-act="ib-set">开启</button>`] : s.unmatched ? ['', 'users', `有 ${s.unmatched} 条私信暂时无法确认是不是获客客户，没有保存内容。请到抖音里查看。`, ''] : null;
+  $('#ibBox').innerHTML = `<div class="ib-col"><div class="ib-f"><div class="seg" role="group" aria-label="筛选会话">${[['', '全部', all.length], ['todo', '等你处理', all.filter((x) => IB_ST[x.st][2]).length], ['draft', '有草稿', all.filter((x) => x.st === 'draft').length]].map(([k, t, n]) => `<button data-setq='{"view":"${k}"}' aria-pressed="${view === k}">${t} ${n}</button>`).join('')}</div></div>
+    <div class="ib-list" data-k="${key}">${rows.slice(0, ibShown).map((x) => ibRow(x, x === c)).join('') || '<p class="empty">这里没有会话</p>'}</div>
+    ${note ? `<div class="banner ${note[0]}" style="margin:8px 10px 10px;padding:10px 12px;font-size:12.5px">${icon(note[1], 16)}<p>${note[2]}</p>${note[3]}</div>` : ''}</div>
+    <div class="ib-col"${c ? '' : ' style="grid-column:2/-1"'}>${c ? ibThread(c) : `<div class="ib-blank">${icon('msg', 34)}<h2>${ibTodo(a.id).length ? `${ibTodo(a.id).length} 个会话等你处理` : '没有需要处理的会话'}</h2><p>客户发来私信后，程序会等客户说完再写草稿。选择左侧会话查看。</p></div>`}</div>
+    ${c ? `<div class="ib-col ib-side">${ibInfo(c)}</div>` : ''}`;
+  const box = $('.ib-list'); box.scrollTop = oldTop;
+  box.onscroll = () => { if (ibShown < rows.length && box.scrollTop + box.clientHeight > box.scrollHeight - 120) { const from = ibShown; ibShown += 14; box.insertAdjacentHTML('beforeend', rows.slice(from, ibShown).map((x) => ibRow(x, x === c)).join('')); } };
+  const log = $('.ib-log'); if (log) log.scrollTop = log.scrollHeight;
+}
+function navBadge() { const n = ibUnread(), b = $('#nav [data-href="#/inbox"]'); if (!b) return; $('.cnt', b)?.remove(); if (n) b.insertAdjacentHTML('beforeend', `<span class="cnt">${n}</span>`); b.title = n ? `${n} 个会话有新情况` : '私信'; }
+function ibRow(c, on) {
+  const l = ibLast(c), [t, cls] = IB_ST[c.st];
+  return `<button class="ib-row" data-act="ib-open" data-id="${c.id}" ${on ? 'aria-current="true"' : ''}><span class="av" style="--h:${c.h}">${esc(c.name[0])}</span>${c.unread ? '<i class="new" title="有新情况"></i>' : ''}<span class="nm ell">${esc(c.name)}</span><time>${ibWhen(l.at)}</time><span class="tx ell">${l.me ? '我：' : ''}${esc(ibText(l))}</span>${c.st === 'done' ? '' : `<span class="ibs ${cls}">${c.st === 'gen' ? '<span class="spinner" style="width:11px;height:11px"></span>' : ''}<span class="ell">${c.st === 'manual' ? esc(c.why) : t}</span></span>`}</button>`;
+}
+function ibThread(c) {
+  let day = '';
+  const body = c.msgs.map((x, i) => {
+    if (x.sep) return `<div class="ib-sep">${esc(x.sep)}</div>`;
+    const d = ibWhen(x.at).includes(':') ? '今天' : ibWhen(x.at), h = d !== day ? `<div class="ib-sep">${day = d}</div>` : '';
+    const g = c.st === 'gap' && c.gapAt === i ? '<div class="ib-sep warn">这里可能有漏掉的消息，请到抖音里核对</div>' : '';
+    return `${h}${g}<div class="ib-m ${x.me ? 'me' : ''} ${x.kind ? 'nt' : ''}"><p>${esc(ibText(x))}</p><small>${hm(x.at)}${x.me ? ` · ${x.by}` : ''}</small></div>`;
+  }).join('');
+  return `<header class="ib-h"><span class="av" style="--h:${c.h}">${esc(c.name[0])}</span><div style="flex:1;min-width:0"><b class="ell" style="display:block">${esc(c.name)}</b><span class="small muted ell" style="display:block">${c.lead ? esc(c.lead.need) : '不在获客记录里'}</span></div>${c.lead ? `<button class="btn sm quiet" data-href="#/leads?view=list&open=${c.lead.id}">查看线索</button>` : ''}</header>
+    <div class="ib-log" tabindex="0" aria-label="聊天记录">${body}</div><div id="ibDock" aria-live="polite">${ibDock(c)}</div>`;
+}
+function ibDock(c) {
+  const box = (cls, ic, hd, why, extra = '', bt = '') => `<div class="ib-dock ${cls}"><div class="hd">${ic === 'spin' ? '<span class="spinner"></span>' : icon(ic, 17)}${hd}</div>${extra}${why ? `<p class="why">${why}</p>` : ''}${bt ? `<div class="bt">${bt}</div>` : ''}</div>`;
+  const resume = `<button class="btn sm" data-act="ib-resume" data-id="${c.id}">恢复写草稿</button>`, take = `<button class="btn sm quiet" data-act="ib-take" data-id="${c.id}">我来回复</button>`;
+  const later = '恢复后只处理之后收到的新消息。';
+  switch (c.st) {
+    case 'draft': return box('acc', 'spark', '草稿写好了', '还没有发送。复制后到抖音里发给客户；程序看到你的回复后，会暂停这个会话 24 小时。', `<p class="dt">${esc(c.draft)}</p>`, `<button class="btn sm primary" data-act="ib-copy" data-id="${c.id}">${icon('copy', 14)}复制草稿</button><button class="btn sm" data-act="ib-drop" data-id="${c.id}">不用这条</button>${take}`);
+    case 'wait': return box('', 'wait', `等客户说完，约 <span id="ibLeft">${c.left}</span> 秒后写草稿`, '客户继续发消息时会再等一会儿，把几条消息合在一起回复。', '', take);
+    case 'gen': return box('', 'spin', '正在写草稿…', '');
+    case 'manual': return box('warn', 'alert', esc(c.why), `${esc(c.tip)}这个会话已停止写草稿。${later}`, '', resume);
+    case 'gap': return box('warn', 'alert', '可能有漏掉的消息', `监听中断时没能补齐聊天记录。请先到抖音里核对，再决定是否恢复。${later}`, '', resume);
+    case 'expired': return box('warn', 'clock', '这条消息已超过 30 分钟', '放久的消息不再自动写草稿，避免回复不合时宜。请到抖音里查看。客户再发消息时会照常处理。', '', take);
+    case 'other': return box('', 'users', '检测到你已回复', `这个会话暂停写草稿，到${when(c.until)}自动恢复，也可以现在恢复。${later}`, '', resume);
+    case 'quiet': return box('', 'clock', '现在是不回复的时段', `消息已记录。${INBOX[c.acc].to} 之后，只为 30 分钟内的消息写草稿。`, '', take);
+    default: return box('', 'check', c.note || '没有待处理的消息', '客户再发消息时会重新写草稿。', '', take);
+  }
+}
+function ibInfo(c) {
+  const l = c.lead, a = acc(c.acc);
+  return `<div class="ib-info"><div class="dsec"><h4>客户</h4>${l ? `<dl><dt>需求</dt><dd>${esc(l.need)}</dd><dt>匹配分</dt><dd>${l.score ?? '未评分'}</dd><dt>意向</dt><dd>${l.intent}</dd><dt>来自</dt><dd><a class="link" href="#/tasks/${l.task}">任务 #${l.task}</a></dd><dt>获客时间</dt><dd>${fmt(l.at)}</dd></dl>` : '<p class="small muted" style="margin:0">不在获客记录里，因此没有需求和评分。</p>'}</div>
+    ${l ? `<div class="dsec"><h4>原评论</h4><p style="margin:0;font-size:13px">${markText(l.text, l.hits)}</p><p class="small faint" style="margin:6px 0 0">${esc(l.work.title)}</p></div>` : ''}
+    <div class="dsec"><h4>处理方式</h4><dl><dt>平台账号</dt><dd>${esc(a.name)}</dd><dt>回复对象</dt><dd>${INBOX[c.acc].aud === 'leads' ? '只回复获客记录里的客户' : '回复所有私信'}</dd><dt>不回复</dt><dd>${INBOX[c.acc].from}～${INBOX[c.acc].to}</dd></dl></div>
+    <p class="small faint" style="margin:0">聊天内容只保存在这台电脑，不上传到管理后台。写草稿时，最近的聊天文字会发给 AI，不包含昵称和账号。</p></div>`;
+}
+function ibIntro(a, s) {
+  if (s.state === 'relogin') return `<div class="ib-blank">${icon('alert', 34)}<h2>先重新登录「${esc(a.name)}」</h2><p>平台登录已失效，登录后才能开启私信监听。</p><button class="btn warn" data-act="fix" data-id="${a.id}">重新登录</button></div>`;
+  if (s.state !== 'off') return `<div class="ib-blank">${icon('msg', 34)}<h2>正在等客户发来私信</h2><p>${s.aud === 'leads' ? '只处理获客记录里的客户。' : '会处理所有私信。'}开启之前的消息不会处理。</p></div>`;
+  return `<div class="ib-blank">${icon('msg', 34)}<h2>让程序帮你看私信、写草稿</h2><p>「${esc(a.name)}」收到客户私信后，程序按你的要求写好草稿，由你决定是否使用。开启之前的消息不会处理。</p><button class="btn primary" data-act="ib-set">设置并开启</button></div>`;
+}
+/* 设置抽屉：#/inbox?acc=a1&set=1 */
+function openInboxSet(host, id) {
+  const a = acc(id); if (!ibForm || ibForm.id !== id) ibForm = { id, ...INBOX[id], words: [...INBOX[id].words], err: '' };
+  const f = ibForm, opt = (n, v, t, d) => `<label class="ib-opt"><input type="radio" name="ib-${n}" data-ib="${n}" value="${v}" ${f[n] === v ? 'checked' : ''}><b style="font-size:13.5px">${t}</b><small>${d}</small></label>`;
+  host.innerHTML = `<div class="scrim" data-act="close-ov"></div><aside class="drawer" role="dialog" aria-modal="true" aria-label="私信回复设置"><header>${avatar(a, 'lg')}<div style="flex:1;min-width:0"><b style="font-size:17px">私信回复设置</b><div class="small muted">${esc(a.name)} · 只对这个账号生效</div></div><button class="icon-btn" data-act="close-ov" aria-label="关闭">${icon('x')}</button></header>
+    <div class="db">
+      <div class="dsec"><h4>处理方式</h4>${opt('mode', 'off', '关闭', '不监听私信')}${opt('mode', 'draft', '只写草稿', '写好后等你查看，程序不会发送')}</div>
+      <div class="dsec"><h4>回复谁</h4>${opt('aud', 'leads', '只回复获客记录里的客户', '其他人的私信不保存，也不发给 AI')}${opt('aud', 'all', '回复所有私信', '包括朋友和同行发来的私信')}</div>
+      <div class="dsec"><h4>回复要求</h4><label class="f"><textarea class="textarea" data-ib="req" rows="5" maxlength="1000" placeholder="例如：我们做整装和全屋设计，先问面积和所在城市，不报具体价格。">${esc(f.req)}</textarea><small>写清业务和语气，AI 按这里的要求写草稿。<span id="ibCnt">${f.req.length}</span>/1000</small></label></div>
+      <div class="dsec"><h4>遇到这些词由我回复</h4><div class="ib-words">${f.words.map((w, i) => `<span class="tag">${esc(w)}<button data-act="ib-word-rm" data-i="${i}" aria-label="删除「${esc(w)}」">${icon('x', 12)}</button></span>`).join('')}<input id="ibWord" maxlength="40" placeholder="输入后按回车添加" aria-label="添加词"></div><p class="small faint" style="margin:6px 0 0">客户提到其中任何一个，就不写草稿，提醒你处理。最多 50 个。</p></div>
+      <div class="dsec"><h4>不回复的时段</h4><div class="fr"><label class="f">开始<input class="input" type="time" data-ib="from" value="${f.from}"></label><label class="f">结束<input class="input" type="time" data-ib="to" value="${f.to}"></label></div><p class="small faint" style="margin:6px 0 0">这段时间照常记录消息，不写草稿。按北京时间。</p></div>
+    </div><footer><p class="ferr" id="ibErr" role="alert" style="flex:1;margin:0">${esc(f.err)}</p><button class="btn" data-act="close-ov">取消</button><button class="btn primary" data-act="ib-save">${f.mode === 'draft' && INBOX[id].mode === 'off' ? '保存并开启' : '保存'}</button></footer></aside>`;
+}
+function ibRepaint() { if (route().page === 'inbox') paintInbox(route()); navBadge(); }
+function ibReceive(c, text) { // 客户发来新消息：旧草稿作废，重新等待
+  c.msgs.push({ at: new Date(), text }); const s = INBOX[c.acc];
+  if (['manual', 'other', 'gap'].includes(c.st)) { ibRepaint(); return; }
+  const w = s.words.find((x) => text.includes(x));
+  if (w) Object.assign(c, { st: 'manual', why: `客户提到了「${w}」`, tip: '你设置了遇到这个词由本人回复。' });
+  else if (ibQuiet(s)) c.st = 'quiet';
+  else { c.left = c.st === 'wait' ? Math.max(c.left, 6) : 10; c.st = 'wait'; }
+  c.draft = ''; ibRepaint();
+}
+setInterval(() => { // 只推进正在查看的账号
+  const r = route(); if (r.page !== 'inbox' || !ui.authed) return;
+  const id = r.q.acc || ibAccs()[0]?.id; if (INBOX[id]?.state !== 'on') return;
+  for (const c of CONVS.filter((x) => x.acc === id)) {
+    if (c.st === 'wait' && --c.left <= 0) { c.st = 'gen'; c.left = 3; ibRepaint(); }
+    else if (c.st === 'wait') { const el = $('#ibLeft'); if (el && r.q.open === c.id) el.textContent = c.left; }
+    else if (c.st === 'gen' && --c.left <= 0) { c.st = 'draft'; c.draft = IB_DRAFTS[0]; c.unread = r.q.open !== c.id; ibRepaint(); }
+  }
+}, 1000);
+function ibAct(k, el) {
+  const c = CONVS.find((x) => x.id === el.dataset?.id), r = route(), cur = r.q.acc || ibAccs()[0].id;
+  switch (k) {
+    case 'ib-open': setQ({ acc: cur, open: c.id }); break;
+    case 'ib-set': ibForm = null; setQ({ acc: cur, set: 1 }); break;
+    case 'ib-copy': (navigator.clipboard?.writeText(c.draft) ?? Promise.reject()).then(() => toast('草稿已复制，请到抖音里发给客户'), () => toast('没有复制成功，请手动选中文字复制', 'warn')); break;
+    case 'ib-drop': Object.assign(c, { st: 'done', draft: '', note: '这条草稿不用了' }); ibRepaint(); break;
+    case 'ib-take': Object.assign(c, { st: 'manual', draft: '', why: '你选择了自己回复', tip: '' }); ibRepaint(); break;
+    case 'ib-resume': c.msgs.push({ sep: '已恢复写草稿，之前的消息不再处理' }); Object.assign(c, { st: 'done', note: '已恢复，等客户的新消息', draft: '' }); ibRepaint(); break;
+    case 'ib-word-rm': ibForm.words.splice(+el.dataset.i, 1); refresh(); break;
+    case 'ib-save': {
+      const f = ibForm, s = INBOX[f.id], was = s.mode;
+      f.err = f.mode === 'draft' && !f.req.trim() ? '请先填写回复要求，再开启。' : !f.from || !f.to || f.from === f.to ? '开始和结束时间不能相同。' : '';
+      if (f.err) { $('#ibErr').textContent = f.err; if (!f.req.trim()) $('[data-ib="req"]').focus(); break; }
+      Object.assign(s, { mode: f.mode, aud: f.aud, req: f.req.trim(), words: f.words, from: f.from, to: f.to });
+      if (f.mode === 'off') s.state = 'off';
+      else if (was === 'off') { s.state = 'sync'; setTimeout(() => { s.state = 'on'; ibRepaint(); }, 2200); }
+      for (const x of CONVS) if (x.acc === f.id && x.st === 'draft') Object.assign(x, { st: 'done', draft: '', note: '设置已修改，之前的草稿已作废' });
+      ibForm = null; closeOverlay(); lastKey = ''; toast(f.mode === 'off' ? '已关闭私信监听' : was === 'off' ? '已开启，只处理之后收到的消息' : '回复设置已保存'); break;
+    }
+    case 'ib-sim-in': case 'ib-sim-word': case 'ib-sim-me': {
+      const x = CONVS.find((v) => v.id === r.q.open); $('#demoPop')?.remove(); if (!x) break;
+      if (k === 'ib-sim-me') { x.msgs.push({ at: new Date(), text: '您好，稍后我给您发方案。', me: 1, by: '你在抖音里回复' }); Object.assign(x, { st: 'other', draft: '', until: new Date(Date.now() + 864e5) }); ibRepaint(); }
+      else ibReceive(x, k === 'ib-sim-word' ? '能加个微信聊吗' : '对了，我们在杭州，三室两厅'); break;
+    }
+  }
+}
+document.addEventListener('input', (e) => { const k = e.target.dataset?.ib; if (k && ibForm) { ibForm[k] = e.target.value; if (k === 'req') $('#ibCnt').textContent = e.target.value.length; if (k === 'mode') $('[data-act="ib-save"]').textContent = e.target.value === 'draft' && INBOX[ibForm.id].mode === 'off' ? '保存并开启' : '保存'; } });
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'ibWord' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); const v = e.target.value.trim(); if (v && !ibForm.words.includes(v) && ibForm.words.length < 50) { ibForm.words.push(v); refresh(); $('#ibWord').focus(); } return; }
+  const row = e.target.closest?.('.ib-row');
+  if (row && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); (e.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling)?.focus?.(); }
+});
 
 /* 软件登录 */
 function showSignin(on) {
