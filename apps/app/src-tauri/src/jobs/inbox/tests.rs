@@ -21,6 +21,23 @@ fn inbox_db() -> Connection {
 }
 
 #[test]
+fn a3_draft_settings_change_clears_private_draft() {
+    let db = inbox_db();
+    let mut settings = Settings::default();
+    settings.mode = "draft".into();
+    settings.requirements = "reply".into();
+    save_settings(&db, SERVER, &settings, 1).unwrap();
+    db.execute("INSERT INTO inbox_drafts(account,conversation,last_server_id,version,state,body)
+        VALUES(?,'chat','1',1,'pending','draft')", [SERVER]).unwrap();
+    settings.requirements = "new requirement".into();
+    save_settings(&db, SERVER, &settings, 2).unwrap();
+    let draft: (String, Option<String>, Option<String>) = db.query_row(
+        "SELECT state,body,reason FROM inbox_drafts", [], |row| row.try_into(),
+    ).unwrap();
+    assert_eq!(draft, ("obsolete".into(), None, Some("settings_changed".into())));
+}
+
+#[test]
 fn inbox_same_account_yields_without_holding_the_registry_lock_and_can_resume() {
     let listeners = Listeners::default();
     let running = listeners.register(LOCAL).unwrap();

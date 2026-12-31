@@ -13,7 +13,7 @@ export type Outbound = {conversationId: string; peer: string; clientId: string; 
 
 const waitMs = 15_000;
 const waitMax = 128;
-const maxAge = 30 * 60_000;
+export const inboxMaxAge = 30 * 60_000;
 const maxClockSkew = 5 * 60_000;
 const day = 24 * 60 * 60_000;
 
@@ -38,7 +38,7 @@ export class InboxStore {
   private readonly resumedAt: number;
   private readonly customers: boolean;
   private readonly humanWords: string[];
-  private readonly version: number;
+  readonly version: number;
   private recovering = true;
 
   constructor(private readonly db: DatabaseSync, private readonly account: string,
@@ -63,7 +63,8 @@ export class InboxStore {
     this.transaction(() => {
       const gap = this.db.prepare('UPDATE inbox_conversations SET gap=1,version=version+1 WHERE account=? AND conversation=? AND gap=0');
       for (const conversation of Object.keys(checkpoints)) {
-        if (result.coverage[conversation] !== true) gap.run(this.account, conversation);
+        if (result.coverage[conversation] !== true && gap.run(this.account, conversation).changes)
+          this.obsolete(conversation,'history_gap');
       }
       this.db.prepare(`UPDATE inbox_conversations SET checkpoint=coalesce(candidate,checkpoint),
         checkpoint_at=coalesce(candidate_at,checkpoint_at),candidate=NULL,candidate_at=NULL
@@ -76,6 +77,30 @@ export class InboxStore {
   checkSettings() {
     const row = this.db.prepare('SELECT version FROM inbox_settings WHERE account=?').get(this.account);
     if (row?.version !== this.version) throw Error('settings_changed');
+  }
+
+  duringListening<Result>(effect: () => Result): Result | undefined {
+    if (this.recovering) return;
+    return this.transaction(() => {
+      const row = this.db.prepare('SELECT status FROM inbox_settings WHERE account=?').get(this.account);
+      if (row?.status === 'listening') return effect();
+    });
+  }
+
+  allowsReply(peer: string, secUid: string) {
+    if (this.conflictedUids.has(peer) || this.conflictedSec.has(secUid) ||
+        (this.uidToSec.has(peer) && this.uidToSec.get(peer) !== secUid) ||
+        (this.secToUid.has(secUid) && this.secToUid.get(secUid) !== peer)) return false;
+    return !this.customers || this.leadEvidence(secUid,peer,null).found;
+  }
+
+  needsHuman(text: string) {
+    return containsKeyword(text,this.humanWords);
+  }
+
+  obsolete(conversation: string, reason: string) {
+    this.db.prepare("UPDATE inbox_drafts SET state='obsolete',body=NULL,reason=? WHERE account=? AND conversation=? AND state<>'obsolete'")
+      .run(reason,this.account,conversation);
   }
 
   heartbeat() {
@@ -171,22 +196,26 @@ export class InboxStore {
       if (evidence?.conflict || (this.customers && !evidence?.found)) return;
       if (this.db.prepare(`SELECT 1 FROM inbox_conversations WHERE account=? AND ((peer=? AND sec_uid<>?) OR (sec_uid=? AND peer<>?)) LIMIT 1`)
           .get(this.account,message.peer,secUid,secUid,message.peer)) return;
-      const conversation = this.db.prepare('SELECT checkpoint_at,candidate_at FROM inbox_conversations WHERE account=? AND conversation=?').get(...key);
+      const conversation = this.db.prepare(`SELECT checkpoint_at,candidate_at,manual,wait_started_at,wait_until,wait_server_id,resumed_at
+        FROM inbox_conversations WHERE account=? AND conversation=?`).get(...key);
       const parsed = message.timestamp ? Date.parse(message.timestamp) : NaN;
       const at = Number.isFinite(parsed) ? parsed : null;
       const checkpointAt = (message.historical ? conversation?.checkpoint_at :
         conversation?.candidate_at ?? conversation?.checkpoint_at) as number | null | undefined;
       const now = this.now();
       const beforeActivation = at !== null && at < this.activatedAt;
-      const baseline = !this.resumedAt && beforeActivation;
+      const beforeResume = Number(conversation?.resumed_at ?? 0) > 0 &&
+        (at === null ? !!message.historical : at <= Number(conversation?.resumed_at));
+      const baseline = beforeResume || (!this.resumedAt && beforeActivation);
       const timeConflict = at !== null && at > now + maxClockSkew;
-      const stale = at === null || timeConflict || now-at > maxAge ||
-        (this.resumedAt > 0 && at < this.resumedAt) || (checkpointAt != null && at < checkpointAt);
+      const stale = at === null || timeConflict || now-at > inboxMaxAge ||
+        (message.historical && this.resumedAt > 0 && at < this.resumedAt) || (checkpointAt != null && at < checkpointAt);
       const program = ownReceipt || evidence?.program;
-      const other = message.direction === 'out' && !program && !beforeActivation && !timeConflict &&
+      const other = message.direction === 'out' && !program && !beforeActivation && !beforeResume && !timeConflict &&
         !(message.historical && at !== null && at < this.resumedAt);
-      const human = !baseline && message.direction === 'in' && (message.type !== 'text' ||
-        containsKeyword(message.text, this.humanWords));
+      const human = !baseline && message.direction === 'in' && (message.type !== 'text' || this.needsHuman(message.text));
+      const olderHistory = !!message.historical && at !== null &&
+        at < Math.max(Number(conversation?.checkpoint_at ?? 0),Number(conversation?.candidate_at ?? 0)) && !human && !other;
       const disposition = program ? 'program' : other ? 'other_reply' : baseline ? 'baseline' :
         (human || stale || message.direction === 'out') ? 'manual' : 'new';
       this.db.prepare(`INSERT OR IGNORE INTO inbox_conversations(account,conversation,peer,sec_uid) VALUES(?,?,?,?)`)
@@ -195,25 +224,47 @@ export class InboxStore {
         VALUES(?,?,?,?,?,?,?,?)`).run(...key,message.serverId,message.direction,message.kind ?? message.type,at,
           message.type === 'text' ? message.text : null,disposition);
       const position = this.recovering ? 'candidate' : 'checkpoint';
+      const review = !baseline && !olderHistory && message.direction === 'in' && disposition === 'manual' ?
+        human ? (message.type === 'text' ? 'human_keyword' : 'unsupported_message') :
+          at === null || timeConflict ? 'unverified_time' : now-at > inboxMaxAge ? 'expired' : 'out_of_order' : null;
       this.db.prepare(`UPDATE inbox_conversations SET
         ${position}=CASE WHEN ?1>max(coalesce(checkpoint_at,0),coalesce(candidate_at,0)) THEN ?2 ELSE ${position} END,
         ${position}_at=CASE WHEN ?1>max(coalesce(checkpoint_at,0),coalesce(candidate_at,0)) THEN ?1 ELSE ${position}_at END,
         manual=max(manual,?3),other_until=CASE WHEN ?4 IS NULL THEN other_until ELSE max(coalesce(other_until,0),?4) END,
-        version=version+1 WHERE account=?5 AND conversation=?6`)
-        .run(timeConflict ? null : at,message.serverId,Number(human),other ? (at ?? receivedAt)+day : null,...key);
-      if (other) this.db.prepare("UPDATE inbox_drafts SET state='obsolete',body=NULL,reason='other_reply' WHERE account=? AND conversation=? AND state<>'obsolete'").run(...key);
+        manual_reason=CASE WHEN manual=1 THEN manual_reason WHEN ?5 IS NOT NULL THEN ?5
+          WHEN ?6 THEN NULL ELSE manual_reason END,
+        version=version+1 WHERE account=?7 AND conversation=?8`)
+        .run(timeConflict ? null : at,message.serverId,Number(human),other ? (at ?? receivedAt)+day : null,
+          review,Number(disposition === 'new' && !olderHistory),...key);
+      if (baseline || olderHistory || (message.direction === 'out' && !other && at !== null && checkpointAt != null && at < checkpointAt)) return;
+      const attempted = conversation?.wait_server_id != null && this.db.prepare(`SELECT 1 FROM inbox_drafts
+        WHERE account=? AND conversation=? AND last_server_id=? LIMIT 1`).get(...key,conversation.wait_server_id);
+      this.obsolete(message.conversationId,other ? 'other_reply' : 'new_message');
+      if (disposition === 'new' && !conversation?.manual) {
+        const priorStart = Number(conversation?.wait_started_at ?? 0);
+        const priorEnd = Number(conversation?.wait_until ?? 0);
+        const burst = !attempted && priorStart > 0 && (receivedAt < priorEnd || priorEnd === priorStart + 60_000);
+        const start = burst ? priorStart : receivedAt;
+        const end = burst ? Math.min(start + 60_000, Math.max(start,receivedAt) + 6000) : start + 10_000;
+        this.db.prepare(`UPDATE inbox_conversations SET wait_started_at=?,wait_until=?,wait_server_id=?,wait_expires_at=?
+          WHERE account=? AND conversation=?`).run(start,end,message.serverId,at!+inboxMaxAge,...key);
+      } else {
+        this.db.prepare(`UPDATE inbox_conversations SET wait_started_at=NULL,wait_until=NULL,wait_server_id=NULL,wait_expires_at=NULL
+          WHERE account=? AND conversation=?`).run(...key);
+      }
     });
     return true;
   }
 
-  private transaction(effect: () => void) {
+  private transaction<Result>(effect: () => Result): Result {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.authorized();
       this.checkSettings();
-      effect();
+      const result = effect();
       this.authorized();
       this.db.exec('COMMIT');
+      return result;
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;

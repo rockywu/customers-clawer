@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { BrowserContext } from 'playwright';
 import { launchProfile } from './chrome-profile.js';
+import { InboxDrafts } from './inbox-drafts.js';
 import { InboxLease } from './inbox-lease.js';
 import { InboxStore, type InboxHistory, type InboxMessage } from './inbox-store.js';
 import { loadProgram, type Program } from './program.js';
@@ -46,6 +47,7 @@ export async function runInbox(directory: string, local: string, account: string
   let guard: PlatformRiskGuard | undefined;
   let chat: Chat | undefined;
   let db: DatabaseSync | undefined;
+  let processing: Promise<void> | undefined;
   const close = () => context && (closing ??= context.close());
   const stop = (reason: string) => {
     controller.abort(Error(reason));
@@ -172,6 +174,20 @@ export async function runInbox(directory: string, local: string, account: string
     checkAccount();
     store.history(history,positions);
     emit('listening');
+    const drafts = new InboxDrafts(db,account,store);
+    processing = (async () => {
+      while (!signal.aborted) {
+        await drafts.tick(signal,async () => {
+          await checkIdentity();
+          checkAccount();
+          await guard!.check();
+          await listener.verifyHealth();
+        });
+        await delay(1000,undefined,{signal});
+      }
+    })().catch(error => {
+      if (!signal.aborted) stop(error instanceof Error ? error.message : 'interrupted');
+    });
     while (true) {
       await checkIdentity();
       checkAccount();
@@ -192,7 +208,7 @@ export async function runInbox(directory: string, local: string, account: string
     clearTimeout(timer);
     controller.abort();
     let clean = true;
-    for (const cleanup of [close, () => chat?.stop(), () => guard?.dispose(), () => db?.close()]) {
+    for (const cleanup of [close, () => processing, () => chat?.stop(), () => guard?.dispose(), () => db?.close()]) {
       try { await cleanup(); }
       catch { clean = false; }
     }

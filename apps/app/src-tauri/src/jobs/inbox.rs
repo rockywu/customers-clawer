@@ -1,4 +1,5 @@
 mod process;
+pub(crate) mod conversations;
 
 use super::{open, runner, scalar, Workers, LOCK, STORAGE};
 use crate::{
@@ -17,6 +18,19 @@ use std::{
 use tauri::{AppHandle, Manager, State};
 
 const ACCOUNT: &str = "仅支持已核验、未移除且已同步的抖音账号。";
+
+pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
+    let tx = rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Immediate).map_err(|_| STORAGE)?;
+    tx.execute_batch(include_str!("../../../runner/inbox-schema.sql")).map_err(|_| STORAGE)?;
+    super::add_columns(&tx, "inbox_conversations", &[
+        ("wait_server_id", "TEXT"), ("wait_expires_at", "INTEGER"), ("resumed_at", "INTEGER NOT NULL DEFAULT 0"),
+    ]).map_err(|_| STORAGE)?;
+    super::add_columns(&tx, "inbox_drafts", &[
+        ("request_digest", "TEXT"), ("settings_version", "INTEGER"), ("keyword_version", "TEXT"),
+        ("retry_at", "INTEGER NOT NULL DEFAULT 0"), ("expires_at", "INTEGER"),
+    ]).map_err(|_| STORAGE)?;
+    tx.commit().map_err(|_| STORAGE.into())
+}
 pub(crate) const HANDOFF_TIMEOUT: &str =
     "监听未在限时内退出并释放 Chrome 资料目录，未启动新的浏览器。请稍后重试。";
 pub(crate) const STOP_WAIT: Duration = Duration::from_secs(18);
@@ -167,6 +181,14 @@ fn save_settings(
             WHEN paused_revision IS NOT NULL THEN 'account_paused' ELSE excluded.status END",
         params![account, raw, activation, if started { now } else { 0 },
             if settings.mode == "off" { "off" } else { "waiting" }, started]).map_err(|_| STORAGE)?;
+    tx.execute("UPDATE inbox_drafts SET state='obsolete',body=NULL,reason='settings_changed'
+        WHERE account=? AND state<>'obsolete'", [account]).map_err(|_| STORAGE)?;
+    tx.execute("UPDATE inbox_conversations SET version=version+1,
+        wait_started_at=CASE WHEN ?2 THEN NULL ELSE wait_started_at END,
+        wait_until=CASE WHEN ?2 THEN NULL ELSE wait_until END,
+        wait_server_id=CASE WHEN ?2 THEN NULL ELSE wait_server_id END,
+        wait_expires_at=CASE WHEN ?2 THEN NULL ELSE wait_expires_at END WHERE account=?1",
+        params![account, started || settings.mode == "off"]).map_err(|_| STORAGE)?;
     tx.commit().map_err(|_| STORAGE)?;
     Ok(true)
 }
@@ -217,7 +239,7 @@ pub(crate) fn snapshot(
     supported: bool,
     now: i64,
 ) -> Result<Value, String> {
-    let empty = || json!({"status":"off","history":null,"unmatched":0,"manual":0,"gaps":0});
+    let empty = || json!({"status":"off","history":null,"unmatched":0,"manual":0,"gaps":0,"pendingDrafts":0});
     if !supported || !hex(local, 32) {
         return Ok(empty());
     }
@@ -243,12 +265,13 @@ pub(crate) fn snapshot(
     };
     let (manual, gaps): (i64, i64) = db
         .query_row(
-            "SELECT count(*) FILTER (WHERE manual=1 OR other_until>?2),
+            "SELECT count(*) FILTER (WHERE manual=1 OR manual_reason IS NOT NULL OR other_until>?2),
         count(*) FILTER (WHERE gap=1) FROM inbox_conversations WHERE account=?1",
             params![policy.id, now],
             |row| row.try_into(),
         )
         .map_err(|_| STORAGE)?;
+    let pending = conversations::pending_count(db, &policy.id, now)?;
     let status = Status::parse(&status).unwrap_or(Status::Interrupted).code();
     let history = history.filter(|value| {
         matches!(
@@ -256,7 +279,7 @@ pub(crate) fn snapshot(
             "complete" | "partial" | "unavailable" | "failed"
         )
     });
-    Ok(json!({"status":status,"history":history,"unmatched":unmatched,"manual":manual,"gaps":gaps}))
+    Ok(json!({"status":status,"history":history,"unmatched":unmatched,"manual":manual,"gaps":gaps,"pendingDrafts":pending}))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

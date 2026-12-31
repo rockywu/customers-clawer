@@ -3,6 +3,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 
 const STORE: &str = "无法读取或保存关键词设置，请稍后重试。";
 const SYNC: &str = "关键词设置未更新，请检查连接后重试。";
@@ -105,6 +106,9 @@ fn replace(db: &Connection, value: Value) -> Result<(), String> {
         .optional()
         .map_err(|_| STORE)?;
     if old.as_deref() != Some(&set.digest) {
+        let prior = reply_words(&tx, Platform::Douyin, "")?.into_iter().collect::<BTreeSet<_>>();
+        let next = set.forbidden.iter().filter(|entry| matches!(entry.platform.as_str(), "" | "douyin"))
+            .map(|entry| normalize(&entry.text)).collect::<BTreeSet<_>>();
         tx.execute("DELETE FROM keyword_entries", [])
             .map_err(|_| STORE)?;
         for (kind, entries) in groups {
@@ -119,6 +123,13 @@ fn replace(db: &Connection, value: Value) -> Result<(), String> {
         }
         tx.execute("INSERT INTO workspace_meta VALUES('keyword-digest',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [&set.digest])
             .map_err(|_| STORE)?;
+        if prior != next {
+            tx.execute("INSERT INTO workspace_meta VALUES('inbox-keyword-revision','1')
+                ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1", []).map_err(|_| STORE)?;
+            tx.execute("UPDATE inbox_drafts SET state='obsolete',body=NULL,reason='settings_changed'
+                WHERE state<>'obsolete'", []).map_err(|_| STORE)?;
+            tx.execute("UPDATE inbox_conversations SET version=version+1", []).map_err(|_| STORE)?;
+        }
     }
     tx.commit().map_err(|_| STORE.into())
 }
@@ -252,9 +263,10 @@ mod tests {
 
     fn setup() -> Connection {
         let db = Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE workspace_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+        db.execute_batch("CREATE TABLE workspace_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE leads(subject TEXT)")
             .unwrap();
         migrate(&db).unwrap();
+        super::super::jobs::inbox::migrate(&db).unwrap();
         db
     }
 
@@ -262,6 +274,29 @@ mod tests {
         let mut raw = json!({"stop":stop,"search":[],"forbidden":[],"digest":""});
         raw["digest"] = json!(digest(&serde_json::from_value(raw.clone()).unwrap()));
         raw
+    }
+
+    #[test]
+    fn a3_draft_only_relevant_forbidden_word_changes_invalidate_and_advance_revision() {
+        let db = setup();
+        let snapshot = |text: &str, platform: &str| {
+            let mut raw = json!({"stop":[],"search":[],"forbidden":[{"text":text,"platform":platform}],"digest":""});
+            raw["digest"] = json!(digest(&serde_json::from_value(raw.clone()).unwrap()));
+            raw
+        };
+        replace(&db, snapshot("foreign", "xhs")).unwrap();
+        db.execute("INSERT INTO inbox_conversations(account,conversation,peer,sec_uid,version)
+            VALUES('account','chat','peer','sec',3)", []).unwrap();
+        db.execute("INSERT INTO inbox_drafts(account,conversation,last_server_id,version,state,body)
+            VALUES('account','chat','last',2,'pending','draft')", []).unwrap();
+        replace(&db, snapshot("unrelated", "xhs")).unwrap();
+        assert_eq!(db.query_row("SELECT state FROM inbox_drafts", [], |row| row.get::<_, String>(0)).unwrap(), "pending");
+        replace(&db, snapshot("blocked", "douyin")).unwrap();
+        let draft: (String, Option<String>) = db.query_row("SELECT state,body FROM inbox_drafts", [], |row| row.try_into()).unwrap();
+        assert_eq!(draft, ("obsolete".into(), None));
+        assert_eq!(db.query_row("SELECT version FROM inbox_conversations", [], |row| row.get::<_, i64>(0)).unwrap(), 4);
+        replace(&db, snapshot("unrelated", "xhs")).unwrap();
+        assert_eq!(db.query_row("SELECT value FROM workspace_meta WHERE key='inbox-keyword-revision'", [], |row| row.get::<_, String>(0)).unwrap(), "2");
     }
 
     #[test]

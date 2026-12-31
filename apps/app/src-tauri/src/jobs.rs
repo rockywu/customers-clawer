@@ -280,8 +280,7 @@ pub(super) fn open(store: &DraftStore) -> Result<Connection, String> {
         }
         tx.commit().map_err(|_| STORAGE)?;
     }
-    db.execute_batch(include_str!("../../runner/inbox-schema.sql"))
-        .map_err(|_| STORAGE)?;
+    inbox::migrate(&db)?;
     Ok(db)
 }
 

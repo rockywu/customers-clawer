@@ -291,6 +291,11 @@ fn main() {
             jobs::preview::preview_frames,
             jobs::inbox::inbox_settings_read,
             jobs::inbox::inbox_settings_save,
+            jobs::inbox::conversations::inbox_list,
+            jobs::inbox::conversations::inbox_open,
+            jobs::inbox::conversations::inbox_pause,
+            jobs::inbox::conversations::inbox_resume,
+            jobs::inbox::conversations::inbox_draft_dismiss,
             workspace::snapshot,
             workspace::workspace_action
         ])

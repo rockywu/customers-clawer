@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS inbox_conversations (
   gap INTEGER NOT NULL DEFAULT 0,
   manual INTEGER NOT NULL DEFAULT 0, other_until INTEGER,
   wait_started_at INTEGER, wait_until INTEGER, manual_reason TEXT,
+  wait_server_id TEXT, wait_expires_at INTEGER, resumed_at INTEGER NOT NULL DEFAULT 0,
   version INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(account, conversation)
 );
@@ -24,6 +25,8 @@ CREATE TABLE IF NOT EXISTS inbox_drafts (
   account TEXT NOT NULL, conversation TEXT NOT NULL, last_server_id TEXT NOT NULL,
   version INTEGER NOT NULL, state TEXT NOT NULL, body TEXT,
   model_request_id TEXT, reason TEXT, created_at INTEGER NOT NULL DEFAULT 0,
+  request_digest TEXT, settings_version INTEGER, keyword_version TEXT,
+  retry_at INTEGER NOT NULL DEFAULT 0, expires_at INTEGER,
   PRIMARY KEY(account, conversation, last_server_id, version)
 );
 CREATE TABLE IF NOT EXISTS inbox_outbound (
@@ -35,3 +38,5 @@ CREATE INDEX IF NOT EXISTS inbox_outbound_server ON inbox_outbound(account, conv
 CREATE INDEX IF NOT EXISTS inbox_conversation_peer ON inbox_conversations(account, peer);
 CREATE INDEX IF NOT EXISTS inbox_conversation_sec ON inbox_conversations(account, sec_uid);
 CREATE INDEX IF NOT EXISTS inbox_leads_by_subject ON leads(subject);
+CREATE INDEX IF NOT EXISTS inbox_drafts_state ON inbox_drafts(account,state);
+CREATE INDEX IF NOT EXISTS inbox_message_order ON inbox_messages(account,conversation,platform_at);

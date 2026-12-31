@@ -1284,8 +1284,10 @@ mod tests {
             db.execute("INSERT INTO inbox_messages VALUES(?, 'private-conversation', 'private-message', 'in', 'text', 2, 'private-body', 'manual')", [&server]).unwrap();
             db.execute("INSERT INTO inbox_drafts(account,conversation,last_server_id,version,state,body,model_request_id,reason,created_at)
                 VALUES(?, 'private-conversation', 'private-message', 1, 'obsolete', NULL, 'private-request', 'other_reply', 2)", [&server]).unwrap();
+            db.execute("INSERT INTO inbox_drafts(account,conversation,last_server_id,version,state,body,created_at,expires_at)
+                VALUES(?, 'other-conversation', 'private-message', 2, 'pending', 'private-draft', 2, 9999999999999)", [&server]).unwrap();
             let snapshot = read_snapshot(&store, &Workers::default()).unwrap();
-            assert_eq!(snapshot["accounts"][0]["inbox"], json!({"status":"listening","history":"partial","unmatched":3,"manual":2,"gaps":1}));
+            assert_eq!(snapshot["accounts"][0]["inbox"], json!({"status":"listening","history":"partial","unmatched":3,"manual":2,"gaps":1,"pendingDrafts":1}));
             assert_eq!(snapshot["tasks"], json!([]));
             assert!(!snapshot.to_string().contains("private-"));
         });

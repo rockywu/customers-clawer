@@ -30,9 +30,319 @@ async function fixture(mode = 'first', path = ':memory:') {
     VALUES(?,?,?,?,?)`).run(account, JSON.stringify({mode:'draft', audience:'leads'}), mode, time, mode === 'resume' ? time : 0);
   let now = time + 10;
   const open = (database = db) => new InboxStore(database, account, local, '11', () => now);
-  return {db, open, store:open(), recordOutbound, advance: ms => now += ms,
+  return {db, open, store:open(), recordOutbound, advance: ms => now += ms, now: () => now,
     messages: () => db.prepare('SELECT server_id, disposition, body FROM inbox_messages ORDER BY server_id').all().map(Object.values)};
 }
+
+test('A3 草稿：合并截止时间按 10/6/60 秒写库', async () => {
+  const {db, store, advance} = await fixture();
+  const wait = () => db.prepare('SELECT wait_started_at,wait_until FROM inbox_conversations').get();
+  store.peers([contact]);
+  store.receive(row('101'));
+  assert.equal(wait().wait_started_at, time + 10);
+  assert.equal(wait().wait_until, time + 10 + 10_000);
+  for (let index = 1; index <= 12; index++) {
+    advance(4950);
+    store.receive(row(String(101 + index), time + 10 + index * 4950));
+    assert.equal(wait().wait_until, time + 10 + Math.min(60_000, index * 4950 + 6000));
+  }
+  db.close();
+});
+
+async function draftFixture({path = ':memory:', quietStart = '00:00', quietEnd = '00:00', mode = 'first'} = {}) {
+  const {db, open, ...fixtureData} = await fixture(mode,path);
+  const {InboxDrafts} = await load('inbox-drafts.js');
+  db.exec(`CREATE TABLE workspace_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+    INSERT INTO workspace_meta VALUES('keyword-digest','words-v1'),('inbox-keyword-revision','1');
+    CREATE TABLE keyword_entries(kind TEXT,platform TEXT,text TEXT);`);
+  db.prepare("UPDATE inbox_settings SET status='listening',settings=?").run(JSON.stringify({
+    mode:'draft',audience:'leads',requirements:'Reply clearly',humanWords:['退款'],quietStart,quietEnd,
+  }));
+  const store = open();
+  store.peers([contact]);
+  const history = (current = store, coverage = {}) => current.history({status:'complete',coverage},current.checkpoints());
+  const signal = new AbortController().signal;
+  const calls = [];
+  let response = () => ({text:'a draft'});
+  const drafts = (database = db, current = store) => new InboxDrafts(database,account,current,fixtureData.now,
+    async (op,body,_signal,timeout,beforePost) => {
+      beforePost();
+      assert.ok(timeout > 0 && timeout <= 98_000);
+      const input = JSON.parse(body);
+      const saved = database.prepare('SELECT model_request_id,request_digest,state FROM inbox_drafts ORDER BY rowid DESC LIMIT 1').get();
+      assert.equal(saved.model_request_id,input.requestId);
+      assert.equal(saved.state,'receipt');
+      if (op === 'receipt') assert.equal(saved.request_digest,input.digest);
+      calls.push({op,input});
+      return response(op,input);
+    });
+  const processor = drafts();
+  return {...fixtureData,db,store,open,history,signal,calls,drafts,tick:() => processor.tick(signal),
+    respond: callback => response = callback,
+    states: () => db.prepare('SELECT state,body,reason FROM inbox_drafts ORDER BY rowid').all().map(Object.values),
+    conversation: () => db.prepare('SELECT * FROM inbox_conversations WHERE account=? AND conversation=?').get(account,conversationId)};
+}
+
+test('A3 草稿：重启后继续原截止，未 listening 或未完成补查不调用', async () => {
+  const directory = await mkdtemp(join(tmpdir(),'clawer-a3-drafts-'));
+  const path = join(directory,'collection.sqlite');
+  let database;
+  try {
+    const context = await draftFixture({path});
+    database = context.db;
+    context.store.receive(row('101'));
+    const deadline = context.conversation().wait_until;
+    await context.tick();
+    database.close();
+    database = new DatabaseSync(path);
+    const restored = context.open(database);
+    restored.peers([contact]);
+    context.advance(9999);
+    const drafts = context.drafts(database,restored);
+    await drafts.tick(context.signal);
+    assert.equal(context.calls.length,0);
+    context.history(restored);
+    await drafts.tick(context.signal);
+    assert.equal(context.calls.length,0);
+    context.advance(1);
+    database.exec("UPDATE inbox_settings SET status='waiting'");
+    await drafts.tick(context.signal);
+    assert.equal(context.calls.length,0);
+    assert.equal(database.prepare('SELECT wait_until FROM inbox_conversations').get().wait_until,deadline);
+    database.exec("UPDATE inbox_settings SET status='listening'");
+    await drafts.tick(context.signal);
+    assert.equal(context.calls.length,1);
+    assert.equal(database.prepare('SELECT state FROM inbox_drafts').get().state,'pending');
+  } finally {
+    database?.close();
+    await rm(directory,{recursive:true,force:true});
+  }
+});
+
+test('A3 草稿：跨午夜按北京时间，结束只处理未过期消息，过期清空草稿正文', async context => {
+  const {inboxQuiet} = await load('inbox-drafts.js');
+  assert.equal(inboxQuiet(Date.parse('2026-12-30T22:00:00+08:00'),'22:00','08:00'),true);
+  assert.equal(inboxQuiet(Date.parse('2026-12-31T07:59:59+08:00'),'22:00','08:00'),true);
+  assert.equal(inboxQuiet(Date.parse('2026-12-31T08:00:00+08:00'),'22:00','08:00'),false);
+  const fixtureData = await draftFixture({quietStart:'22:00',quietEnd:'08:00'});
+  const {db,store,history,now,advance,tick,calls,states,conversation} = fixtureData;
+  context.after(() => db.close());
+  const opening = new Date(now()).setUTCHours(24,0,0,0);
+  advance(opening-45*60_000-now());
+  history();
+  store.receive(row('101',now()));
+  advance(10_000);
+  await tick();
+  assert.equal(calls.length,0);
+  advance(30*60_000);
+  await tick();
+  assert.equal(conversation().manual_reason,'expired');
+  assert.equal(calls.length,0);
+  store.receive(row('102',now()));
+  advance(opening-now());
+  await tick();
+  assert.equal(calls.length,1);
+  assert.deepEqual(states(),[['pending','a draft',null]]);
+  advance(30*60_000);
+  await tick();
+  assert.deepEqual(states(),[['obsolete',null,'expired']]);
+});
+
+for (const change of ['new_message','other_reply','settings_changed','keyword_version']) {
+  test(`A3 草稿：模型进行中 ${change} 不保存旧结果`, async context => {
+    const {db,store,history,now,advance,tick,calls,states,respond,conversation} = await draftFixture();
+    context.after(() => db.close());
+    history();
+    store.receive(row('101'));
+    advance(10_000);
+    respond(() => {
+      if (change === 'new_message') store.receive(row('102',now()));
+      if (change === 'other_reply') store.receive(row('102',now(),{direction:'out'}));
+      if (change === 'settings_changed') db.exec("UPDATE inbox_settings SET version=version+1; UPDATE inbox_drafts SET state='obsolete',reason='settings_changed'");
+      if (change === 'keyword_version') db.exec("UPDATE workspace_meta SET value='3' WHERE key='inbox-keyword-revision'");
+      return {text:'stale'};
+    });
+    if (change === 'settings_changed') await assert.rejects(tick(),/settings_changed/);
+    else await tick();
+    assert.deepEqual(states(),[['obsolete',null,change === 'keyword_version' ? 'settings_changed' : change]]);
+    if (change === 'other_reply') assert.equal(conversation().other_until,now()+24*60*60_000);
+    if (change === 'keyword_version') await tick();
+    if (change === 'new_message') {
+      respond(() => ({text:'current'}));
+      advance(9999);
+      await tick();
+      assert.equal(calls.length,1);
+      advance(1);
+      await tick();
+      assert.equal(calls.length,2);
+      assert.deepEqual(states().at(-1),['pending','current',null]);
+    } else assert.equal(calls.length,1);
+  });
+}
+
+test('A3 草稿：拒绝漏消息、范围失效、转人工词和非文字；补查旧消息不覆盖等候中的末条', async context => {
+  for (const block of ['gap','scope','human_keyword','unsupported_message','older_history']) {
+    const {db,store,history,advance,tick,calls,conversation} = await draftFixture();
+    context.after(() => db.close());
+    store.receive(row('102',time+2,block === 'human_keyword' ? {text:'退款'} : block === 'unsupported_message' ? {type:'unknown'} : {}));
+    if (block === 'older_history') store.receive(row('101',time+1,{historical:true,text:'older'}));
+    if (block === 'gap') store.history({status:'partial',coverage:{}},{[conversationId]:'100'});
+    else history();
+    if (block === 'scope') db.exec('DELETE FROM leads');
+    advance(10_000);
+    await tick();
+    if (block === 'older_history') {
+      assert.equal(calls.length,1);
+      assert.deepEqual(calls[0].input.messages.map(message => message.text),['older','test text']);
+    } else {
+      assert.equal(calls.length,0);
+      if (block === 'human_keyword' || block === 'unsupported_message') assert.equal(conversation().manual_reason,block);
+    }
+  }
+});
+
+test('A3 草稿：handoff、非法输出、禁用词均转人工，且不重复请求', async context => {
+  for (const [output,reason] of [[{handoff:true},'model_handoff'],[{text:'line 1\nline 2'},'invalid_model_output'],
+    [{text:'字'.repeat(101)},'invalid_model_output'],[{text:'  '},'invalid_model_output'],
+    [Error('AI_OUTPUT'),'invalid_model_output'],[{text:'Try SPECIAL\u3000offer'},'forbidden_word']]) {
+    const {db,store,history,advance,tick,calls,states,respond,conversation} = await draftFixture();
+    context.after(() => db.close());
+    db.exec("INSERT INTO keyword_entries VALUES('forbidden','douyin','special offer')");
+    history();
+    store.receive(row('101'));
+    advance(10_000);
+    respond(() => { if (output instanceof Error) throw output; return output; });
+    await tick();
+    assert.equal(conversation().manual_reason,reason);
+    assert.equal(conversation().manual,1);
+    assert.deepEqual(states(),[['obsolete',null,reason]]);
+    advance(10_000);
+    await tick();
+    assert.equal(calls.length,1);
+  }
+});
+
+test('A3 草稿：结果不明和回执缺失只查回执，重启后不重新请求模型', async context => {
+  const directory = await mkdtemp(join(tmpdir(),'clawer-a3-receipt-'));
+  const path = join(directory,'collection.sqlite');
+  let database;
+  context.after(async () => { database?.close(); await rm(directory,{recursive:true,force:true}); });
+  const {db,store,open,history,advance,tick,calls,respond,drafts,signal} = await draftFixture({path});
+  database = db;
+  history();
+  store.receive(row('101'));
+  advance(10_000);
+  respond(() => { throw Error('AI_TRANSPORT'); });
+  await tick();
+  database.close();
+  database = new DatabaseSync(path);
+  const restored = open(database);
+  restored.peers([contact]);
+  history(restored,{[conversationId]:true});
+  const processor = drafts(database,restored);
+  for (const outcome of ['AI_PENDING','AI_MISSING',null]) {
+    advance(10_000);
+    respond(() => { if (outcome) throw Error(outcome); return {text:'recovered'}; });
+    await processor.tick(signal);
+  }
+  assert.deepEqual(calls.map(entry => entry.op),['inbox-reply','receipt','receipt','receipt']);
+  assert.equal(new Set(calls.map(entry => entry.input.requestId)).size,1);
+  assert.equal(database.prepare('SELECT body FROM inbox_drafts').get().body,'recovered');
+});
+
+test('A3 草稿：确定离线按间隔、同 ID 同正文重试，不转人工', async context => {
+  const {db,store,history,advance,tick,calls,states,respond,conversation} = await draftFixture();
+  context.after(() => db.close());
+  history();
+  store.receive(row('101'));
+  advance(10_000);
+  respond(() => { throw Error('AI_OFFLINE'); });
+  await tick();
+  assert.equal(conversation().manual,0);
+  advance(9999);
+  await tick();
+  assert.equal(calls.length,1);
+  advance(1);
+  respond(() => ({text:'online'}));
+  await tick();
+  assert.deepEqual(calls[0],calls[1]);
+  assert.deepEqual(states(),[['pending','online',null]]);
+});
+
+test('A3 草稿：截取最近 20 条与 8000 Unicode 字，不传会话、昵称或其他身份字段', async context => {
+  for (const width of [1,2000]) {
+    const {db,store,recordOutbound,history,advance,tick,calls} = await draftFixture();
+    context.after(() => db.close());
+    history();
+    for (let index=1; index<=25; index++) {
+      const outgoing = index === 24;
+      const serverId = String(100+index);
+      if (outgoing) recordOutbound(db,account,{conversationId,peer:'22',clientId:'known',serverId,result:'confirmed'});
+      store.receive(row(serverId,time+index,{direction:outgoing ? 'out' : 'in',clientId:outgoing ? 'known' : '',
+        text:String.fromCodePoint(0x1F600+index).repeat(width)}));
+    }
+    advance(10_000);
+    await tick();
+    const {input} = calls[0];
+    assert.deepEqual(Object.keys(input).sort(),['instruction','messages','requestId']);
+    assert.ok(input.messages.every(message => Object.keys(message).sort().join() === 'role,text'));
+    const count = width === 1 ? 20 : 4;
+    assert.equal(input.messages.length,count);
+    assert.equal(input.messages.reduce((sum,message) => sum+Array.from(message.text).length,0),width*count);
+    assert.equal(input.messages[0].text.codePointAt(0),0x1F600+26-count);
+    assert.equal(input.messages.at(-2).role,'self');
+    assert.equal(input.messages.at(-1).role,'customer');
+  }
+});
+
+test('A3 草稿：恢复时间界线拒绝后来补到的旧消息，只有新消息可生成', async context => {
+  const {db,store,history,now,advance,tick,calls,conversation} = await draftFixture();
+  context.after(() => db.close());
+  history();
+  store.receive(row('101'));
+  advance(1000);
+  db.prepare(`UPDATE inbox_conversations SET version=version+1,resumed_at=?,manual=0,manual_reason=NULL,gap=0,
+    other_until=NULL,wait_started_at=NULL,wait_until=NULL,wait_server_id=NULL,wait_expires_at=NULL`).run(now());
+  store.receive(row('102',now(),{historical:true}));
+  store.receive(row('104',now(),{historical:true,timestamp:null,direction:'out'}));
+  advance(10_000);
+  await tick();
+  assert.equal(calls.length,0);
+  assert.equal(conversation().wait_server_id,null);
+  assert.equal(conversation().other_until,null);
+  store.receive(row('103',now()));
+  advance(10_000);
+  await tick();
+  assert.equal(calls.length,1);
+});
+
+test('A3 草稿：等待期间新增转人工词，在恢复监听后按新设置检查末条', async context => {
+  const {db,store,open,history,advance,conversation,drafts,signal,calls} = await draftFixture();
+  context.after(() => db.close());
+  history();
+  store.receive(row('101',time+1,{text:'new rule'}));
+  db.exec(`UPDATE inbox_settings SET version=version+1,settings=json_set(settings,'$.humanWords',json('["new rule"]'));
+    UPDATE inbox_conversations SET version=version+1`);
+  const restored = open();
+  restored.peers([contact]);
+  history(restored,{[conversationId]:true});
+  advance(10_000);
+  await drafts(db,restored).tick(signal);
+  assert.equal(calls.length,0);
+  assert.equal(conversation().manual_reason,'human_keyword');
+});
+
+test('A3 草稿：新消息直接作废已待查看的草稿并清空正文', async context => {
+  const {db,store,history,now,advance,tick,states} = await draftFixture();
+  context.after(() => db.close());
+  history();
+  store.receive(row('101'));
+  advance(10_000);
+  await tick();
+  assert.deepEqual(states(),[['pending','a draft',null]]);
+  store.receive(row('102',now()));
+  assert.deepEqual(states(),[['obsolete',null,'new_message']]);
+});
 
 test('首次与重新开启按开启时间区分旧消息和订阅期间新消息，历史和重启不重复', async () => {
   for (const mode of ['first', 'reopen']) {

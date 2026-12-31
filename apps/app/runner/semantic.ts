@@ -16,9 +16,10 @@ export type AISettings = {
 export type Selection = { fit?: Fit; match: string; reason: string; demand: string; scenario: number; score: number };
 
 export type Operation = 'search' | 'analyze' | 'reply';
-export type Probe = { op: Operation; requestId: string; digest: string };
-export function request(op: Operation, input: object, requestId: string = randomUUID()) {
-  if (!['search','analyze','reply'].includes(op)) throw Error('AI_INVALID');
+type RequestOperation = Operation | 'inbox-reply';
+export type Probe = { op: RequestOperation; requestId: string; digest: string };
+export function request(op: RequestOperation, input: object, requestId: string = randomUUID()) {
+  if (!['search','analyze','reply','inbox-reply'].includes(op)) throw Error('AI_INVALID');
   const body = JSON.stringify({ ...input, requestId });
   if (Buffer.byteLength(body) > 128 * 1024) throw Error('AI_INVALID');
   return {body, probe: {op, requestId, digest: createHash('sha256').update(body).digest('hex')}};
@@ -35,7 +36,8 @@ const reasons: Record<string,string> = {
 
 // Only the host has the credential. An ambiguous transport error after
 // dispatch must never be treated as proof that the model was not called.
-export async function post(path: Operation | 'receipt' | 'profile', body: string, signal: AbortSignal, timeout = 98000) {
+export async function post(path: RequestOperation | 'receipt' | 'profile', body: string, signal: AbortSignal,
+                           timeout = 98000, beforePost?: () => void) {
   signal.throwIfAborted();
   let token: string;
   try {
@@ -47,6 +49,7 @@ export async function post(path: Operation | 'receipt' | 'profile', body: string
   }
   if (!token) throw Error('AI_AUTH');
   signal.throwIfAborted();
+  beforePost?.();
   try {
     const response = await fetch('http://127.0.0.1:17836/api/' + path, {
       method:'POST', headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
@@ -55,6 +58,7 @@ export async function post(path: Operation | 'receipt' | 'profile', body: string
     const data = await response.json();
     if (!response.ok) {
       const reason = data?.error;
+      if (path === 'inbox-reply' && reason === 'minimax_offline') throw Error('AI_UPSTREAM_OFFLINE');
       // Old profile handlers reject the extra platform field before calling the provider.
       if (path === 'profile' && response.status === 400 && reason === 'invalid_json') throw Error('AI_PROFILE_SCHEMA');
       throw Error(typeof reason === 'string' && Object.hasOwn(reasons,reason) ? reasons[reason] : 'AI_UNKNOWN');
