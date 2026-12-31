@@ -7,6 +7,7 @@ const web = 'https://radar.wujialei.com:8000'
 const api = 'https://api-radar.wujialei.com:8000'
 const full = process.argv.includes('--acceptance')
 const paid = process.argv.includes('--model')
+const failedModels = []
 let count = 0
 function check(ok, message) {
 	if (!ok) throw Error(message)
@@ -89,6 +90,7 @@ try {
 	await admin('logout',auth,undefined,200,'POST')
 	await admin('users',auth,undefined,403)
 }
+check(!failedModels.length,'模型检查失败 '+failedModels.join(','))
 console.log('PASS 退出及会话失效，共',count,'个 HTTP 检查')
 
 async function acceptance() {
@@ -175,6 +177,7 @@ async function acceptance() {
 		await model('receipt',h,{op:'search',requestId:random(),digest:digest('')},404)
 		if (paid) {
 			const probe=await modelChecks(h)
+			check(probe,'所有模型调用均缺少有效回执')
 			const otherName='isolation-'+random().slice(0,10)
 			const initial=random()
 			const other=await admin('users',auth,{username:otherName,password:initial})
@@ -219,11 +222,12 @@ async function modelChecks(h) {
 		['search',{target,instruction:'给出书法初学者常用的搜索词'},r=>!!r.term],
 		['profile',{target},r=>!!r.profile?.description],
 		['analyze',{version:4,channel:'manual',complete:true,persona,instruction:'判断是否有课程报名意向',comments:[comment],replyLimit:1},r=>r.decisions?.length===1],
+		['analyze',{version:4,persona,instruction:'判断是否有课程报名意向',comments:[comment],keywords:['书法入门'],
+			scenarios:['询问报名流程'],video:{title:'零基础书法课程介绍'}},r=>r.decisions?.length===1 && r.decisions[0].index===1],
 		['reply',{channel:'comment_reply',instruction,persona,comment},r=>r.commentId===comment.id && !!r.text],
 		['inbox-reply',{instruction,messages:[{role:'customer',text:comment.text}]},r=>!!r.text || r.handoff===true],
 	]
 	let probe
-	const failures=[]
 	for (const [op,fields,validate] of cases) {
 		const body={requestId:random(),...fields}
 		try {
@@ -234,10 +238,9 @@ async function modelChecks(h) {
 			check(JSON.stringify(receipt)===JSON.stringify(output),'回执不符')
 			console.log('PASS MiniMax',op,'及回执')
 		} catch (err) {
-			failures.push(op)
+			failedModels.push(op)
 			console.error(op,err.message)
 		}
 	}
-	check(!failures.length,'模型检查失败 '+failures.join(','))
 	return probe
 }
